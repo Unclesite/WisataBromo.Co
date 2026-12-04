@@ -112,8 +112,8 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
       {
         symbol: '📸',
         label: 'Tambahan Dokumentasi',
-        price: '+Rp500.000',
-        detail: 'Dokumentasi foto & video profesional sepanjang perjalanan Bromo.',
+        price: '+Rp500.000 (High Season +Rp600.000)',
+        detail: 'Dokumentasi foto & video profesional sepanjang perjalanan Bromo (total Rp2.200.000 reguler / Rp2.600.000 high season).',
       },
       {
         symbol: '🚁',
@@ -259,8 +259,8 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
       {
         symbol: '📸',
         label: 'Documentation Add-On',
-        price: '+Rp500.000',
-        detail: 'Professional photography & video coverage throughout your Bromo trip.',
+        price: '+Rp500.000 (High Season +Rp600.000)',
+        detail: 'Professional photography & video coverage throughout your Bromo trip (total Rp2.200.000 regular / Rp2.600.000 high season).',
       },
       {
         symbol: '🚁',
@@ -405,8 +405,8 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
       {
         symbol: '📸',
         label: '加购专业跟拍 (Dokumentasi)',
-        price: '+Rp500.000',
-        detail: '全程照片与视频专业记录。',
+        price: '+Rp500.000（旺季 +Rp600.000）',
+        detail: '全程照片与视频专业记录（平季总价 Rp2.200.000 / 旺季 Rp2.600.000）。',
       },
       {
         symbol: '🚁',

@@ -12,6 +12,7 @@ import {
   checkIsHighSeason, 
   calculateBromoTripSchedule, 
   HIGH_SEASON_PERIODS, 
+  HIGH_SEASON_SCHOOL_HOLIDAY_NOTE,
   getOpenTripSurabayaSchedule 
 } from '../utils/highSeasonCalendar';
 import { 
@@ -310,7 +311,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1250000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1250000 + (form.includeDocumentation ? 600000 : 0);
       } else {
         singleJeepPrice = 950000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -325,7 +326,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1300000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1300000 + (form.includeDocumentation ? 600000 : 0);
       } else {
         singleJeepPrice = 1000000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -341,7 +342,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1700000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1700000 + (form.includeDocumentation ? 600000 : 0);
       } else {
         singleJeepPrice = 1400000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -356,7 +357,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 2000000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 2000000 + (form.includeDocumentation ? 600000 : 0);
       } else {
         singleJeepPrice = 1700000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -371,7 +372,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 2100000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 2100000 + (form.includeDocumentation ? 600000 : 0);
       } else {
         singleJeepPrice = 1800000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -1313,8 +1314,10 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       <span>{bLabels.docChoice}</span>
                     </span>
                     <span className="text-[11px] font-bold text-[#0996f5]">
-                      {currentPkg.category === 'open_trip' 
+                      {currentPkg.category === 'open_trip'
                         ? (language === 'zh' ? '+5万印尼盾 / 人' : (language === 'en' ? '+IDR 50,000 / pax' : '+Rp 50.000 / org'))
+                        : form.isHighSeason && currentPkg.category === 'private_trip'
+                        ? (language === 'zh' ? '+60万印尼盾 / 车（照片与视频 • 旺季）' : (language === 'en' ? '+IDR 600,000 / jeep (Photo & Video • High Season)' : '+Rp 600.000 / armada (Foto & Video • High Season)'))
                         : (language === 'zh' ? '+50万印尼盾 / 车（照片与视频）' : (language === 'en' ? '+IDR 500,000 / jeep (Photo & Video)' : '+Rp 500.000 / armada (Foto & Video)'))}
                     </span>
                   </div>
@@ -1909,6 +1912,15 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                   </div>
                 </div>
               ))}
+              <div className="p-3 bg-amber-50/80 rounded-2xl border border-amber-200 text-[11px] text-amber-950 leading-relaxed flex items-start gap-2">
+                <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">
+                    {language === 'zh' ? '6月 – 7月说明：' : language === 'en' ? 'June – July Note: ' : 'Catatan Juni – Juli: '}
+                  </span>
+                  {HIGH_SEASON_SCHOOL_HOLIDAY_NOTE[language] || HIGH_SEASON_SCHOOL_HOLIDAY_NOTE.id}
+                </div>
+              </div>
             </div>
 
             <button

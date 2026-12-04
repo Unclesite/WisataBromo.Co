@@ -193,7 +193,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 950.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.450.000 / jeep' },
       { pax: 'High Season Reguler', price: 'Rp 1.250.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 1.750.000 / jeep' }
+      { pax: 'High Season + Doc', price: 'Rp 1.850.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -213,7 +213,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 950.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.450.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.250.000 (tanpa doc) | Rp 1.750.000 (plus doc)',
+      'High Season: Rp 1.250.000 (tanpa doc) | Rp 1.850.000 (plus doc)',
       'Akses jalan aspal paling mulus dari arah Pasuruan / Surabaya'
     ],
     meetingPoints: [
@@ -260,7 +260,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.000.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.500.000 / jeep' },
       { pax: 'High Season Reguler', price: 'Rp 1.300.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 1.800.000 / jeep' }
+      { pax: 'High Season + Doc', price: 'Rp 1.900.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -280,7 +280,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.000.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.500.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.300.000 (tanpa doc) | Rp 1.800.000 (plus doc)',
+      'High Season: Rp 1.300.000 (tanpa doc) | Rp 1.900.000 (plus doc)',
       'Akses terdekat via jalan tol Probolinggo bagi kendaraan pribadi'
     ],
     meetingPoints: [
@@ -327,7 +327,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.400.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.900.000 / jeep' },
       { pax: 'High Season Reguler', price: 'Rp 1.700.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 2.200.000 / jeep' }
+      { pax: 'High Season + Doc', price: 'Rp 2.300.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -347,7 +347,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.400.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.900.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.700.000 (tanpa doc) | Rp 2.200.000 (plus doc)',
+      'High Season: Rp 1.700.000 (tanpa doc) | Rp 2.300.000 (plus doc)',
       'Pemandangan perkebunan apel dan hutan pinus asri Malang timur'
     ],
     meetingPoints: [
@@ -393,7 +393,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.700.000 / grup' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 2.200.000 / grup' },
       { pax: 'High Season Reguler', price: 'Rp 2.000.000 / grup' },
-      { pax: 'High Season + Doc', price: 'Rp 2.500.000 / grup' }
+      { pax: 'High Season + Doc', price: 'Rp 2.600.000 / grup' }
     ],
     includes: [
       'Shuttle Car AC penjemputan & antar kembali di Kota Malang PP (Door to Door)',
@@ -414,7 +414,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.700.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 2.200.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 2.000.000 (tanpa doc) | Rp 2.500.000 (plus doc)',
+      'High Season: Rp 2.000.000 (tanpa doc) | Rp 2.600.000 (plus doc)',
       'Privat 100% tanpa digabung rombongan lain'
     ],
     meetingPoints: [
@@ -460,7 +460,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.800.000 / grup' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 2.300.000 / grup' },
       { pax: 'High Season Reguler', price: 'Rp 2.100.000 / grup' },
-      { pax: 'High Season + Doc', price: 'Rp 2.600.000 / grup' }
+      { pax: 'High Season + Doc', price: 'Rp 2.700.000 / grup' }
     ],
     includes: [
       'Shuttle Car AC penjemputan & antar kembali di Kota Wisata Batu PP (Door to Door)',
@@ -481,7 +481,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.800.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 2.300.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 2.100.000 (tanpa doc) | Rp 2.600.000 (plus doc)',
+      'High Season: Rp 2.100.000 (tanpa doc) | Rp 2.700.000 (plus doc)',
       'Khusus penjemputan area resort & villa sejuk Kota Batu'
     ],
     meetingPoints: [

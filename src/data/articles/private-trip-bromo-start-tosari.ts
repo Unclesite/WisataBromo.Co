@@ -112,8 +112,8 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
       {
         symbol: '📸',
         label: 'Tambahan Dokumentasi',
-        price: '+Rp500.000',
-        detail: 'Dokumentasi foto & video DSLR/Mirrorless profesional (total Rp1.450.000 reguler / Rp1.750.000 high season, maks 5 peserta + 1 fotografer).',
+        price: '+Rp500.000 (High Season +Rp600.000)',
+        detail: 'Dokumentasi foto & video DSLR/Mirrorless profesional (total Rp1.450.000 reguler / Rp1.850.000 high season, maks 5 peserta + 1 fotografer).',
       },
       {
         symbol: '🚁',
@@ -259,8 +259,8 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
       {
         symbol: '📸',
         label: 'Documentation Add-On',
-        price: '+Rp500.000',
-        detail: 'Professional DSLR/Mirrorless photo & video coverage (total Rp1.450.000 regular / Rp1.750.000 high season, max 5 pax + 1 photographer).',
+        price: '+Rp500.000 (High Season +Rp600.000)',
+        detail: 'Professional DSLR/Mirrorless photo & video coverage (total Rp1.450.000 regular / Rp1.850.000 high season, max 5 pax + 1 photographer).',
       },
       {
         symbol: '🚁',
@@ -405,8 +405,8 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
       {
         symbol: '📸',
         label: '加购专业跟拍 (Dokumentasi)',
-        price: '+Rp500.000',
-        detail: '专业单反/微单照片与视频跟拍（平季总价 Rp1.450.000 / 旺季 Rp1.750.000，最多 5 位游客）。',
+        price: '+Rp500.000（旺季 +Rp600.000）',
+        detail: '专业单反/微单照片与视频跟拍（平季总价 Rp1.450.000 / 旺季 Rp1.850.000，最多 5 位游客）。',
       },
       {
         symbol: '🚁',

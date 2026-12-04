@@ -11,102 +11,37 @@ export interface HighSeasonPeriod {
 }
 
 export const HIGH_SEASON_PERIODS: HighSeasonPeriod[] = [
-  // 2025
-  {
-    name: 'Libur Hari Raya Idul Fitri 1446 H',
-    startDate: '2025-03-24',
-    endDate: '2025-04-08',
-    description: 'Puncak arus mudik dan liburan lebaran Idul Fitri',
-  },
-  {
-    name: 'Libur Hari Raya Idul Adha 1446 H',
-    startDate: '2025-06-04',
-    endDate: '2025-06-10',
-    description: 'Periode libur Idul Adha & long weekend',
-  },
-  {
-    name: 'Libur Sekolah Tengah Tahun 2025',
-    startDate: '2025-06-20',
-    endDate: '2025-07-15',
-    description: 'Liburan kenaikan kelas & libur semester pertengahan tahun',
-  },
-  {
-    name: 'Libur Kemerdekaan RI 2025',
-    startDate: '2025-08-15',
-    endDate: '2025-08-18',
-    description: 'Pekan peringatan Hari Kemerdekaan RI',
-  },
-  {
-    name: 'Libur Natal & Tahun Baru 2025/2026',
-    startDate: '2025-12-18',
-    endDate: '2026-01-05',
-    description: 'Peak season libur akhir tahun & pergantian tahun',
-  },
-
-  // 2026
-  {
-    name: 'Libur Tahun Baru Imlek 2026',
-    startDate: '2026-02-14',
-    endDate: '2026-02-18',
-    description: 'Long weekend Tahun Baru Imlek 2577',
-  },
-  {
-    name: 'Libur Hari Raya Idul Fitri 1447 H',
-    startDate: '2026-03-15',
-    endDate: '2026-04-05',
-    description: 'Peak season lebaran & cuti bersama Idul Fitri 2026',
-  },
-  {
-    name: 'Libur Hari Raya Idul Adha 1447 H',
-    startDate: '2026-05-23',
-    endDate: '2026-06-02',
-    description: 'Periode libur Idul Adha & cuti bersama 2026',
-  },
-  {
-    name: 'Libur Sekolah Tengah Tahun 2026',
-    startDate: '2026-06-20',
-    endDate: '2026-07-15',
-    description: 'Puncak liburan sekolah pertengahan tahun / semester genap',
-  },
-  {
-    name: 'Libur Kemerdekaan RI 2026',
-    startDate: '2026-08-14',
-    endDate: '2026-08-18',
-    description: 'Long weekend HUT RI ke-81',
-  },
   {
     name: 'Libur Natal & Tahun Baru 2026/2027',
     startDate: '2026-12-18',
     endDate: '2027-01-05',
-    description: 'Puncak musim liburan Natal & Tahun Baru (Nataru)',
-  },
-
-  // 2027
-  {
-    name: 'Libur Hari Raya Idul Fitri 1448 H',
-    startDate: '2027-03-05',
-    endDate: '2027-03-25',
-    description: 'Periode mudik dan liburan lebaran Idul Fitri 2027',
+    description: '18 Desember 2026 sampai 5 Januari 2027 — Puncak musim liburan Natal & Tahun Baru (Nataru)',
   },
   {
-    name: 'Libur Hari Raya Idul Adha 1448 H',
-    startDate: '2027-05-14',
-    endDate: '2027-05-22',
-    description: 'Periode libur Idul Adha 2027',
+    name: 'Libur Hari Raya Idul Fitri 2027',
+    startDate: '2027-03-06',
+    endDate: '2027-03-15',
+    description: '6 – 15 Maret 2027 — Periode mudik dan liburan lebaran Idul Fitri 2027',
   },
   {
-    name: 'Libur Sekolah Tengah Tahun 2027',
-    startDate: '2027-06-19',
-    endDate: '2027-07-15',
-    description: 'Liburan sekolah kenaikan kelas 2027',
+    name: 'Libur Hari Raya Idul Adha 2027',
+    startDate: '2027-05-15',
+    endDate: '2027-05-23',
+    description: '15 – 23 Mei 2027 — Periode libur Idul Adha & long weekend Mei 2027',
   },
   {
-    name: 'Libur Natal & Tahun Baru 2027/2028',
-    startDate: '2027-12-18',
-    endDate: '2028-01-05',
-    description: 'Puncak liburan Nataru 2027/2028',
+    name: 'Libur Kemerdekaan RI 2027',
+    startDate: '2027-08-14',
+    endDate: '2027-08-17',
+    description: '14 – 17 Agustus 2027 — Long weekend peringatan Hari Kemerdekaan RI',
   },
 ];
+
+export const HIGH_SEASON_SCHOOL_HOLIDAY_NOTE = {
+  id: 'Untuk peak/high season bulan Juni & Juli tergantung jadwal hari libur panjang sekolah.',
+  en: 'Peak/high season dates in June & July depend on the official long school holiday schedule.',
+  zh: '6月及7月的旺季日期视学校长假安排而定。',
+};
 
 /**
  * Cek apakah sebuah tanggal (YYYY-MM-DD) masuk dalam kalender High Season Bromo
