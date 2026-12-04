@@ -3026,7 +3026,39 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                       {trainArticle.toMalangTitle}
                     </h3>
                   </div>
-                  <div className="overflow-x-auto">
+
+                  {/* Mobile Stacked Cards (No Horizontal Scroll) */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {trainArticle.toMalangRows.map((row, idx) => (
+                      <div key={idx} className="p-4 space-y-2.5 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-extrabold text-[#102a56]">
+                            {row.origin}
+                          </div>
+                          <span className="inline-block px-2.5 py-1 bg-[#fff700]/40 border border-amber-300 text-[#102a56] text-xs font-black rounded-lg">
+                            {row.fare}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1">
+                          <div>
+                            <span className="font-bold text-slate-500">
+                              {trainArticle.tableHeaders.train}:{' '}
+                            </span>
+                            <span className="font-extrabold text-[#0996f5]">{row.trainName}</span>
+                          </div>
+                          <div className="text-slate-600 leading-relaxed">
+                            <span className="font-bold text-slate-500">
+                              {trainArticle.tableHeaders.schedule}:{' '}
+                            </span>
+                            <span>{row.scheduleNote}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs font-black uppercase tracking-wider text-slate-500">
@@ -3067,7 +3099,39 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                       {trainArticle.toSurabayaTitle}
                     </h3>
                   </div>
-                  <div className="overflow-x-auto">
+
+                  {/* Mobile Stacked Cards (No Horizontal Scroll) */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {trainArticle.toSurabayaRows.map((row, idx) => (
+                      <div key={idx} className="p-4 space-y-2.5 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-extrabold text-[#102a56]">
+                            {row.origin}
+                          </div>
+                          <span className="inline-block px-2.5 py-1 bg-[#fff700]/40 border border-amber-300 text-[#102a56] text-xs font-black rounded-lg">
+                            {row.fare}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1">
+                          <div>
+                            <span className="font-bold text-slate-500">
+                              {trainArticle.tableHeaders.train}:{' '}
+                            </span>
+                            <span className="font-extrabold text-[#102a56]">{row.trainName}</span>
+                          </div>
+                          <div className="text-slate-600 leading-relaxed">
+                            <span className="font-bold text-slate-500">
+                              {trainArticle.tableHeaders.schedule}:{' '}
+                            </span>
+                            <span>{row.scheduleNote}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs font-black uppercase tracking-wider text-slate-500">
