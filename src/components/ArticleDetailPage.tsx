@@ -2608,6 +2608,14 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                         : item.accentTheme === 'teal'
                         ? 'border-[#0aa5a5]/40'
                         : 'border-[#7048e8]/40';
+                    const gatePackageId =
+                      item.id === 'start-sukapura'
+                        ? 'private-jeep-sukapura'
+                        : item.id === 'start-tosari'
+                        ? 'private-jeep-wonokitri'
+                        : item.id === 'start-gubugklakah'
+                        ? 'private-jeep-tumpang'
+                        : 'private-jeep-sukapura';
 
                     return (
                       <div
@@ -2658,7 +2666,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                         <div className="px-5 pb-5">
                           <button
                             type="button"
-                            onClick={() => onOpenBooking()}
+                            onClick={() => onOpenBooking(gatePackageId)}
                             className={`w-full py-2.5 px-4 rounded-xl text-xs font-black text-white ${headerBg} hover:opacity-90 transition-opacity cursor-pointer flex items-center justify-center gap-1.5`}
                           >
                             <span>
@@ -2732,7 +2740,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                 <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => onOpenBooking()}
+                    onClick={() => onOpenBooking('private-jeep-sukapura')}
                     className="w-full sm:w-auto px-6 py-3.5 bg-[#0996f5] hover:bg-[#071A2B] text-white text-xs sm:text-sm font-black rounded-2xl shadow-lg shadow-[#0996f5]/25 transition-all cursor-pointer flex items-center justify-center gap-2 group"
                   >
                     <span>{gateJeepArticle.ctaButton}</span>
@@ -2930,7 +2938,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                         <div className="px-5 pb-5 sm:px-6 sm:pb-6">
                           <button
                             type="button"
-                            onClick={() => onOpenBooking()}
+                            onClick={() => onOpenBooking(isBlue ? 'open-trip-malang' : 'open-trip-surabaya')}
                             className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-black text-white transition-all cursor-pointer flex items-center justify-center gap-2 ${
                               isBlue
                                 ? 'bg-[#0996f5] hover:bg-[#0779c8]'
