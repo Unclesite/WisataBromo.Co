@@ -16,6 +16,7 @@ export default defineConfig(async ({ command }) => {
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      scope: '/',
       devOptions: {
         enabled: false,
       },
@@ -53,8 +54,12 @@ export default defineConfig(async ({ command }) => {
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+        globPatterns: ['index.html', 'assets/index-*.{js,css}', 'manifest.webmanifest', 'favicon.ico', 'icon.svg', 'pwa-*.png', 'apple-touch-icon.png'],
+        globIgnores: ['assets/aistudio/**', 'images/**'],
         navigateFallbackDenylist: [/^\/assets\//, /^\/api\//],
         runtimeCaching: [
           {

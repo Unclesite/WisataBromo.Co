@@ -770,7 +770,12 @@ const assetsDir = path.join(publicDir, 'assets');
 if (fs.existsSync(assetsDir)) {
   app.use('/assets', express.static(assetsDir, {
     immutable: true,
-    maxAge: '1y'
+    maxAge: '1y',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+      }
+    }
   }));
 }
 

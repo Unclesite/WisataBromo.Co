@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ArrowLeft, Share2, Check, Calendar, Clock, User, Sparkles, 
   Shield, Layers, Flame, Wind, Footprints, BatteryCharging, HeartPulse,
@@ -45,6 +45,11 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
   const { language, t } = useLanguage();
   const [copiedShare, setCopiedShare] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [routeFrameLoaded, setRouteFrameLoaded] = useState(false);
+
+  useEffect(() => {
+    setRouteFrameLoaded(false);
+  }, [articleId, articleSlug]);
 
   // Determine active article type
   const isFamilySafetyArticle =
@@ -1790,13 +1795,26 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   if (!routeEmbed?.routeAnimationEmbedUrl) return null;
                   return (
                     <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden">
-                      <div className="w-full aspect-[2048/1235] bg-[#111]">
+                      <div className="relative w-full aspect-[2048/1235] bg-[#161a20]">
+                        {!routeFrameLoaded && (
+                          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#161a20] text-slate-300 pointer-events-none">
+                            <div className="w-7 h-7 rounded-full border-2 border-slate-500 border-t-[#0996f5] animate-spin" />
+                            <span className="text-xs font-medium tracking-wide">
+                              {language === 'en'
+                                ? 'Loading route simulation...'
+                                : language === 'zh'
+                                ? '正在加载路线模拟...'
+                                : 'Memuat simulasi rute...'}
+                            </span>
+                          </div>
+                        )}
                         <iframe
-                          src={routeEmbed.routeAnimationEmbedUrl}
+                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=2`}
                           title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
                           className="w-full h-full border-0 block"
                           scrolling="no"
-                          loading="lazy"
+                          loading="eager"
+                          onLoad={() => setRouteFrameLoaded(true)}
                         />
                       </div>
                       {routeEmbed.routeAnimationCaption && (
@@ -2211,13 +2229,26 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   if (!routeEmbed?.routeAnimationEmbedUrl) return null;
                   return (
                     <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden">
-                      <div className="w-full aspect-[2048/1235] bg-[#111]">
+                      <div className="relative w-full aspect-[2048/1235] bg-[#161a20]">
+                        {!routeFrameLoaded && (
+                          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#161a20] text-slate-300 pointer-events-none">
+                            <div className="w-7 h-7 rounded-full border-2 border-slate-500 border-t-[#0996f5] animate-spin" />
+                            <span className="text-xs font-medium tracking-wide">
+                              {language === 'en'
+                                ? 'Loading route simulation...'
+                                : language === 'zh'
+                                ? '正在加载路线模拟...'
+                                : 'Memuat simulasi rute...'}
+                            </span>
+                          </div>
+                        )}
                         <iframe
-                          src={routeEmbed.routeAnimationEmbedUrl}
+                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=2`}
                           title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
                           className="w-full h-full border-0 block"
                           scrolling="no"
-                          loading="lazy"
+                          loading="eager"
+                          onLoad={() => setRouteFrameLoaded(true)}
                         />
                       </div>
                       {routeEmbed.routeAnimationCaption && (

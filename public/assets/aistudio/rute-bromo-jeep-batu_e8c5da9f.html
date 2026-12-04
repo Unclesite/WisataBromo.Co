@@ -35,8 +35,8 @@ const [walker]=mk('walker',{w:'walker'});
 const MM={"redR": [924.375, 536.25], "redL": [938.625, 536.25], "blkR": [260.25, 463.125], "blkL": [260.25, 463.125]};
 const V={};for(const k of ['redR','redL','blkR','blkL']){const d=$('div','a v');const i=$('img');i.src=SPR[k];d.appendChild(i);inn.appendChild(d);V[k]=d}
 const [jeep,J]=mk('jeep',{s:'side8',r:'rear1',f:'front4',t:'top14'});
-function fit(){inn.style.transform='scale('+stage.clientWidth/2048+')'}
-fit();addEventListener('resize',fit);
+function fit(){const w=stage.clientWidth||window.innerWidth||document.documentElement.clientWidth;if(w>0)inn.style.transform='scale('+w/2048+')'}
+fit();requestAnimationFrame(fit);addEventListener('resize',fit);addEventListener('load',fit);if('ResizeObserver'in window)new ResizeObserver(fit).observe(stage);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const raf=()=>new Promise(r=>requestAnimationFrame(r));
 // spline
@@ -74,7 +74,7 @@ function view(x,y){const n=Math.hypot(x,y)||1;x/=n;y/=n;const w={s:x*x,r:y<0?y*y
 function place(el,x,y,rot,t){el.style.transform='translate('+x+'px,'+y+'px)'+(rot?' rotate('+rot+'deg)':'')}
 async function setScene(st){
  for(const k in V)V[k].style.opacity=0;jeep.style.opacity=0;horse.style.opacity=0;walker.style.opacity=0;parked.style.opacity=0;
- if(st.bg!==cur){await sleep(450);bgEls.forEach((e,i)=>e.classList.toggle('on',i===st.bg));cur=st.bg;await sleep(1000)}
+ if(st.bg!==cur){const first=cur===-1;if(!first)await sleep(450);bgEls.forEach((e,i)=>e.classList.toggle('on',i===st.bg));cur=st.bg;if(!first)await sleep(1000)}
 }
 const K=4/3,sp=a=>a.map(p=>[p[0]*K,p[1]*K]);
 const c=k=>[MM[k][0],MM[k][1]];
