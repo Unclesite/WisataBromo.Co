@@ -1,4 +1,4 @@
-import { Language } from './LanguageContext';
+import { SupportedLanguage } from './LanguageContext';
 
 export interface LocalizedPicnicTrailContent {
   sectionBadge: string;
@@ -30,7 +30,7 @@ export interface LocalizedPicnicTrailContent {
   };
 }
 
-export const PICNIC_TRAIL_TRANSLATIONS: Record<Language, LocalizedPicnicTrailContent> = {
+export const PICNIC_TRAIL_TRANSLATIONS: Record<SupportedLanguage, LocalizedPicnicTrailContent> = {
   id: {
     sectionBadge: 'PENGALAMAN SPESIAL & VIRAL',
     sectionHeading: 'Paket Piknik Savana & Sewa Trail Sukapura',

@@ -8,7 +8,7 @@ export interface SeasonSectionDetail {
   id: string;
   number: string;
   seasonName: string;
-  months: string;
+  months?: string;
   title: string;
   moodBadge: {
     iconName: string;
@@ -18,10 +18,7 @@ export interface SeasonSectionDetail {
   imageUrl: string;
   imageCaption: string;
   paragraphs: string[];
-  highlights: Array<{
-    title: string;
-    description: string;
-  }>;
+  highlights: string[];
 }
 
 export interface LocalizedFlagshipArticleContent {
@@ -51,6 +48,8 @@ export interface LocalizedFlagshipArticleContent {
   ctaButton: string;
   tags: string[];
 }
+
+export type LocalizedSeasonArticleContent = LocalizedFlagshipArticleContent;
 
 export const ARTICLE_WAKTU_TERBAIK_BROMO: Record<SupportedLanguage, LocalizedFlagshipArticleContent> = {
   id: {

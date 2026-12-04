@@ -155,9 +155,10 @@ export {
  */
 export function calculateBromoTripSchedule(
   dateString: string,
-  optionsOrCity?: string | BromoScheduleOptions
+  optionsOrCity?: string | BromoScheduleOptions,
+  lang: 'id' | 'en' | 'zh' = 'id'
 ): BromoScheduleResult {
-  return calculateBromoSchedule(dateString, optionsOrCity);
+  return calculateBromoSchedule(dateString, optionsOrCity, lang);
 }
 
 export interface OpenTripSurabayaSchedule {

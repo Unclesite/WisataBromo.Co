@@ -35,6 +35,8 @@ export interface LocalizedGubugklakahTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -88,6 +90,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_GUBUGKLAKAH: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Jeep 4×4 Bromo Start Gubugklakah Kab. Malang — Harga flat per jeep / per grup untuk 1–6 peserta',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__5__41435c72.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Basecamp Jeep Gubugklakah → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Basecamp Jeep Gubugklakah',
     introduction: [
       'Ingin merasakan jalur selatan Gunung Bromo yang paling eksotis melintasi pedesaan kebun apel, hutan pinus asri, Desa Ngadas, dan bentang tebing Savana Jemplang? Layanan Private Trip Bromo Start Gubugklakah Kab. Malang cocok bagi Anda yang membawa kendaraan pribadi dari arah Malang Timur/Tumpang atau sudah menginap di Desa Wisata Gubugklakah. Anda menyewa 1 unit Jeep 4×4 Toyota Land Cruiser FJ40 secara 100% privat tanpa digabung rombongan lain, berangkat setiap hari pukul 03:00 WIB dini hari (tersedia juga opsi pagi/siang).',
       'Panduan Harga Terbaru ini merangkum tarif flat Rp1.400.000 per jeep untuk 1–6 peserta (berangkat 1 orang maupun 6 orang harganya tetap sama saja), tambahan dokumentasi & drone, fasilitas lengkap include/exclude, itinerary 02:30 – 10:30 WIB, meeting point Basecamp Gubugklakah No. 147, hingga perlengkapan wajib suhu 2°C – 10°C.',
@@ -232,6 +237,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_GUBUGKLAKAH: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private 4×4 Bromo Jeep Start Gubugklakah Malang Regency — Flat rate per jeep / per group for 1–6 participants',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__5__41435c72.html',
+    routeAnimationCaption:
+      'Route Simulation: Gubugklakah Jeep Basecamp → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Gubugklakah Jeep Basecamp',
     introduction: [
       'Want to experience Mount Bromo’s most scenic southern route winding through apple orchards, lush pine forests, Ngadas Village, and dramatic Jemplang savanna cliffs? Our Private Trip Bromo Start Gubugklakah Malang Regency is ideal if you are driving from East Malang/Tumpang or staying in Gubugklakah Tourism Village. Rent one 100% private Toyota Land Cruiser FJ40 4×4 Jeep departing daily at 03:00 WIB (optional morning/daytime departures available).',
       'This guide details our flat per-jeep rate of Rp1.400.000 for 1–6 participants (whether 1 or 6 people ride, the rate is identical), optional photography and drone add-ons, inclusions/exclusions, the 02:30–10:30 WIB itinerary, and cold-weather packing tips.',
@@ -376,6 +384,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_GUBUGKLAKAH: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 玛琅县 Gubugklakah 出发专属四驱布罗莫吉普 — 每辆 / 每团 1–6 人同价一口价',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__5__41435c72.html',
+    routeAnimationCaption:
+      '路线模拟：Gubugklakah 吉普大本营 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → 返回 Gubugklakah 吉普大本营',
     introduction: [
       '想体验布罗莫火山最具风情的南线秘境，穿越东玛琅苹果园、苍翠松林、Ngadas 山村与 Jemplang 高山草原悬崖？选择 Private Trip Start Gubugklakah Kab. Malang 私人吉普包车正是最佳选择！独享 1 辆 100% 独立四驱丰田 FJ40 吉普车，每日 03:00 凌晨出发（亦可选上午或午间出发）。',
       '本文完整整理整车报价 Rp1.400.000（1–6 人同价）、摄影与无人机加购价、费用包含/不含及 02:30–10:30 行程攻略。',

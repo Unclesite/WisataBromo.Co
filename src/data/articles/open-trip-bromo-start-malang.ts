@@ -35,6 +35,8 @@ export interface LocalizedMalangTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -88,6 +90,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Jeep 4×4 Bromo Start Kota Malang — Harga flat per jeep / per grup untuk 1–6 peserta',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Penjemputan Malang → Transit Basecamp Jeep → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Transit Jeep → Balik Malang',
     introduction: [
       'Merencanakan perjalanan ke Gunung Bromo dari Kota Malang kini jauh lebih nyaman dan eksklusif dengan layanan Private Trip Start Kota Malang yang menjemput langsung di alamat, hotel, homestay, maupun stasiun. Panduan Harga Terbaru ini merangkum tarif terbaru per jeep (untuk 1–6 peserta, 1 atau 6 orang harga sama saja), tambahan dokumentasi & drone, fasilitas lengkap, hingga susunan itinerary dari malam hingga siang hari.',
       'Simak rincian paket, lokasi penjemputan resmi, serta daftar perlengkapan wajib menghadapi suhu dingin 2°C – 10°C sebelum melakukan reservasi langsung melalui Kalkulator Private Start Malang.',
@@ -232,6 +237,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private 4×4 Bromo Jeep Start Malang City — Flat rate per jeep / per group for 1–6 participants',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      'Route Simulation: Malang Pickup → Jeep Basecamp Transit → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Jeep Transit → Return to Malang',
     introduction: [
       'Planning your Mount Bromo sunrise trip from Malang City is effortless with our Private Trip Start Malang City service featuring direct door-to-door pickup from stations, hotels, homestays, or residential addresses. This guide covers our flat per-jeep/group rate for 1–6 participants (whether 1 or 6 people join, the price is exactly the same), optional photo/video and drone add-ons, full inclusions, and the step-by-step schedule.',
       'Review the complete facilities, official Malang pickup spots, and mandatory 2°C – 10°C cold-weather checklist before calculating your trip in our Private Start Malang booking calculator.',
@@ -376,6 +384,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 玛琅市区出发专属四驱布罗莫吉普 — 每辆 / 每团 1–6 人同价一口价',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      '路线模拟：玛琅上门接送 → 吉普大本营中转 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → 吉普中转 → 返回玛琅',
     introduction: [
       '选择玛琅市区出发私人团 (Private Trip Start Kota Malang) 前往布罗莫火山，支持火车站、酒店、民宿及住宅上门接送。本文汇总最新整车/整团淡季优惠报价（适用 1–6 位团员，1 人或 6 人价格完全相同）、摄影与无人机加购项、完整行程与保暖装备清单。',
       '点击下方预订按钮即可直接打开玛琅专车出发 (Private Start Malang) 价格计算器完成预订。',

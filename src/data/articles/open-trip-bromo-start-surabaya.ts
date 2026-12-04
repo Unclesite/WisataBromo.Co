@@ -43,6 +43,8 @@ export interface LocalizedOpenTripSurabayaArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -100,6 +102,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Open Trip Bromo Start Kota Surabaya — 1 orang pasti berangkat & sudah INCLUDE dokumentasi foto DSLR/Mirrorless',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Penjemputan Surabaya → Transit Basecamp Jeep Tosari → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Transit Jeep Tosari → Balik Surabaya',
     introduction: [
       'Ingin liburan hemat dan praktis ke Gunung Bromo dari Kota Surabaya tanpa harus repot mencari rombongan besar atau menyetir tengah malam? Layanan Open Trip Bromo Start Kota Surabaya dari WisataBromo.co hadir sebagai solusi sharing trip paling favorit bagi solo traveler, pasangan, maupun rombongan kecil. Anda cukup mendaftar mulai dari 1 orang saja untuk keberangkatan Weekend Sabtu malam via Tosari dan tetap pasti berangkat tanpa minimal kuota!',
       'Kabar terbaiknya, paket Open Trip Start Kota Surabaya sudah INCLUDE dokumentasi foto DSLR/Mirrorless profesional, Shuttle Car AC prima, BBM, Tol Trans Jawa PP, Jeep Hardtop 4×4, hingga tiket masuk resmi TNBTS. Tersedia pula opsi Rute Harian via Malang (berangkat setiap hari, bebas titik jemput seluruh Surabaya & Sidoarjo). Simak rincian harga, fasilitas, jadwal itinerary 23:00 – 13:30 WIB, dan titik jemput resminya di bawah ini.',
@@ -318,6 +323,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Mount Bromo Open Trip from Surabaya — Solo travelers guaranteed to depart & DSLR photography INCLUDED',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      'Route Simulation: Surabaya Pickup → Tosari Jeep Basecamp Transit → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Tosari Jeep Transit → Return to Surabaya',
     introduction: [
       'Looking for an affordable, hassle-free way to visit Mount Bromo from Surabaya without organizing a big group or driving at midnight? WisataBromo.co’s Open Trip Bromo Start Surabaya is the top shared-trip choice for solo travelers, couples, and small groups. For the Saturday Weekend departure via Tosari, even 1 single traveler is guaranteed to depart with zero minimum quota!',
       'Best of all, our Surabaya Open Trip already INCLUDES professional DSLR/Mirrorless photo documentation, a comfortable AC shuttle, fuel, Trans-Java toll fees, a 4×4 Jeep Hardtop, and official TNBTS entry tickets (Indonesian citizens). A Daily Route via Malang is also available every day with custom door-to-door pickup anywhere in Surabaya & Sidoarjo.',
@@ -536,6 +544,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 泗水市区出发布罗莫拼团 — 1人即可成行，费用已含单反/微单摄影跟拍',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      '路线模拟：泗水上门接送 → Tosari 吉普大本营中转 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → Tosari 吉普中转 → 返回泗水',
     introduction: [
       '想从泗水市区高性价比、零操心前往布罗莫火山，又不想自己凑大团或深夜长途开车？WisataBromo.co 推出的“泗水市区出发布罗莫拼团 (Open Trip)”是独行侠、情侣与小团队的热门首选。选择周六晚经 Tosari 的周末拼团路线，哪怕只有 1 位游客也保证发团，无最低人数限制！',
       '更棒的是，泗水拼团价格已直接包含专业单反/微单摄影跟拍、空调旅游车、油费、跨爪哇高速往返路桥费、4×4 越野吉普以及 TNBTS 国家公园官方门票（印尼公民）。此外还提供经玛琅出发的每日路线（天天发团，支持泗水与诗都阿佐自由指定上门接送地点）。以下为您完整汇总价格、设施与 23:00–13:30 行程安排。',

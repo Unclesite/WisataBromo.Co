@@ -11,6 +11,32 @@ export interface LocalizedGate {
 }
 
 export const CITY_GATE_TRANSLATIONS: Record<StartCity, Record<SupportedLanguage, LocalizedGate>> = {
+  all: {
+    id: {
+      name: 'Semua Pintu Masuk Bromo',
+      badge: '6 Gerbang Resmi',
+      distanceTime: 'Malang, Batu, Surabaya, Sukapura, Tosari & Gubugklakah',
+      routeHighlight: 'Akses lengkap dari 6 kota dan gerbang utama kaldera Bromo',
+      bestFor: 'Seluruh wisatawan domestik & mancanegara dari berbagai titik keberangkatan.',
+      meetingPoints: ['Kota Malang & Batu', 'Surabaya Raya', 'Sukapura, Tosari & Gubugklakah']
+    },
+    en: {
+      name: 'All Mount Bromo Gateways',
+      badge: '6 Official Gates',
+      distanceTime: 'Malang, Batu, Surabaya, Sukapura, Tosari & Gubugklakah',
+      routeHighlight: 'Complete access from 6 primary departure cities and caldera gates',
+      bestFor: 'All domestic and international travelers from any departure point.',
+      meetingPoints: ['Malang & Batu City', 'Greater Surabaya', 'Sukapura, Tosari & Gubugklakah']
+    },
+    zh: {
+      name: '布罗莫全部出发门户',
+      badge: '6大官方入口',
+      distanceTime: '玛琅、巴图、泗水、苏卡普拉、托萨里与古布格拉卡',
+      routeHighlight: '覆盖6大主要出发城市与火山口门户基地',
+      bestFor: '从不同城市出发的所有国内外游客。',
+      meetingPoints: ['玛琅与巴图市区', '大泗水地区', '苏卡普拉、托萨里与古布格拉卡']
+    }
+  },
   malang: {
     id: {
       name: 'Kota Malang (Pintu Masuk Utama)',

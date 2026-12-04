@@ -77,6 +77,8 @@ export interface LocalizedBookingModalContent {
   submittingProof: string;
   // Open trip & routes
   openTripRouteTitle: string;
+  openTripSbyTosariTitle: string;
+  openTripSbyMalangTitle: string;
   saturdayScheduleBadge: string;
   weekdayScheduleBadge: string;
   singlePaxBadge: string;
@@ -202,6 +204,8 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     removeFile: 'Hapus File',
     submittingProof: 'Mengirim Bukti & Menyimpan Reservasi...',
     openTripRouteTitle: 'Rute Open Trip Surabaya (Otomatis Terhubung Kalender):',
+    openTripSbyTosariTitle: 'Rute Surabaya via Tosari (Khusus Sabtu)',
+    openTripSbyMalangTitle: 'Rute Surabaya via Malang (Minggu s/d Jumat)',
     saturdayScheduleBadge: '🗓️ Jadwal Hari Sabtu',
     weekdayScheduleBadge: '🗓️ Jadwal Minggu s/d Jumat',
     singlePaxBadge: '1 Orang Bisa Gabung',
@@ -320,6 +324,8 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     removeFile: 'Remove File',
     submittingProof: 'Submitting Receipt & Finalizing Booking...',
     openTripRouteTitle: 'Surabaya Open Trip Route (Auto-Connected to Calendar):',
+    openTripSbyTosariTitle: 'Surabaya via Tosari Route (Saturday Only)',
+    openTripSbyMalangTitle: 'Surabaya via Malang Route (Sun - Fri)',
     saturdayScheduleBadge: '🗓️ Saturday Departure Schedule',
     weekdayScheduleBadge: '🗓️ Sun - Fri Departure Schedule',
     singlePaxBadge: 'Solo Travelers Welcome',
@@ -438,6 +444,8 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     removeFile: '删除文件',
     submittingProof: '正在提交凭证并确认预订...',
     openTripRouteTitle: '泗水拼团路线（自动关联日历）：',
+    openTripSbyTosariTitle: '泗水经托萨里路线（仅限周六）',
+    openTripSbyMalangTitle: '泗水经玛琅路线（周日至周五）',
     saturdayScheduleBadge: '🗓️ 周六行程安排',
     weekdayScheduleBadge: '🗓️ 周日至周五行程',
     singlePaxBadge: '1人即可报名参团',

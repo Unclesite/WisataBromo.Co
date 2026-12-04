@@ -35,6 +35,8 @@ export interface LocalizedTosariTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -88,6 +90,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Jeep 4×4 Bromo Start Tosari Pasuruan — Harga flat paling hemat per jeep / per grup untuk 1–6 peserta',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-wonokitri-bromo_9370c111.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Basecamp Jeep Tosari → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Transit Basecamp Jeep Tosari/Wonokitri',
     introduction: [
       'Datang dari arah Surabaya atau Pasuruan menggunakan kendaraan pribadi, atau sedang menginap di hotel/resort sejuk kawasan Tosari dan Desa Wonokitri? Layanan Private Trip Bromo Start Tosari Pasuruan adalah gerbang dengan akses jalan aspal paling mulus sekaligus jarak terdekat menuju Sunrise Point Penanjakan! Anda menyewa 1 unit Jeep 4×4 Toyota Land Cruiser FJ40 secara 100% privat tanpa digabung rombongan lain, berangkat setiap hari dengan pilihan Paket Sunrise (03:00 WIB) atau Paket Panorama Siang (11:00 WIB).',
       'Panduan Harga Terbaru ini merangkum tarif flat paling ekonomis Rp950.000 per jeep untuk 1–6 peserta (berangkat 1 orang maupun 6 orang harganya tetap sama saja), tambahan dokumentasi & drone, fasilitas lengkap include/exclude, itinerary 02:30 – 10:00 WIB, meeting point Basecamp Tosari, hingga perlengkapan wajib suhu 2°C – 10°C.',
@@ -232,6 +237,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private 4×4 Bromo Jeep Start Tosari Pasuruan — Most economical flat rate per jeep / per group for 1–6 participants',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-wonokitri-bromo_9370c111.html',
+    routeAnimationCaption:
+      'Route Simulation: Tosari Jeep Basecamp → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Tosari/Wonokitri Jeep Basecamp Transit',
     introduction: [
       'Driving from Surabaya or Pasuruan in your own car, or staying at a mountain resort around Tosari and Wonokitri Village? Our Private Trip Bromo Start Tosari Pasuruan offers the smoothest paved access road and the shortest drive directly up to Mount Bromo’s legendary Penanjakan Sunrise Point! Rent one 100% private Toyota Land Cruiser FJ40 4×4 Jeep with daily Sunrise (03:00 WIB) or Daytime Panorama (11:00 WIB) departures.',
       'This guide covers our lowest flat per-jeep price of Rp950.000 for 1–6 participants (whether 1 or 6 people join, the price is identical), optional photo/video and drone add-ons, inclusions/exclusions, the 02:30–10:00 WIB schedule, and cold-weather packing tips.',
@@ -376,6 +384,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 岩望 Tosari 出发专属四驱布罗莫吉普 — 最划算每辆 / 每团 1–6 人同价一口价',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-wonokitri-bromo_9370c111.html',
+    routeAnimationCaption:
+      '路线模拟：Tosari 吉普大本营 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → 返回 Tosari/Wonokitri 吉普大本营',
     introduction: [
       '从泗水或岩望（Pasuruan）方向自驾前往，或已入住 Tosari 及 Wonokitri 山谷度假村？选择 Private Trip Start Tosari Pasuruan 是路况最平整、距 Penanjakan 日出观景台车程最短且性价比最高的官方入口！独享 1 辆 100% 独立四驱丰田 FJ40 吉普车，每日提供 03:00 日出团与 11:00 白天全景团。',
       '本文完整整理最划算整车报价 Rp950.000（1–6 人同价）、摄影与无人机加购价、费用包含/不含及 02:30–10:00 行程安排。',

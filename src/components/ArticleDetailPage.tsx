@@ -1777,6 +1777,38 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   </p>
                 </div>
 
+                {(() => {
+                  const routeEmbed = isOpenTripMalangArticle
+                    ? openTripMalangArticle
+                    : isOpenTripSurabayaArticle
+                    ? openTripSurabayaArticle
+                    : isSurabayaTripArticle
+                    ? surabayaTripArticle
+                    : isOpenTripBatuArticle
+                    ? openTripBatuArticle
+                    : null;
+                  if (!routeEmbed?.routeAnimationEmbedUrl) return null;
+                  return (
+                    <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden">
+                      <div className="w-full aspect-[2048/1235] bg-[#111]">
+                        <iframe
+                          src={routeEmbed.routeAnimationEmbedUrl}
+                          title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
+                          className="w-full h-full border-0 block"
+                          scrolling="no"
+                          loading="lazy"
+                        />
+                      </div>
+                      {routeEmbed.routeAnimationCaption && (
+                        <figcaption className="px-6 sm:px-10 lg:px-12 pt-3 text-xs sm:text-sm text-slate-600 italic flex items-start gap-2">
+                          <Compass className="w-4 h-4 text-[#0996f5] shrink-0 mt-0.5" />
+                          <span>{routeEmbed.routeAnimationCaption}</span>
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })()}
+
                 <div className="space-y-3.5">
                   {activeTieredTripArticle.itinerarySteps.map((step, idx) => (
                     <div
@@ -2163,6 +2195,40 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                     {activeFlatJeepArticle.itinerarySectionSubtitle}
                   </p>
                 </div>
+
+                {(() => {
+                  const routeEmbed = isMalangTripArticle
+                    ? malangTripArticle
+                    : isTosariTripArticle
+                    ? tosariTripArticle
+                    : isSukapuraTripArticle
+                    ? sukapuraTripArticle
+                    : isGubugklakahTripArticle
+                    ? gubugklakahTripArticle
+                    : isBatuTripArticle
+                    ? batuTripArticle
+                    : null;
+                  if (!routeEmbed?.routeAnimationEmbedUrl) return null;
+                  return (
+                    <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden">
+                      <div className="w-full aspect-[2048/1235] bg-[#111]">
+                        <iframe
+                          src={routeEmbed.routeAnimationEmbedUrl}
+                          title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
+                          className="w-full h-full border-0 block"
+                          scrolling="no"
+                          loading="lazy"
+                        />
+                      </div>
+                      {routeEmbed.routeAnimationCaption && (
+                        <figcaption className="px-6 sm:px-10 lg:px-12 pt-3 text-xs sm:text-sm text-slate-600 italic flex items-start gap-2">
+                          <Compass className="w-4 h-4 text-[#0996f5] shrink-0 mt-0.5" />
+                          <span>{routeEmbed.routeAnimationCaption}</span>
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })()}
 
                 <div className="space-y-3.5">
                   {activeFlatJeepArticle.itinerarySteps.map((step, idx) => (

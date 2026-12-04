@@ -43,6 +43,8 @@ export interface LocalizedSurabayaTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -100,6 +102,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Trip Bromo Start Surabaya Raya — VIP door-to-door via Tol Trans Jawa & Jeep 4×4 100% privat',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Penjemputan Surabaya → Transit Basecamp Jeep Tosari → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Transit Jeep Tosari → Balik Surabaya',
     introduction: [
       'Berangkat ke Gunung Bromo langsung dari Surabaya atau Sidoarjo kini jauh lebih praktis, eksklusif, dan bebas repot melalui layanan Private Trip Bromo Start Surabaya Raya. Anda tidak digabung dengan peserta lain (100% privat), dijemput langsung door-to-door menggunakan armada AC prima (Innova Reborn, Hiace Premio, Elf, hingga Bus Pariwisata) via Tol Trans Jawa, lalu dilanjutkan eksplorasi menggunakan Jeep 4×4 privat di kawasan kaldera Bromo.',
       'Istimewanya lagi, paket Private Trip Start Surabaya ini sudah INCLUDE dokumentasi foto & video DSLR/Mirrorless profesional tanpa biaya tambahan! Simak daftar tarif bertingkat per jumlah peserta, rincian fasilitas include/exclude, itinerary 23:00 – 13:30 WIB, titik penjemputan resmi Surabaya Raya, hingga perlengkapan wajib suhu 2°C – 10°C sebelum menghitung estimasi di Kalkulator Private Start Surabaya.',
@@ -275,6 +280,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Trip Bromo Start Greater Surabaya — VIP door-to-door via Trans-Java Toll & 100% Private 4×4 Jeep',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      'Route Simulation: Surabaya Pickup → Tosari Jeep Basecamp Transit → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Tosari Jeep Transit → Return to Surabaya',
     introduction: [
       'Traveling to Mount Bromo directly from Surabaya or Sidoarjo is effortless and completely private with our Private Trip Bromo Start Greater Surabaya service. Your group is never mixed with other travelers—enjoy direct door-to-door pickup in a comfortable AC vehicle (Innova Reborn, Hiace Premio, Elf, or Tour Bus) via the Trans-Java Toll Road, transferring smoothly into a private 4×4 Jeep at Bromo.',
       'Best of all, our Private Trip Start Surabaya package already INCLUDES professional DSLR/Mirrorless photo & video documentation at no extra cost! Check the complete tiered group pricing, inclusions/exclusions, 23:00–13:30 WIB itinerary, official Surabaya pickup points, and 2°C–10°C cold-weather packing list before calculating your exact quote.',
@@ -450,6 +458,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 泗水大区出发专属布罗莫私人团 — 高速往返空调专车 + 100% 独立四驱吉普车',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-surabaya-bromo__1__ea14d656.html',
+    routeAnimationCaption:
+      '路线模拟：泗水上门接送 → Tosari 吉普大本营中转 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → Tosari 吉普中转 → 返回泗水',
     introduction: [
       '从泗水（Surabaya）或诗都阿佐（Sidoarjo）直接出发布罗莫火山，选择 Private Trip Start Surabaya 私人定制团最省心体面。全程 100% 独立成团不拼人，空调专车（Innova Reborn / Hiace Premio / Elf / 大巴）经爪哇高速上门接送，并在布罗莫换乘专属四驱越野吉普车。',
       '更超值的是，泗水出发私人团已免费包含专业单反/微单摄影与视频跟拍（无需另付费）！下文完整整理按人数阶梯报价表、费用包含/不含、23:00–13:30 行程安排与防寒装备清单。',

@@ -35,6 +35,8 @@ export interface LocalizedSukapuraTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -88,6 +90,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SUKAPURA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Jeep 4×4 Bromo Start Sukapura Probolinggo — Harga flat per jeep / per grup untuk 1–6 peserta',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-sukapura-bromo_7627f233.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Basecamp Jeep Sukapura → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Basecamp Jeep Sukapura',
     introduction: [
       'Membawa kendaraan pribadi melalui Tol Trans Jawa exit Probolinggo atau sedang menginap di penginapan sekitar Sukapura hingga Cemoro Lawang? Layanan Private Trip Bromo Start Sukapura Probolinggo adalah pilihan paling praktis, dekat, dan hemat! Anda menyewa 1 unit Jeep 4×4 Toyota Land Cruiser FJ40 secara 100% privat tanpa digabung rombongan lain, dengan pilihan keberangkatan setiap hari: Paket Sunrise (03:00 WIB) maupun Paket Panorama Siang (11:00 WIB).',
       'Panduan Harga Terbaru ini merangkum tarif flat per jeep untuk 1–6 peserta (berangkat 1 orang maupun 6 orang harganya tetap sama saja), tambahan dokumentasi & drone, fasilitas lengkap include/exclude, itinerary 02:30 – 10:00 WIB, titik kumpul resmi Basecamp Sukapura, hingga daftar perlengkapan wajib suhu 2°C – 10°C.',
@@ -232,6 +237,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SUKAPURA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private 4×4 Bromo Jeep Start Sukapura Probolinggo — Flat rate per jeep / per group for 1–6 participants',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-sukapura-bromo_7627f233.html',
+    routeAnimationCaption:
+      'Route Simulation: Sukapura Jeep Basecamp → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Sukapura Jeep Basecamp',
     introduction: [
       'Driving your own car via the Trans-Java Probolinggo toll exit or already staying near Sukapura and Cemoro Lawang? Our Private Trip Bromo Start Sukapura Probolinggo is the fastest, closest, and best-value way to explore Mount Bromo. Rent one 100% private Toyota Land Cruiser FJ40 4×4 Jeep with daily departures for either Sunrise (03:00 WIB) or Daytime Panorama (11:00 WIB).',
       'This guide breaks down the flat per-jeep price for 1–6 participants (whether 1 or 6 people ride, the rate is identical), optional photography and drone add-ons, inclusions/exclusions, the 02:30–10:00 WIB schedule, and cold-weather packing essentials.',
@@ -376,6 +384,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SUKAPURA: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 庞越 Sukapura 出发专属四驱布罗莫吉普 — 每辆 / 每团 1–6 人同价一口价',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-sukapura-bromo_7627f233.html',
+    routeAnimationCaption:
+      '路线模拟：Sukapura 吉普大本营 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → 返回 Sukapura 吉普大本营',
     introduction: [
       '自驾经高速由庞越（Probolinggo）出口前往布罗莫，或已下榻在 Sukapura 及 Cemoro Lawang 周边酒店？选择 Private Trip Start Sukapura Probolinggo 私人吉普包车最快捷实惠！独享 1 辆 100% 独立四驱丰田 FJ40 吉普车，每日可选 03:00 日出团或 11:00 白天全景团。',
       '本文完整汇总最新整车一口价（1–6 人同价）、摄影与无人机加购价、费用包含/不含及 02:30–10:00 行程安排。',

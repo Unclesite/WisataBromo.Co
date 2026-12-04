@@ -35,6 +35,8 @@ export interface LocalizedBatuTripArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -88,6 +90,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private Jeep 4×4 Bromo Start Kota Wisata Batu — Harga flat per jeep / per grup untuk 1–6 peserta',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Batu → Basecamp Jeep Gubugklakah → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Basecamp Jeep Gubugklakah → Kota Batu',
     introduction: [
       'Sedang berlibur atau staycation di hotel, resort, maupun villa sejuk Kota Wisata Batu dan ingin melanjutkan petualangan sunrise ke Gunung Bromo? Layanan Private Trip Bromo Start Kota Batu menawarkan penjemputan langsung door-to-door di depan akomodasi Anda tanpa perlu berpindah ke Kota Malang terlebih dahulu. Panduan Harga Terbaru ini merangkum tarif terbaru per jeep untuk 1–6 peserta (berangkat 1 orang maupun 6 orang harganya tetap sama saja), tambahan dokumentasi & drone, fasilitas lengkap, hingga itinerary dari tengah malam hingga siang hari.',
       'Simak rincian paket all-in tanpa digabung peserta lain, area penjemputan resmi seluruh Kota Wisata Batu, serta perlengkapan wajib menghadapi suhu 2°C – 10°C sebelum melakukan pemesanan langsung melalui Kalkulator Private Start Kota Batu.',
@@ -233,6 +238,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Private 4×4 Bromo Jeep Start Batu City — Flat rate per jeep / per group for 1–6 participants',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      'Route Simulation: Batu → Gubugklakah Jeep Basecamp → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Gubugklakah Jeep Basecamp → Batu City',
     introduction: [
       'Staying at a resort, hotel, or hillside villa in Batu City and planning a Mount Bromo sunrise escape? Our Private Trip Start Batu City provides seamless door-to-door pickup straight from your Batu accommodation—no need to transfer to Malang first. This guide outlines our flat per-jeep/group rate for 1–6 participants (whether 1 or 6 people travel, the price is identical), optional photo/video and drone add-ons, inclusions, and full midnight-to-midday schedule.',
       'Review all package facilities, official Batu pickup zones, and the 2°C – 10°C cold-weather packing checklist before booking directly through our Private Start Batu Calculator.',
@@ -378,6 +386,9 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 巴图市出发专属四驱布罗莫吉普 — 每辆 / 每团 1–6 人同价一口价',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      '路线模拟：巴图 → Gubugklakah 吉普大本营 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → Gubugklakah 吉普大本营 → 巴图市',
     introduction: [
       '入住巴图旅游市（Kota Wisata Batu）的酒店、度假村或山景别墅，选择 Private Trip Start Kota Batu 私人团即可享受门到门上门接送，无需再折腾前往玛琅市区汇合。本文汇总最新整车/整团报价（适用 1–6 位团员，1 人或 6 人价格完全相同）、摄影与无人机加购项及完整行程攻略。',
       '点击下方按钮即可直接打开巴图市出发私人团计算器（Private Start Kota Batu）核算费用并预约。',

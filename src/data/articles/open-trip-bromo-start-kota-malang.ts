@@ -43,6 +43,8 @@ export interface LocalizedOpenTripMalangArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -100,6 +102,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Open Trip Bromo Start Kota Malang — 1 orang pasti berangkat setiap hari mulai Rp275.000/orang',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Penjemputan Malang → Transit Basecamp Jeep → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Transit Jeep → Balik Malang',
     introduction: [
       'Ingin menjelajahi keindahan Golden Sunrise dan 5 spot ikonik Gunung Bromo dengan budget paling hemat dari Kota Malang? Layanan Open Trip Bromo Start Kota Malang dari WisataBromo.co merupakan paket sharing trip harian terfavorit bagi solo traveler, pasangan, mahasiswa, maupun rombongan kecil. Berangkat setiap hari tengah malam (Senin–Minggu), bahkan daftar 1 orang saja tetap pasti berangkat tanpa kuota minimal!',
       'Dengan tarif mulai Rp275.000/orang (atau Rp325.000/orang jika ingin sekalian dokumentasi foto DSLR/Mirrorless), Anda sudah mendapatkan layanan jemput-antar langsung di Stasiun Malang, hotel, homestay, maupun alamat rumah di Kota Malang, lengkap dengan Jeep 4×4 Toyota Land Cruiser FJ40 dan tiket masuk resmi TNBTS. Simak rincian harga terbaru, fasilitas, itinerary 23:00 – 13:00 WIB, serta perlengkapan wajibnya di bawah ini.',
@@ -306,6 +311,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Mount Bromo Open Trip from Malang City — Daily guaranteed departure from 1 person, starting at IDR 275,000/pax',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      'Route Simulation: Malang Pickup → Jeep Basecamp Transit → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Jeep Transit → Return to Malang',
     introduction: [
       'Want to experience Mount Bromo’s Golden Sunrise and all 5 caldera highlights on the most budget-friendly schedule from Malang City? WisataBromo.co’s Open Trip Bromo Start Malang is our #1 daily shared tour for solo travelers, couples, backpackers, and small groups. Departing every single night (Monday–Sunday), even 1 single traveler is guaranteed to depart with zero minimum quota!',
       'Starting at just IDR 275,000/person (or IDR 325,000/person with professional DSLR/Mirrorless photo documentation), the tour includes direct door-to-door pickup at Malang Train Station, hotels, or residences in Malang City, a 4×4 Toyota Land Cruiser FJ40 Jeep, and official TNBTS entry tickets (WNI). Check the latest pricing, inclusions, and 23:00–13:00 WIB itinerary below.',
@@ -512,6 +520,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_MALANG: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 玛琅市区出发布罗莫拼团 — 1人即发团、天天发车，低至 Rp275.000/人起',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep__3__c4effc6f.html',
+    routeAnimationCaption:
+      '路线模拟：玛琅上门接送 → 吉普大本营中转 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → 吉普中转 → 返回玛琅',
     introduction: [
       '想以超高性价比从玛琅市区出发，打卡布罗莫金色日出与 5 大火山口奇观？WisataBromo.co 的“玛琅市区出发布罗莫拼团 (Open Trip)”是独行旅客、情侣、学生及小团队最喜爱的每日拼团方案。周一至周日每晚准时发车，哪怕只报名 1 人也保证发团，无最低人数限制！',
       '价格低至 Rp275.000/人起（或升级至 Rp325.000/人含专业单反/微单摄影跟拍），直接提供玛琅火车站、酒店、民宿或市区地址上门往返接送，包含 4×4 丰田 Land Cruiser FJ40 吉普与 TNBTS 国家公园官方门票（印尼公民）。下面为您详述最新价格、设施与 23:00–13:00 行程。',

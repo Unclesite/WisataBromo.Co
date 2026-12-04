@@ -43,6 +43,8 @@ export interface LocalizedOpenTripBatuArticleContent {
   heroImage: string;
   animationEmbedUrl: string;
   animationCaption: string;
+  routeAnimationEmbedUrl?: string;
+  routeAnimationCaption?: string;
   introduction: string[];
   pricingSectionTitle: string;
   pricingSectionSubtitle: string;
@@ -100,6 +102,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Open Trip Bromo Start Kota Batu — 1 orang pasti berangkat setiap hari mulai Rp325.000/orang',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      'Simulasi Rute: Batu → Basecamp Jeep Gubugklakah → Sunrise Point → Widodaren → Gunung Batok → Pura Luhur → Kawah → Pasir Berbisik → Savana → Basecamp Jeep Gubugklakah → Kota Batu',
     introduction: [
       'Sedang berlibur atau staycation di Kota Wisata Batu dan ingin melanjutkan petualangan mengejar Golden Sunrise Gunung Bromo dengan biaya hemat? Layanan Open Trip Bromo Start Kota Batu dari WisataBromo.co siap menjemput Anda langsung di lobi hotel, villa, maupun resort kawasan Jatim Park, Alun-Alun Batu, Oro-Oro Ombo, hingga Selecta. Berangkat setiap hari tengah malam (Senin–Minggu), bahkan 1 orang saja tetap pasti berangkat tanpa minimal kuota!',
       'Dengan tarif transparan mulai Rp325.000/orang (atau Rp375.000/orang jika sekalian dokumentasi foto DSLR/Mirrorless), Anda tidak perlu repot turun dulu ke Kota Malang. Paket sudah mencakup Shuttle Car AC PP, BBM, Jeep Hardtop 4×4 Toyota Land Cruiser FJ40, hingga tiket masuk resmi TNBTS. Simak rincian harga, fasilitas, jadwal itinerary 23:00 – 13:00 WIB, serta perlengkapan wajibnya di bawah ini.',
@@ -303,6 +308,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 Mount Bromo Open Trip from Batu City — Daily guaranteed departure from 1 person, starting at IDR 325,000/pax',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      'Route Simulation: Batu → Gubugklakah Jeep Basecamp → Sunrise Point → Widodaren → Mount Batok → Pura Luhur → Crater → Whispering Sands → Savanna → Gubugklakah Jeep Basecamp → Batu City',
     introduction: [
       'Staying at a hotel, resort, or villa in Batu City and want a budget-friendly way to chase Mount Bromo’s Golden Sunrise? WisataBromo.co’s Open Trip Bromo Start Batu City picks you up directly from your accommodation around Jatim Park, Batu Town Square, Oro-Oro Ombo, Songgoriti, or Selecta. Running every single night (Mon–Sun), even 1 solo traveler is guaranteed to depart with zero minimum quota!',
       'With transparent rates starting at IDR 325,000/person (or IDR 375,000/person with DSLR/Mirrorless photo documentation), there is no need to commute down to Malang first. Round-trip AC shuttle transport, fuel, a 4×4 Toyota Land Cruiser FJ40 Jeep, and official TNBTS entry tickets (WNI) are all covered.',
@@ -506,6 +514,9 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_KOTA_BATU: Record<
     animationEmbedUrl: '/assets/aistudio/jeep-konvoi-4x1-snippet_24fbfc55.html',
     animationCaption:
       '🚐 巴图市出发布罗莫拼团 — 1人天天发团、巴图酒店别墅直达接送，低至 Rp325.000/人起',
+    routeAnimationEmbedUrl: '/assets/aistudio/rute-bromo-jeep-batu_e8c5da9f.html',
+    routeAnimationCaption:
+      '路线模拟：巴图 → Gubugklakah 吉普大本营 → 日出观景台 → 维多达伦山 → 巴托克山 → 卢胡尔神庙 → 火山口 → 细语沙海 → 草原 → Gubugklakah 吉普大本营 → 巴图市',
     introduction: [
       '正在凉爽宜人的巴图旅游城 (Kota Wisata Batu) 度假，想以高性价比顺道打卡布罗莫火山金色日出？WisataBromo.co 推出的“巴图市出发布罗莫拼团 (Open Trip)”可直接前往 Jatim Park、巴图广场、Oro-Oro Ombo、Songgoriti 及 Selecta 周边酒店、度假村与别墅上门接驾。周一至周日每晚发车，1人报名也保证发团！',
       '年透明价格低至 Rp325.000/人起（升级单反/微单摄影跟拍仅 Rp375.000/人），无需自行下山前往玛琅转车。费用包含巴图往返空调专车、油费、4×4 丰田 FJ40 吉普车与 TNBTS 国家公园官方门票（印尼公民）。下面为您详列价格、设施与 23:00–13:00 行程安排。',
