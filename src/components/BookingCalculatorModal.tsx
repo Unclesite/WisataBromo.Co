@@ -225,12 +225,13 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
 
   const getHighSeasonBaseRate = (pkgId: string, isSaturday = true): number => {
     if (pkgId === 'open-trip-malang') return 325000;
-    if (pkgId === 'open-trip-surabaya') return isSaturday ? 425000 : 800000;
-    if (pkgId === 'private-jeep-wonokitri' || pkgId === 'private-tosari' || pkgId.includes('wonokitri') || pkgId.includes('tosari')) return 1150000;
-    if (pkgId === 'private-jeep-sukapura' || pkgId === 'private-sukapura' || pkgId.includes('sukapura')) return 1200000;
-    if (pkgId === 'private-jeep-tumpang' || pkgId === 'private-tumpang' || pkgId.includes('tumpang') || pkgId.includes('gubugklakah')) return 1650000;
+    if (pkgId === 'open-trip-surabaya') return isSaturday ? 450000 : 800000;
+    if (pkgId === 'private-jeep-wonokitri' || pkgId === 'private-tosari' || pkgId.includes('wonokitri') || pkgId.includes('tosari')) return 1250000;
+    if (pkgId === 'private-jeep-sukapura' || pkgId === 'private-sukapura' || pkgId.includes('sukapura')) return 1300000;
+    if (pkgId === 'private-jeep-tumpang' || pkgId === 'private-tumpang' || pkgId.includes('tumpang') || pkgId.includes('gubugklakah')) return 1700000;
     if (pkgId === 'private-jeep-malang' || pkgId === 'private-malang') return 2000000;
     if (pkgId === 'private-jeep-batu' || pkgId === 'private-batu') return 2100000;
+    if (pkgId === 'private-jeep-surabaya' || pkgId === 'private-surabaya') return Math.round(3100000 * 1.2);
     if (pkgId === 'long-jeep-bromo' || pkgId === 'long-jeep') return 2650000;
     if (pkgId === 'sewa-trail-sukapura') return 350000;
     if (pkgId === 'picnic-savana-bromo') return 375000;
@@ -291,8 +292,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     } else if (currentPkg.id === 'open-trip-surabaya') {
       const isSaturday = openTripSbyInfo.isSaturday;
       if (isSaturday) {
-        // Weekend via Tosari (Sabtu Malam): Rp 400.000 / org (High Season: Rp 425.000 / org) - Include Doc
-        basePrice = form.isHighSeason ? 425000 : 400000;
+        // Weekend via Tosari (Sabtu Malam): Rp 400.000 / org (High Season: Rp 450.000 / org) - Include Doc
+        basePrice = form.isHighSeason ? 450000 : 400000;
       } else {
         // Harian via Malang: Rp 750.000 / org (High Season: Rp 800.000 / org) - Include Doc & Door to Door
         basePrice = form.isHighSeason ? 800000 : 750000;
@@ -309,7 +310,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1150000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1250000 + (form.includeDocumentation ? 500000 : 0);
       } else {
         singleJeepPrice = 950000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -324,7 +325,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1200000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1300000 + (form.includeDocumentation ? 500000 : 0);
       } else {
         singleJeepPrice = 1000000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -340,7 +341,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
       let singleJeepPrice = 0;
       if (form.isHighSeason) {
-        singleJeepPrice = 1650000 + (form.includeDocumentation ? 500000 : 0);
+        singleJeepPrice = 1700000 + (form.includeDocumentation ? 500000 : 0);
       } else {
         singleJeepPrice = 1400000 + (form.includeDocumentation ? 500000 : 0);
       }
@@ -398,7 +399,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       else perPax = 370000;
 
       if (isHigh) {
-        perPax += 50000;
+        perPax = Math.round(perPax * 1.2);
       }
       basePrice = perPax * form.paxCount;
     } else if (currentPkg.id === 'long-jeep') {
@@ -1198,7 +1199,13 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       <span className="text-[10px] text-slate-500 font-medium">{bLabels.baseRateLabel}:</span>
                       <span className="font-mono font-black text-sm text-[#0996f5]">
                         {formatCurrencyByLang(
-                          form.isHighSeason && getHighSeasonBaseRate(currentPkg.id, openTripSbyInfo.isSaturday) > 0
+                          currentPkg.id === 'open-trip-malang' && form.startCity === 'batu'
+                            ? (form.isHighSeason ? 375000 : 325000)
+                            : currentPkg.id === 'open-trip-surabaya'
+                            ? (openTripSbyInfo.isSaturday
+                                ? (form.isHighSeason ? 450000 : 400000)
+                                : (form.isHighSeason ? 800000 : 750000))
+                            : form.isHighSeason && getHighSeasonBaseRate(currentPkg.id, openTripSbyInfo.isSaturday) > 0
                             ? getHighSeasonBaseRate(currentPkg.id, openTripSbyInfo.isSaturday)
                             : currentPkg.price,
                           language
@@ -1289,7 +1296,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       <div className="text-[10px] text-slate-500 font-bold uppercase">{bLabels.ratePerPaxLabel}</div>
                       <div className="font-mono font-black text-sm text-[#0996f5]">
                         {form.isHighSeason
-                          ? (openTripSbyInfo.isSaturday ? 'Rp 425.000' : 'Rp 800.000')
+                          ? (openTripSbyInfo.isSaturday ? 'Rp 450.000' : 'Rp 800.000')
                           : (openTripSbyInfo.isSaturday ? 'Rp 400.000' : 'Rp 750.000')}
                       </div>
                     </div>

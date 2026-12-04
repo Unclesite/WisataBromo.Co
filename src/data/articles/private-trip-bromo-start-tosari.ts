@@ -100,11 +100,11 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     pricingSectionTitle: '💰 Harga & Paket Private Trip Start Tosari Pasuruan (Terbaru)',
     pricingSectionSubtitle:
       'Harga flat paling hemat per jeep / per grup (maksimal 6 peserta tanpa dokumentasi atau 5 peserta plus fotografer) — berangkat 1 orang maupun 6 orang, harganya sama saja!',
-    normalPrice: 'Rp1.150.000',
+    normalPrice: 'Rp1.250.000',
     promoPrice: 'Rp950.000',
     priceUnitLabel: '/ jeep (1–6 peserta)',
-    seasonNote: 'Harga reguler/low season per jeep (High Season Rp1.150.000 • Sunrise 03:00 WIB / Panorama 11:00 WIB)',
-    savingsBadge: 'HEMAT Rp200.000 • PALING EKONOMIS',
+    seasonNote: 'Harga reguler/low season per jeep (High Season Rp1.250.000 • Sunrise 03:00 WIB / Panorama 11:00 WIB)',
+    savingsBadge: 'HEMAT Rp300.000 • PALING EKONOMIS',
     groupPriceTitle: '🚐 Harga Per Jeep / Per Grup (Maksimal 6 Peserta)',
     groupPriceNote:
       'Tarif Rp950.000 berlaku flat untuk 1–6 peserta (harga per jeep atau per grup, bukan per orang). Jadi berangkat 1 orang maupun rombongan 6 orang, harganya tetap sama saja! Jika menambah dokumentasi (+Rp500.000), kapasitas maksimal menjadi 5 peserta + 1 fotografer.',
@@ -113,7 +113,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
         symbol: '📸',
         label: 'Tambahan Dokumentasi',
         price: '+Rp500.000',
-        detail: 'Dokumentasi foto & video DSLR/Mirrorless profesional (total Rp1.450.000 reguler / Rp1.650.000 high season, maks 5 peserta + 1 fotografer).',
+        detail: 'Dokumentasi foto & video DSLR/Mirrorless profesional (total Rp1.450.000 reguler / Rp1.750.000 high season, maks 5 peserta + 1 fotografer).',
       },
       {
         symbol: '🚁',
@@ -247,11 +247,11 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     pricingSectionTitle: '💰 Private Trip Start Tosari Pasuruan Prices & Add-Ons',
     pricingSectionSubtitle:
       'Lowest flat rate per jeep / per group (max 6 guests without photographer, or 5 guests with photographer) — 1 person or 6 people pay the exact same rate!',
-    normalPrice: 'Rp1.150.000',
+    normalPrice: 'Rp1.250.000',
     promoPrice: 'Rp950.000',
     priceUnitLabel: '/ jeep (1–6 pax)',
-    seasonNote: 'Regular / low season flat rate per jeep (High Season Rp1.150.000 • Sunrise 03:00 / Panorama 11:00)',
-    savingsBadge: 'SAVE Rp200.000 • BEST VALUE GATE',
+    seasonNote: 'Regular / low season flat rate per jeep (High Season Rp1.250.000 • Sunrise 03:00 / Panorama 11:00)',
+    savingsBadge: 'SAVE Rp300.000 • BEST VALUE GATE',
     groupPriceTitle: '🚐 Flat Price Per Jeep / Per Group (Max 6 Participants)',
     groupPriceNote:
       'The Rp950.000 rate covers 1–6 participants per jeep/group (not per person). Whether 1 person or 6 people ride together, the price stays identical! Adding documentation (+Rp500.000) sets capacity to max 5 guests + 1 photographer.',
@@ -260,7 +260,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
         symbol: '📸',
         label: 'Documentation Add-On',
         price: '+Rp500.000',
-        detail: 'Professional DSLR/Mirrorless photo & video coverage (total Rp1.450.000 regular / Rp1.650.000 high season, max 5 pax + 1 photographer).',
+        detail: 'Professional DSLR/Mirrorless photo & video coverage (total Rp1.450.000 regular / Rp1.750.000 high season, max 5 pax + 1 photographer).',
       },
       {
         symbol: '🚁',
@@ -393,11 +393,11 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
     ],
     pricingSectionTitle: '💰 岩望 Tosari 出发私人吉普价格与方案',
     pricingSectionSubtitle: '最划算每辆吉普车 / 按团一口价（最多 6 人；含摄影师最多 5 人）—— 1 人或 6 人出行同价！',
-    normalPrice: 'Rp1.150.000',
+    normalPrice: 'Rp1.250.000',
     promoPrice: 'Rp950.000',
     priceUnitLabel: '/ 辆吉普车（1–6人）',
-    seasonNote: '平季整车特惠价（旺季 Rp1.150.000 • 可选 03:00 日出或 11:00 全景）',
-    savingsBadge: '立省 Rp200.000 • 性价比最高',
+    seasonNote: '平季整车特惠价（旺季 Rp1.250.000 • 可选 03:00 日出或 11:00 全景）',
+    savingsBadge: '立省 Rp300.000 • 性价比最高',
     groupPriceTitle: '🚐 按辆吉普车 / 按团一口价（最多 6 位团员）',
     groupPriceNote:
       'Rp950.000 为每辆吉普车整包价格，适用于 1–6 位团员（非按人头计费）。无论 1 人独行还是 6 人同行，价格完全相同！加购摄影跟拍（+Rp500.000）后最多容纳 5 位游客 + 1 名摄影师。',
@@ -406,7 +406,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_TOSARI: Record<
         symbol: '📸',
         label: '加购专业跟拍 (Dokumentasi)',
         price: '+Rp500.000',
-        detail: '专业单反/微单照片与视频跟拍（平季总价 Rp1.450.000 / 旺季 Rp1.650.000，最多 5 位游客）。',
+        detail: '专业单反/微单照片与视频跟拍（平季总价 Rp1.450.000 / 旺季 Rp1.750.000，最多 5 位游客）。',
       },
       {
         symbol: '🚁',

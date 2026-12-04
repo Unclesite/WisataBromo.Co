@@ -117,7 +117,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     ],
     pricingTiers: [
       { pax: 'Weekend via Tosari', price: 'Rp 400.000 / org' },
-      { pax: 'Weekend High Season', price: 'Rp 425.000 / org' },
+      { pax: 'Weekend High Season', price: 'Rp 450.000 / org' },
       { pax: 'Harian via Malang (Min 2)', price: 'Rp 750.000 / org' },
       { pax: 'Harian High Season', price: 'Rp 800.000 / org' }
     ],
@@ -138,7 +138,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       'Keperluan pribadi'
     ],
     highlights: [
-      'Via Tosari (Weekend): Rp 400.000 / orang (High season: Rp 425.000) - Berangkat Sabtu 22.00 WIB',
+      'Via Tosari (Weekend): Rp 400.000 / orang (High season: Rp 450.000) - Berangkat Sabtu 22.00 WIB',
       'Via Malang (Setiap Hari): Rp 750.000 / orang (High season: Rp 800.000) - Bebas tentukan titik jemput',
       '1 Orang Tetap Bisa Gabung (khusus rute Sabtu via Tosari)',
       'Sudah INCLUDE Dokumentasi Foto DSLR/Mirrorless'
@@ -192,8 +192,8 @@ export const TOUR_PACKAGES: TourPackage[] = [
     pricingTiers: [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 950.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.450.000 / jeep' },
-      { pax: 'High Season Reguler', price: 'Rp 1.150.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 1.650.000 / jeep' }
+      { pax: 'High Season Reguler', price: 'Rp 1.250.000 / jeep' },
+      { pax: 'High Season + Doc', price: 'Rp 1.750.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -213,7 +213,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 950.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.450.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.150.000 (tanpa doc) | Rp 1.650.000 (plus doc)',
+      'High Season: Rp 1.250.000 (tanpa doc) | Rp 1.750.000 (plus doc)',
       'Akses jalan aspal paling mulus dari arah Pasuruan / Surabaya'
     ],
     meetingPoints: [
@@ -259,8 +259,8 @@ export const TOUR_PACKAGES: TourPackage[] = [
     pricingTiers: [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.000.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.500.000 / jeep' },
-      { pax: 'High Season Reguler', price: 'Rp 1.200.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 1.700.000 / jeep' }
+      { pax: 'High Season Reguler', price: 'Rp 1.300.000 / jeep' },
+      { pax: 'High Season + Doc', price: 'Rp 1.800.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -280,7 +280,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.000.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.500.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.200.000 (tanpa doc) | Rp 1.700.000 (plus doc)',
+      'High Season: Rp 1.300.000 (tanpa doc) | Rp 1.800.000 (plus doc)',
       'Akses terdekat via jalan tol Probolinggo bagi kendaraan pribadi'
     ],
     meetingPoints: [
@@ -326,8 +326,8 @@ export const TOUR_PACKAGES: TourPackage[] = [
     pricingTiers: [
       { pax: 'Reguler (Maks 6 Orang)', price: 'Rp 1.400.000 / jeep' },
       { pax: 'Plus Foto & Video (Maks 5 Orang)', price: 'Rp 1.900.000 / jeep' },
-      { pax: 'High Season Reguler', price: 'Rp 1.650.000 / jeep' },
-      { pax: 'High Season + Doc', price: 'Rp 2.150.000 / jeep' }
+      { pax: 'High Season Reguler', price: 'Rp 1.700.000 / jeep' },
+      { pax: 'High Season + Doc', price: 'Rp 2.200.000 / jeep' }
     ],
     includes: [
       '1 Unit Jeep Bromo 4x4 (Toyota Land Cruiser FJ40) 100% Privat',
@@ -347,7 +347,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
     highlights: [
       'Rp 1.400.000 per grup (tanpa dokumentasi, maks 6 orang)',
       'Plus Dokumentasi: Rp 1.900.000 per grup (Foto & Video DSLR, maks 5 orang)',
-      'High Season: Rp 1.650.000 (tanpa doc) | Rp 2.150.000 (plus doc)',
+      'High Season: Rp 1.700.000 (tanpa doc) | Rp 2.200.000 (plus doc)',
       'Pemandangan perkebunan apel dan hutan pinus asri Malang timur'
     ],
     meetingPoints: [
@@ -557,7 +557,7 @@ export const TOUR_PACKAGES: TourPackage[] = [
       'Bebas Menentukan Titik Jemput di Surabaya Raya (Juanda / Stasiun / Hotel)',
       'Tidak Digabung Peserta Lain (100% Privat)',
       'Sudah INCLUDE Dokumentasi Foto & Video DSLR/Mirrorless',
-      'Tarif transparan bertingkat semakin banyak semakin hemat'
+      'Tarif transparan bertingkat semakin banyak semakin hemat (High Season +20%)'
     ],
     meetingPoints: [
       'Bandara Internasional Juanda Surabaya',

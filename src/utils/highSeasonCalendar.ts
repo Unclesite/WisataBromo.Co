@@ -175,7 +175,7 @@ export interface OpenTripSurabayaSchedule {
 
 /**
  * Logika Khusus Open Trip Start Surabaya:
- * - Hari Sabtu: via Tosari pukul 22.00 WIB (sunrise Minggu pagi), Rp 400.000 / High season Rp 425.000 (1 orang bisa gabung)
+ * - Hari Sabtu: via Tosari pukul 22.00 WIB (sunrise Minggu pagi), Rp 400.000 / High season Rp 450.000 (1 orang bisa gabung)
  * - Hari Minggu s/d Jumat: via Malang pukul 23.00 WIB, Rp 750.000 / High season Rp 800.000 (minimal 2 orang)
  */
 export function getOpenTripSurabayaSchedule(dateString: string, isHighSeason = false): OpenTripSurabayaSchedule {
@@ -186,8 +186,8 @@ export function getOpenTripSurabayaSchedule(dateString: string, isHighSeason = f
       dayName: 'Sabtu',
       minPax: 1,
       departureTime: '22.00 WIB (Sabtu Malam)',
-      pricePerPax: isHighSeason ? 425000 : 400000,
-      highSeasonPricePerPax: 425000,
+      pricePerPax: isHighSeason ? 450000 : 400000,
+      highSeasonPricePerPax: 450000,
       titleBadge: 'Via Tosari (Khusus Sabtu 22.00 WIB)',
       explanation: 'Keberangkatan khusus hari Sabtu pukul 22.00 WIB via Tosari (Sunrise Minggu pagi). 1 orang tetap bisa gabung!',
     };
@@ -208,8 +208,8 @@ export function getOpenTripSurabayaSchedule(dateString: string, isHighSeason = f
       dayName,
       minPax: 1,
       departureTime: '22.00 WIB (Sabtu Malam)',
-      pricePerPax: isHighSeason ? 425000 : 400000,
-      highSeasonPricePerPax: 425000,
+      pricePerPax: isHighSeason ? 450000 : 400000,
+      highSeasonPricePerPax: 450000,
       titleBadge: 'Via Tosari (Khusus Sabtu)',
       explanation: 'Khusus keberangkatan hari Sabtu pukul 22.00 WIB via Tosari (Sunrise Minggu pagi). 1 orang tetap bisa gabung!',
     };

@@ -117,7 +117,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     startingPriceValue: 'Rp400.000',
     startingPriceUnit: '/ orang (Weekend via Tosari)',
     seasonNote:
-      'Rute Weekend Sabtu 22:00 WIB: Rp400.000/org (High Season Rp425.000) • Rute Harian via Malang: Rp750.000/org (High Season Rp800.000)',
+      'Rute Weekend Sabtu 22:00 WIB: Rp400.000/org (High Season Rp450.000) • Rute Harian via Malang: Rp750.000/org (High Season Rp800.000)',
     docIncludedBannerTitle: '📸 1 Orang Tetap Bisa Gabung + Dokumentasi Foto Sudah INCLUDE!',
     docIncludedBannerDesc:
       'Khusus rute Weekend via Tosari (berangkat setiap Sabtu malam), solo traveler 1 orang tetap pasti berangkat tanpa kuota minimal. Seluruh peserta juga otomatis mendapatkan fasilitas dokumentasi foto DSLR/Mirrorless tanpa biaya tambahan!',
@@ -133,7 +133,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
       },
       {
         pax: 'Weekend High Season (via Tosari)',
-        pricePerPax: 'Rp425.000 / org',
+        pricePerPax: 'Rp450.000 / org',
         badge: 'Nataru & Libur Idul Fitri',
       },
       {
@@ -338,7 +338,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     startingPriceValue: 'IDR 400,000',
     startingPriceUnit: '/ person (Weekend via Tosari)',
     seasonNote:
-      'Saturday Weekend via Tosari: IDR 400k/pax (High Season IDR 425k) • Daily via Malang: IDR 750k/pax (High Season IDR 800k)',
+      'Saturday Weekend via Tosari: IDR 400k/pax (High Season IDR 450k) • Daily via Malang: IDR 750k/pax (High Season IDR 800k)',
     docIncludedBannerTitle: '📸 1 Solo Traveler Can Join + DSLR Photography Already INCLUDED!',
     docIncludedBannerDesc:
       'On our Saturday night Weekend route via Tosari, solo travelers can book just 1 seat with guaranteed departure. All guests also enjoy complimentary professional DSLR/Mirrorless photo coverage throughout the tour!',
@@ -354,7 +354,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
       },
       {
         pax: 'Weekend High Season (via Tosari)',
-        pricePerPax: 'IDR 425,000 / pax',
+        pricePerPax: 'IDR 450,000 / pax',
         badge: 'Christmas, New Year & Eid',
       },
       {
@@ -559,7 +559,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
     startingPriceValue: 'Rp400.000',
     startingPriceUnit: '/ 人（周六经 Tosari）',
     seasonNote:
-      '周六晚经 Tosari：Rp400.000/人（旺季 Rp425.000）• 每日经玛琅：Rp750.000/人（旺季 Rp800.000）',
+      '周六晚经 Tosari：Rp400.000/人（旺季 Rp450.000）• 每日经玛琅：Rp750.000/人（旺季 Rp800.000）',
     docIncludedBannerTitle: '📸 1人照常成行 + 单反摄影跟拍已直接包含！',
     docIncludedBannerDesc:
       '周六晚经 Tosari 的周末拼团路线支持 1 人报名即保证发团；且所有团员均可免费享受专业摄影师全程单反/微单拍照记录，无需额外加购！',
@@ -575,7 +575,7 @@ export const ARTICLE_OPEN_TRIP_BROMO_START_SURABAYA: Record<
       },
       {
         pax: '周末旺季价（经 Tosari）',
-        pricePerPax: 'Rp425.000 / 人',
+        pricePerPax: 'Rp450.000 / 人',
         badge: '圣诞元旦与开斋节假期',
       },
       {

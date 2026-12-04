@@ -123,7 +123,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     tiersTableTitle: 'Daftar Harga Lengkap Private Trip Start Surabaya',
     tiersTableSubtitle: 'Pilih jumlah rombongan Anda (2 orang hingga rombongan besar >18 orang):',
     highSeasonNote:
-      'Catatan: Pada periode High Season / Libur Panjang / Nataru / Lebaran berlaku penyesuaian +Rp50.000/orang. Peserta WNA dikenakan surcharge tiket TNBTS Rp255.000/orang.',
+      'Catatan: Pada periode High Season / Libur Panjang / Nataru / Lebaran berlaku penyesuaian +20%. Peserta WNA dikenakan surcharge tiket TNBTS Rp255.000/orang.',
     pricingTiers: [
       { pax: '2 Pax', pricePerPax: 'Rp1.550.000 / orang' },
       { pax: '3 Pax', pricePerPax: 'Rp1.100.000 / orang' },
@@ -301,7 +301,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     tiersTableTitle: 'Tiered Price List — Private Trip Start Surabaya',
     tiersTableSubtitle: 'Rates automatically scale down as your group grows (2 guests up to 18+ corporate groups):',
     highSeasonNote:
-      'Note: High Season / National Holidays add +Rp50.000/person. Foreign nationals (WNA) incur an official TNBTS park ticket surcharge of Rp255.000/person.',
+      'Note: High Season / National Holidays incur a +20% seasonal adjustment. Foreign nationals (WNA) incur an official TNBTS park ticket surcharge of Rp255.000/person.',
     pricingTiers: [
       { pax: '2 Pax', pricePerPax: 'Rp1.550.000 / pax' },
       { pax: '3 Pax', pricePerPax: 'Rp1.100.000 / pax' },
@@ -478,7 +478,7 @@ export const ARTICLE_PRIVATE_TRIP_BROMO_START_SURABAYA: Record<
     tiersTableTitle: '泗水出发私人团阶梯报价表',
     tiersTableSubtitle: '按实际出行人数阶梯计价（2人起订，支持大型企业团建）：',
     highSeasonNote:
-      '说明：旺季/节假日每人加收 Rp50.000；外籍游客 (WNA) 需补国家公园外籍门票差价 Rp255.000/人。',
+      '说明：旺季/节假日加收 20% 季节性附加费；外籍游客 (WNA) 需补国家公园外籍门票差价 Rp255.000/人。',
     pricingTiers: [
       { pax: '2 人', pricePerPax: 'Rp1.550.000 / 人' },
       { pax: '3 人', pricePerPax: 'Rp1.100.000 / 人' },
