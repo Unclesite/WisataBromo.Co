@@ -1809,7 +1809,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                           </div>
                         )}
                         <iframe
-                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=2`}
+                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=3`}
                           title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
                           className="w-full h-full border-0 block"
                           scrolling="no"
@@ -2243,7 +2243,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                           </div>
                         )}
                         <iframe
-                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=2`}
+                          src={`${routeEmbed.routeAnimationEmbedUrl}?v=3`}
                           title={routeEmbed.routeAnimationCaption || 'Simulasi Rute Jeep Bromo'}
                           className="w-full h-full border-0 block"
                           scrolling="no"
