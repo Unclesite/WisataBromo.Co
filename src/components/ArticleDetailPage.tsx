@@ -3277,9 +3277,9 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                 </div>
               </div>
 
-              {/* Quick Price Summary Table */}
-              <div className="bg-white border-2 border-[#0996f5]/20 rounded-3xl overflow-hidden shadow-sm">
-                <div className="p-5 sm:p-6 bg-gradient-to-r from-[#0996f5]/10 via-[#EAF6FF] to-white border-b border-slate-200/80 flex items-center gap-4">
+              {/* Quick Price Summary Table (Full-width, Borderless, No Horizontal Scroll on Mobile) */}
+              <div className="-mx-6 sm:-mx-10 lg:-mx-12 bg-white border-0 rounded-none overflow-hidden shadow-none">
+                <div className="px-6 sm:px-10 lg:px-12 py-5 sm:py-6 bg-gradient-to-r from-[#0996f5]/10 via-[#EAF6FF] to-white border-0 flex items-center gap-4">
                   <HorseCuteVector type="coin-piggy" className="w-14 h-14 shrink-0" />
                   <div>
                     <h2 className="text-lg sm:text-xl font-black font-serif text-[#102a56]">
@@ -3291,27 +3291,64 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Mobile Stacked Layout (No Horizontal Scroll, All Columns Visible) */}
+                <div className="md:hidden divide-y divide-slate-200/80 bg-slate-50/50">
+                  {horseArticle.priceTableRows.map((row, rIdx) => (
+                    <div key={rIdx} className="px-6 sm:px-10 py-4 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="font-extrabold text-[#102a56] text-sm leading-snug">
+                          {row.service}
+                        </div>
+                        <span className="inline-block px-3 py-1 bg-[#fff700]/50 text-[#102a56] font-black text-xs rounded-lg shrink-0">
+                          {row.priceRange}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-xs">
+                        <div>
+                          <span className="font-bold uppercase tracking-wider text-slate-500 mr-1.5">
+                            {horseArticle.priceTableHeaders.route}:
+                          </span>
+                          <span className="text-slate-700 font-medium leading-relaxed">
+                            {row.route}
+                          </span>
+                        </div>
+                        {row.notes && (
+                          <div>
+                            <span className="font-bold uppercase tracking-wider text-slate-500 mr-1.5">
+                              {horseArticle.priceTableHeaders.notes}:
+                            </span>
+                            <span className="text-slate-600 leading-relaxed">
+                              {row.notes}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Full-Width Table (No Horizontal Scroll) */}
+                <div className="hidden md:block">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] sm:text-xs font-black uppercase tracking-wider text-slate-500">
-                        <th className="py-3.5 px-4 sm:px-5">{horseArticle.priceTableHeaders.service}</th>
-                        <th className="py-3.5 px-4 sm:px-5">{horseArticle.priceTableHeaders.route}</th>
-                        <th className="py-3.5 px-4 sm:px-5">{horseArticle.priceTableHeaders.price}</th>
-                        <th className="py-3.5 px-4 sm:px-5 hidden md:table-cell">{horseArticle.priceTableHeaders.notes}</th>
+                      <tr className="bg-slate-50 text-xs font-black uppercase tracking-wider text-slate-500">
+                        <th className="py-3.5 px-6">{horseArticle.priceTableHeaders.service}</th>
+                        <th className="py-3.5 px-5">{horseArticle.priceTableHeaders.route}</th>
+                        <th className="py-3.5 px-5">{horseArticle.priceTableHeaders.price}</th>
+                        <th className="py-3.5 px-6">{horseArticle.priceTableHeaders.notes}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                    <tbody className="divide-y divide-slate-100 text-sm">
                       {horseArticle.priceTableRows.map((row, rIdx) => (
                         <tr key={rIdx} className="hover:bg-[#EAF6FF]/40 transition-colors">
-                          <td className="py-4 px-4 sm:px-5 font-extrabold text-[#102a56]">{row.service}</td>
-                          <td className="py-4 px-4 sm:px-5 text-slate-600">{row.route}</td>
-                          <td className="py-4 px-4 sm:px-5">
-                            <span className="inline-block px-3 py-1 bg-[#fff700]/40 border border-amber-300 text-[#102a56] font-black rounded-lg whitespace-nowrap">
+                          <td className="py-4 px-6 font-extrabold text-[#102a56] align-top">{row.service}</td>
+                          <td className="py-4 px-5 text-slate-600 align-top">{row.route}</td>
+                          <td className="py-4 px-5 align-top">
+                            <span className="inline-block px-3 py-1 bg-[#fff700]/40 text-[#102a56] font-black rounded-lg whitespace-nowrap">
                               {row.priceRange}
                             </span>
                           </td>
-                          <td className="py-4 px-4 sm:px-5 text-slate-600 hidden md:table-cell leading-relaxed">
+                          <td className="py-4 px-6 text-slate-600 leading-relaxed align-top">
                             {row.notes}
                           </td>
                         </tr>
@@ -3321,15 +3358,15 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                 </div>
               </div>
 
-              {/* Inline Photo 1 */}
-              <figure className="rounded-3xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
+              {/* Inline Photo 1 (Full-bleed, no border) */}
+              <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden border-0 rounded-none shadow-none bg-slate-50">
                 <img
                   src={horseArticle.inlineImage1}
                   alt={horseArticle.inlineImage1Caption}
-                  className="w-full max-h-[420px] object-cover object-center"
+                  className="w-full max-h-[420px] object-cover object-center block"
                   loading="lazy"
                 />
-                <figcaption className="px-5 py-3 text-xs sm:text-sm text-slate-600 italic flex items-center gap-2 bg-white border-t border-slate-100">
+                <figcaption className="px-6 sm:px-10 lg:px-12 py-3 text-xs sm:text-sm text-slate-600 italic flex items-center gap-2 bg-white border-0">
                   <Camera className="w-4 h-4 text-[#0996f5] shrink-0" />
                   <span>{horseArticle.inlineImage1Caption}</span>
                 </figcaption>
@@ -3415,15 +3452,15 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                 </div>
               </div>
 
-              {/* Inline Photo 2 */}
-              <figure className="rounded-3xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
+              {/* Inline Photo 2 (Full-bleed, no border) */}
+              <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden border-0 rounded-none shadow-none bg-slate-50">
                 <img
                   src={horseArticle.inlineImage2}
                   alt={horseArticle.inlineImage2Caption}
-                  className="w-full max-h-[420px] object-cover object-center"
+                  className="w-full max-h-[420px] object-cover object-center block"
                   loading="lazy"
                 />
-                <figcaption className="px-5 py-3 text-xs sm:text-sm text-slate-600 italic flex items-center gap-2 bg-white border-t border-slate-100">
+                <figcaption className="px-6 sm:px-10 lg:px-12 py-3 text-xs sm:text-sm text-slate-600 italic flex items-center gap-2 bg-white border-0">
                   <Camera className="w-4 h-4 text-[#0996f5] shrink-0" />
                   <span>{horseArticle.inlineImage2Caption}</span>
                 </figcaption>
@@ -3519,7 +3556,7 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   <div 
                     key={season.id} 
                     id={season.id}
-                    className="p-6 sm:p-8 bg-slate-50/80 border border-slate-200/90 rounded-3xl space-y-6 shadow-xs hover:border-[#0996f5]/60 transition-colors"
+                    className="space-y-6"
                   >
                     {/* Header with Number, Season Name & Mood Badge */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
@@ -3543,15 +3580,15 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Season Inline Image */}
-                    <figure className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-md">
+                    {/* Season Inline Image (Full-bleed, no border) */}
+                    <figure className="-mx-6 sm:-mx-10 lg:-mx-12 overflow-hidden border-0 rounded-none bg-slate-900 shadow-none">
                       <img
                         src={season.imageUrl}
                         alt={season.title}
-                        className="w-full h-64 sm:h-80 md:h-96 object-cover object-center"
+                        className="w-full h-64 sm:h-80 md:h-96 object-cover object-center block"
                         loading="lazy"
                       />
-                      <figcaption className="p-3 bg-slate-900 text-white text-xs text-center border-t border-slate-800 italic">
+                      <figcaption className="px-6 sm:px-10 py-3 bg-slate-900 text-white text-xs text-center border-0 italic">
                         📸 {season.imageCaption}
                       </figcaption>
                     </figure>
@@ -3563,16 +3600,16 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                       ))}
                     </div>
 
-                    {/* Highlights Bullet List */}
+                    {/* Highlights Bullet List (Full width, no border) */}
                     {season.highlights && season.highlights.length > 0 && (
-                      <div className="p-5 bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+                      <div className="p-0 bg-transparent border-0 rounded-none shadow-none space-y-3">
                         <h4 className="text-xs font-black text-[#102a56] uppercase tracking-wider flex items-center gap-1.5">
                           <Sparkles className="w-4 h-4 text-[#fff700] fill-[#fff700] drop-shadow-sm" />
                           <span>{language === 'en' ? 'Season Highlights:' : language === 'zh' ? '季节核心亮点:' : 'Highlight Musim Ini:'}</span>
                         </h4>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           {season.highlights.map((hl, hIdx) => (
-                            <div key={hIdx} className="flex items-start gap-2 p-2.5 bg-[#EAF6FF]/60 rounded-xl text-xs sm:text-sm font-semibold text-slate-800">
+                            <div key={hIdx} className="flex items-start gap-2 p-3 bg-[#EAF6FF]/60 rounded-xl text-xs sm:text-sm font-semibold text-slate-800">
                               <CheckCircle2 className="w-4 h-4 text-[#0996f5] shrink-0 mt-0.5" />
                               <span>{hl}</span>
                             </div>
@@ -3584,10 +3621,10 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                 ))}
               </div>
 
-              {/* RESPONSIVE COMPARISON TABLE */}
-              <div className="p-6 sm:p-8 bg-white border-2 border-slate-200 rounded-3xl shadow-md space-y-5 overflow-hidden">
+              {/* NON-SCROLLING QUICK REFERENCE COMPARISON */}
+              <div className="bg-transparent border-0 rounded-none shadow-none p-0 space-y-5">
                 <div className="text-center max-w-lg mx-auto">
-                  <span className="px-3 py-1 bg-[#fff700] text-black font-black rounded-full text-xs uppercase tracking-wider border border-[#fff700]">
+                  <span className="px-3 py-1 bg-[#fff700] text-black font-black rounded-full text-xs uppercase tracking-wider">
                     {language === 'en' ? 'Quick Reference' : language === 'zh' ? '快速参考指南' : 'Panduan Cepat'}
                   </span>
                   <h3 className="text-xl sm:text-2xl font-black font-serif text-[#102a56] mt-2">
@@ -3595,23 +3632,53 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                   </h3>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                {/* Mobile & Tablet Stacked Cards (No Horizontal Scroll) */}
+                <div className="md:hidden -mx-6 sm:-mx-10 divide-y divide-slate-200/80 bg-slate-50/70">
+                  {seasonArticle.comparisonTable.rows.map((row, rIdx) => (
+                    <div key={rIdx} className="overflow-hidden">
+                      <div className="bg-[#071A2B] text-white px-6 sm:px-10 py-3 font-bold text-sm">
+                        {row[0]}
+                      </div>
+                      <div className="px-6 sm:px-10 py-3.5 space-y-2.5 text-sm">
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            {seasonArticle.comparisonTable.headers[1]}
+                          </div>
+                          <div className="font-bold text-[#0996f5] mt-0.5">
+                            {row[1]}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            {seasonArticle.comparisonTable.headers[2]}
+                          </div>
+                          <div className="text-slate-700 leading-relaxed mt-0.5">
+                            {row[2]}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Full-Width Table (No Horizontal Scroll) */}
+                <div className="hidden md:block -mx-6 sm:-mx-10 lg:-mx-12">
+                  <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="bg-[#071A2B] text-white">
                         {seasonArticle.comparisonTable.headers.map((hdr, hIdx) => (
-                          <th key={hIdx} className="p-3.5 font-bold uppercase tracking-wider border-b border-slate-700">
+                          <th key={hIdx} className="px-6 py-3.5 font-bold uppercase tracking-wider">
                             {hdr}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-200 bg-slate-50/60">
                       {seasonArticle.comparisonTable.rows.map((row, rIdx) => (
                         <tr key={rIdx} className="hover:bg-[#EAF6FF]/50 transition-colors">
-                          <td className="p-3.5 font-bold text-[#102a56]">{row[0]}</td>
-                          <td className="p-3.5 font-medium text-[#0996f5]">{row[1]}</td>
-                          <td className="p-3.5 text-slate-700">{row[2]}</td>
+                          <td className="px-6 py-4 font-bold text-[#102a56] align-top">{row[0]}</td>
+                          <td className="px-6 py-4 font-semibold text-[#0996f5] align-top">{row[1]}</td>
+                          <td className="px-6 py-4 text-slate-700 leading-relaxed align-top">{row[2]}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -3752,14 +3819,14 @@ export const ArticleDetailPage: React.FC<ArticleDetailPageProps> = ({
                     )}
 
                     {sec.hasFloorplanImage && jeepArticle.floorplanImage && (
-                      <div className="pt-4 pb-2">
-                        <figure className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-md p-4 sm:p-6 text-center space-y-4">
+                      <div className="pt-2 -mx-6 sm:-mx-8">
+                        <figure className="w-full overflow-hidden border-0 rounded-none bg-transparent shadow-none p-0 text-center">
                           <img
                             src={jeepArticle.floorplanImage.src}
                             alt={jeepArticle.floorplanImage.alt}
-                            className="max-w-full h-auto rounded-xl shadow-md mx-auto object-contain max-h-[380px]"
+                            className="w-full h-auto block"
                           />
-                          <figcaption className="p-3 bg-slate-100 rounded-xl text-slate-700 text-xs sm:text-sm font-semibold italic border border-slate-200">
+                          <figcaption className="px-6 sm:px-8 pt-3 text-slate-600 text-xs sm:text-sm font-semibold italic">
                             📐 {jeepArticle.floorplanImage.caption}
                           </figcaption>
                         </figure>
