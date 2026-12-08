@@ -3,29 +3,52 @@ import { ChevronLeft, ChevronRight, Mountain } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedSlide } from '../i18n/sliderTranslations';
 
-import header01 from '../assets/images/header/header_01_633b7b65.jpg';
-import header02 from '../assets/images/header/header_02_2f94bb9e.jpg';
-import header03 from '../assets/images/header/header_03_51c89c20.jpg';
-import header04 from '../assets/images/header/header_04_5db1f48e.jpg';
-import header05 from '../assets/images/header/header_05_mystical_temple.jpg';
-import header06 from '../assets/images/header/header_06_362a1c07.jpg';
-import header07 from '../assets/images/header/header_07_f47cb8b6.jpg';
-import header08 from '../assets/images/header/header_08_236c626a.jpg';
-import header09 from '../assets/images/header/header_09_65fbd49c.jpg';
-import header10 from '../assets/images/header/header_10_vintage_4x4.jpg';
-import header11 from '../assets/images/header/header_11_81a01754.png';
-import header12 from '../assets/images/header/header_12_family_picnic.jpg';
-import header13 from '../assets/images/header/header_13_9ff4f27d.png';
-import header14 from '../assets/images/header/header_14_jeep_expedition.png';
-import header15 from '../assets/images/header/header_15_baweantrip.jpg';
-import header16 from '../assets/images/header/header_16_3760fd9b.png';
-import header17 from '../assets/images/header/header_17_1791386575556.jpg';
-import header18 from '../assets/images/header/header_18_1791387293923.jpg';
-import header19 from '../assets/images/header/header_19_lightroom_panorama.jpg';
-import header20 from '../assets/images/header/header_20_dbbd6620.png';
-import header21 from '../assets/images/header/header_21_crater_steam_plume.png';
-import header22 from '../assets/images/header/header_22_horizon_9c2881fa.jpg';
-import header23 from '../assets/images/header/header_23_golden_sunrise_shrine.png';
+import header01Desktop from '../assets/images/header-hd/header_01_desktop.webp';
+import header01Mobile from '../assets/images/header-hd/header_01_mobile.webp';
+import header02Desktop from '../assets/images/header-hd/header_02_desktop.webp';
+import header02Mobile from '../assets/images/header-hd/header_02_mobile.webp';
+import header03Desktop from '../assets/images/header-hd/header_03_desktop.webp';
+import header03Mobile from '../assets/images/header-hd/header_03_mobile.webp';
+import header04Desktop from '../assets/images/header-hd/header_04_desktop.webp';
+import header04Mobile from '../assets/images/header-hd/header_04_mobile.webp';
+import header05Desktop from '../assets/images/header-hd/header_05_desktop.webp';
+import header05Mobile from '../assets/images/header-hd/header_05_mobile.webp';
+import header06Desktop from '../assets/images/header-hd/header_06_desktop.webp';
+import header06Mobile from '../assets/images/header-hd/header_06_mobile.webp';
+import header07Desktop from '../assets/images/header-hd/header_07_desktop.webp';
+import header07Mobile from '../assets/images/header-hd/header_07_mobile.webp';
+import header08Desktop from '../assets/images/header-hd/header_08_desktop.webp';
+import header08Mobile from '../assets/images/header-hd/header_08_mobile.webp';
+import header09Desktop from '../assets/images/header-hd/header_09_desktop.webp';
+import header09Mobile from '../assets/images/header-hd/header_09_mobile.webp';
+import header10Desktop from '../assets/images/header-hd/header_10_desktop.webp';
+import header10Mobile from '../assets/images/header-hd/header_10_mobile.webp';
+import header11Desktop from '../assets/images/header-hd/header_11_desktop.webp';
+import header11Mobile from '../assets/images/header-hd/header_11_mobile.webp';
+import header12Desktop from '../assets/images/header-hd/header_12_desktop.webp';
+import header12Mobile from '../assets/images/header-hd/header_12_mobile.webp';
+import header13Desktop from '../assets/images/header-hd/header_13_desktop.webp';
+import header13Mobile from '../assets/images/header-hd/header_13_mobile.webp';
+import header14Desktop from '../assets/images/header-hd/header_14_desktop.webp';
+import header14Mobile from '../assets/images/header-hd/header_14_mobile.webp';
+import header15Desktop from '../assets/images/header-hd/header_15_desktop.webp';
+import header15Mobile from '../assets/images/header-hd/header_15_mobile.webp';
+import header16Desktop from '../assets/images/header-hd/header_16_desktop.webp';
+import header16Mobile from '../assets/images/header-hd/header_16_mobile.webp';
+import header17Desktop from '../assets/images/header-hd/header_17_desktop.webp';
+import header17Mobile from '../assets/images/header-hd/header_17_mobile.webp';
+import header18Desktop from '../assets/images/header-hd/header_18_desktop.webp';
+import header18Mobile from '../assets/images/header-hd/header_18_mobile.webp';
+import header19Desktop from '../assets/images/header-hd/header_19_desktop.webp';
+import header19Mobile from '../assets/images/header-hd/header_19_mobile.webp';
+import header20Desktop from '../assets/images/header-hd/header_20_desktop.webp';
+import header20Mobile from '../assets/images/header-hd/header_20_mobile.webp';
+import header21Desktop from '../assets/images/header-hd/header_21_desktop.webp';
+import header21Mobile from '../assets/images/header-hd/header_21_mobile.webp';
+import header22Desktop from '../assets/images/header-hd/header_22_desktop.webp';
+import header22Mobile from '../assets/images/header-hd/header_22_mobile.webp';
+import header23Desktop from '../assets/images/header-hd/header_23_desktop.webp';
+import header23Mobile from '../assets/images/header-hd/header_23_mobile.webp';
 
 export interface SlideItem {
   id: string;
@@ -35,6 +58,7 @@ export interface SlideItem {
   elevation: string;
   highlightLabel: string;
   imageUrl: string;
+  mobileImageUrl?: string;
   description: string;
 }
 
@@ -46,7 +70,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Kaldera Bromo Tengger',
     elevation: '2.329 mdpl',
     highlightLabel: 'Panorama Unggulan Bromo',
-    imageUrl: header01,
+    imageUrl: header01Desktop,
+    mobileImageUrl: header01Mobile,
     description: 'Panorama luas yang memperlihatkan keasrian alam pegunungan Tengger dengan perbukitan vulkanik dan kaldera pasir yang membentang mempesona.'
   },
   {
@@ -56,7 +81,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Segara Wedhi & Batok',
     elevation: '2.100 mdpl',
     highlightLabel: 'Lautan Pasir Ikonik',
-    imageUrl: header02,
+    imageUrl: header02Desktop,
+    mobileImageUrl: header02Mobile,
     description: 'Hamparan pasir vulkanik luas berbisik ditiup angin sejuk, dikelilingi dinding tebing purba kaldera Bromo.'
   },
   {
@@ -66,7 +92,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Penanjakan & Kingkong Hill',
     elevation: '2.770 mdpl',
     highlightLabel: 'Golden Hour Sunrise',
-    imageUrl: header03,
+    imageUrl: header03Desktop,
+    mobileImageUrl: header03Mobile,
     description: 'Gradasi warna fajar spektakuler yang diakui dunia sebagai salah satu momen matahari terbit paling memukau di Indonesia.'
   },
   {
@@ -76,7 +103,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Lautan Pasir Bromo',
     elevation: '2.150 mdpl',
     highlightLabel: 'Off-Road 4x4 Adventure',
-    imageUrl: header04,
+    imageUrl: header04Desktop,
+    mobileImageUrl: header04Mobile,
     description: 'Sensasi meluncur bersama armada Jeep Toyota Land Cruiser legendaris melintasi jalur off-road kaldera Tengger.'
   },
   {
@@ -86,7 +114,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Seruni Point Bromo',
     elevation: '2.400 mdpl',
     highlightLabel: 'Panorama Seruni Point',
-    imageUrl: header05,
+    imageUrl: header05Desktop,
+    mobileImageUrl: header05Mobile,
     description: 'Gardu pandang ikonik dengan pemandangan menakjubkan menghadap langsung ke arah kawah aktif dan lautan pasir Bromo.'
   },
   {
@@ -96,7 +125,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Tebing Widodaren Bromo',
     elevation: '2.250 mdpl',
     highlightLabel: 'Spot Foto Widodaren',
-    imageUrl: header06,
+    imageUrl: header06Desktop,
+    mobileImageUrl: header06Mobile,
     description: 'Pahatan alam dinding batu cadas Widodaren memberikan kesan gagah dan dramatis di setiap sudut pemotretan.'
   },
   {
@@ -106,7 +136,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Seruni Point & Dingklik',
     elevation: '2.600 mdpl',
     highlightLabel: 'Lanskap Kaldera Luas',
-    imageUrl: header07,
+    imageUrl: header07Desktop,
+    mobileImageUrl: header07Mobile,
     description: 'Pandangan 360 derajat membentang ke seluruh penjuru kaldera, mengabadikan keagungan alam semesta.'
   },
   {
@@ -116,7 +147,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Bukit Cinta Bromo',
     elevation: '2.680 mdpl',
     highlightLabel: 'Momen Foto Favorit',
-    imageUrl: header08,
+    imageUrl: header08Desktop,
+    mobileImageUrl: header08Mobile,
     description: 'Dokumentasi eksklusif gaya hidup petualang bersama fotografer profesional berlatar belakang matahari fajar.'
   },
   {
@@ -126,7 +158,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Kawah Aktif Bromo',
     elevation: '2.329 mdpl',
     highlightLabel: 'Eksplorasi Kawah Aktif',
-    imageUrl: header09,
+    imageUrl: header09Desktop,
+    mobileImageUrl: header09Mobile,
     description: 'Pengalaman tak tertandingi menatap langsung ke dalam kawah bergemuruh dengan aroma belerang alami khas gunung berapi.'
   },
   {
@@ -136,7 +169,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Lembah Savana Watangan',
     elevation: '2.150 mdpl',
     highlightLabel: 'Vintage 4x4 Savana',
-    imageUrl: header10,
+    imageUrl: header10Desktop,
+    mobileImageUrl: header10Mobile,
     description: 'Keanggunan unit Land Cruiser FJ40 klasik di tengah padang rumput hijau perbukitan Teletubbies Bromo.'
   },
   {
@@ -146,7 +180,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Desa Wisata Tengger',
     elevation: '2.000 mdpl',
     highlightLabel: 'Kearifan Lokal Tengger',
-    imageUrl: header11,
+    imageUrl: header11Desktop,
+    mobileImageUrl: header11Mobile,
     description: 'Mengenal nilai-nilai luhur dan keramahan warga asli penjaga kelestarian Gunung Suci Bromo.'
   },
   {
@@ -156,7 +191,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Lembah Widodaren',
     elevation: '2.180 mdpl',
     highlightLabel: 'Picnic Experience VIP',
-    imageUrl: header12,
+    imageUrl: header12Desktop,
+    mobileImageUrl: header12Mobile,
     description: 'Layanan piknik sarapan mewah bergaya bohemian dengan menu lezat, kopi panas, dan udara pegunungan yang segar.'
   },
   {
@@ -166,7 +202,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Mentigen & Pasir Berbisik',
     elevation: '2.200 mdpl',
     highlightLabel: 'Sunset Magis Kaldera',
-    imageUrl: header13,
+    imageUrl: header13Desktop,
+    mobileImageUrl: header13Mobile,
     description: 'Suasana syahdu dan tenang saat mentari mulai tenggelam di balik dinding kaldera purba Bromo Tengger.'
   },
   {
@@ -176,7 +213,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Blok Savana & Pasir Berbisik',
     elevation: '2.150 mdpl',
     highlightLabel: 'Ekspedisi & Gathering',
-    imageUrl: header14,
+    imageUrl: header14Desktop,
+    mobileImageUrl: header14Mobile,
     description: 'Keseruan jelajah alam bersama puluhan rombongan jeep dengan koordinasi profesional tim WisataBromo.co.'
   },
   {
@@ -186,7 +224,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Spot Sunrise Kingkong Hill',
     elevation: '2.650 mdpl',
     highlightLabel: 'Samudera Di Atas Awan',
-    imageUrl: header15,
+    imageUrl: header15Desktop,
+    mobileImageUrl: header15Mobile,
     description: 'Sensasi melayang di atas awan saat gumpalan kabut putih fajar menenggelamkan dasar kaldera 5.250 hektar.'
   },
   {
@@ -196,7 +235,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Jalur Lautan Pasir Bromo',
     elevation: '2.150 mdpl',
     highlightLabel: 'Kuda Bromo Legendaris',
-    imageUrl: header16,
+    imageUrl: header16Desktop,
+    mobileImageUrl: header16Mobile,
     description: 'Siluet penunggang kuda suku Tengger berselimut sarung rajut di tengah lautan pasir yang berkabut magis.'
   },
   {
@@ -206,7 +246,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Segara Wedhi & Lautan Pasir',
     elevation: '2.100 mdpl',
     highlightLabel: 'Segara Wedhi Purba',
-    imageUrl: header17,
+    imageUrl: header17Desktop,
+    mobileImageUrl: header17Mobile,
     description: 'Keheningan megah lautan pasir hitam vulkanis seluas ribuan hektar yang menjadi saksi bisu upacara adat Yadnya Kasada.'
   },
   {
@@ -216,7 +257,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Lembah Kaldera Tengger',
     elevation: '2.250 mdpl',
     highlightLabel: 'Harmoni Batok & Lembah',
-    imageUrl: header18,
+    imageUrl: header18Desktop,
+    mobileImageUrl: header18Mobile,
     description: 'Kombinasi eksotis bukit hijau dan relief kaldera yang memukau dipandang dari berbagai sudut pandang terbaik Bromo.'
   },
   {
@@ -226,7 +268,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Viewpoint Kingkong Hill & Penanjakan',
     elevation: '2.700 mdpl',
     highlightLabel: 'Panorama High-Definition',
-    imageUrl: header19,
+    imageUrl: header19Desktop,
+    mobileImageUrl: header19Mobile,
     description: 'Pemandangan spektakuler kaldera Bromo secara menyeluruh dengan ketajaman warna alam fajar yang tiada duanya.'
   },
   {
@@ -236,7 +279,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Dinding Tebing Widodaren',
     elevation: '2.180 mdpl',
     highlightLabel: 'Widodaren Majestic Cliff',
-    imageUrl: header20,
+    imageUrl: header20Desktop,
+    mobileImageUrl: header20Mobile,
     description: 'Dinding tebing purba kaldera dengan relief vertikal dramatis yang menjadi latar foto favorit para petualang sejati.'
   },
   {
@@ -246,7 +290,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Bibir Kawah Aktif Bromo',
     elevation: '2.329 mdpl',
     highlightLabel: 'Kawah Vulkanik Aktif',
-    imageUrl: header21,
+    imageUrl: header21Desktop,
+    mobileImageUrl: header21Mobile,
     description: 'Menyaksikan langsung tenaga alam bumi yang aktif dengan kepulan asap vulkanis membubung tinggi ke angkasa biru.'
   },
   {
@@ -256,7 +301,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Cakrawala Lautan Pasir Bromo',
     elevation: '2.150 mdpl',
     highlightLabel: 'Cakrawala Fajar Emas',
-    imageUrl: header22,
+    imageUrl: header22Desktop,
+    mobileImageUrl: header22Mobile,
     description: 'Pesona tenang mentari pagi saat perlahan memancarkan sinar hangat pertama di atas pasir vulkanik kaldera.'
   },
   {
@@ -266,7 +312,8 @@ export const DEFAULT_SLIDES: SlideItem[] = [
     locationTag: 'Seruni Point Tengger',
     elevation: '2.400 mdpl',
     highlightLabel: 'Panorama Seruni Point',
-    imageUrl: header23,
+    imageUrl: header23Desktop,
+    mobileImageUrl: header23Mobile,
     description: 'Spot panorama terfavorit para wisatawan untuk menikmati keindahan fajar dan lanskap kaldera Bromo dari ketinggian.'
   }
 ];
@@ -288,7 +335,8 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
 }) => {
   const { language, t } = useLanguage();
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [isAutoPlay, setIsAutoPlay] = useState(true);
+  const [isAutoPlay] = useState(true);
+  const [adjacentReady, setAdjacentReady] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
 
@@ -334,9 +382,17 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
 
   const slidesCount = safeSlides.length;
 
+  // Allow adjacent slides to preload shortly after initial mount if onLoad hasn't fired yet
+  useEffect(() => {
+    if (adjacentReady) return;
+    const fallbackTimer = setTimeout(() => setAdjacentReady(true), 700);
+    return () => clearTimeout(fallbackTimer);
+  }, [adjacentReady]);
+
   useEffect(() => {
     if (!isAutoPlay || slidesCount <= 1) return;
     const timer = setInterval(() => {
+      setAdjacentReady(true);
       setCurrentIdx((prev) => (prev + 1) % slidesCount);
     }, 6000);
     return () => clearInterval(timer);
@@ -345,7 +401,7 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
   // Fallback UI if photos or slides data is empty or not ready
   if (!safeSlides || safeSlides.length === 0) {
     return (
-      <div className="relative w-full overflow-hidden bg-[#071A2B] text-white min-h-[380px] sm:min-h-[480px] flex items-center justify-center p-6 text-center select-none">
+      <div className="relative w-full overflow-hidden bg-[#071A2B] text-white min-h-[260px] sm:min-h-[420px] flex items-center justify-center p-6 text-center select-none">
         <div className="max-w-md mx-auto space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center mx-auto text-[#0996f5]">
             <Mountain className="w-7 h-7" />
@@ -386,10 +442,12 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
   const currentSlide = safeSlides[safeIdx] || safeSlides[0];
 
   const prevSlide = () => {
+    setAdjacentReady(true);
     setCurrentIdx((prev) => (prev === 0 ? slidesCount - 1 : prev - 1));
   };
 
   const nextSlide = () => {
+    setAdjacentReady(true);
     setCurrentIdx((prev) => (prev + 1) % slidesCount);
   };
 
@@ -421,20 +479,16 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* 1. Full Bleed Background Imagery with Sharp Crossfade Effect & GPU Acceleration */}
-      <div 
-        className="relative w-full h-[410px] sm:h-[500px] md:h-[580px] lg:h-[640px] flex items-center justify-center overflow-hidden"
-        style={{ contain: 'layout paint', transform: 'translateZ(0)' }}
-      >
+      {/* 1. Full Bleed Background Imagery: Exact 3:2 on mobile to match 1200x800 Retina HD WebP with zero zoom blur */}
+      <div className="relative w-full aspect-[3/2] min-h-[240px] sm:aspect-auto sm:h-[420px] md:h-[520px] lg:h-[600px] flex items-center justify-center overflow-hidden">
         {safeSlides.map((slide, idx) => {
           const isActive = idx === safeIdx;
-          // Performance Windowing: Only render active slide and adjacent buffer slides (prev & next)
-          // This reduces active GPU texture layers from 23 down to 2-3, eliminating scroll lag!
-          const shouldRender = 
-            isActive || 
-            idx === ((safeIdx + 1) % slidesCount) || 
+          const isAdjacent =
+            idx === ((safeIdx + 1) % slidesCount) ||
             idx === ((safeIdx - 1 + slidesCount) % slidesCount);
 
+          // LCP-first windowing: render active slide immediately, then mount adjacent buffers once active finishes loading
+          const shouldRender = isActive || (adjacentReady && isAdjacent);
           if (!shouldRender) return null;
 
           const isFirstSlide = idx === 0;
@@ -442,49 +496,56 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
           return (
             <div
               key={slide.id || `slide-${idx}`}
-              className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
+              className={`absolute inset-0 transition-opacity duration-500 ease-in-out ${
                 isActive ? 'opacity-100 z-0' : 'opacity-0 -z-10 pointer-events-none'
               }`}
-              style={{
-                willChange: isActive ? 'opacity' : 'auto',
-                transform: 'translate3d(0, 0, 0)',
-                backfaceVisibility: 'hidden',
-              }}
             >
-              <img
-                src={slide.imageUrl}
-                alt={slide.title || 'Panorama Bromo'}
-                className="w-full h-full object-cover object-center select-none"
-                style={{ imageRendering: 'auto', transform: 'translateZ(0)' }}
-                loading={isFirstSlide ? 'eager' : 'lazy'}
-                decoding="async"
-                fetchPriority={isFirstSlide ? 'high' : 'low'}
-                sizes="100vw"
-                onError={(e) => {
-                  const target = e.target as HTMLImageElement;
-                  if (!target.src.includes('bromo_panoramic_horizon_20261008.png')) {
-                    target.src = header01;
-                  }
-                }}
-              />
-              {/* Subtle Vignette & Light Gradient Underlays for Clean Image Visibility */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/30 pointer-events-none" />
+              <picture className="block w-full h-full">
+                {slide.mobileImageUrl && (
+                  <source
+                    media="(max-width: 639px)"
+                    srcSet={slide.mobileImageUrl}
+                    type="image/webp"
+                  />
+                )}
+                <img
+                  src={slide.imageUrl}
+                  alt={slide.title || 'Panorama Bromo'}
+                  width={1200}
+                  height={800}
+                  className="w-full h-full object-cover object-center select-none"
+                  loading={isActive ? 'eager' : 'lazy'}
+                  decoding={isFirstSlide ? 'sync' : 'async'}
+                  fetchPriority={isFirstSlide ? 'high' : 'low'}
+                  sizes="100vw"
+                  onLoad={() => {
+                    if (isActive && !adjacentReady) {
+                      setAdjacentReady(true);
+                    }
+                  }}
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    if (target.src !== header01Desktop) {
+                      target.src = header01Desktop;
+                    }
+                  }}
+                />
+              </picture>
+              {/* Light, clean edge gradients so the central photo remains vivid and razor-sharp */}
+              <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/30 pointer-events-none" />
             </div>
           );
         })}
 
-        {/* Elegant Contextual Location Badge & Title (Discreet, high-contrast, non-obtrusive) */}
-        <div 
-          className="absolute top-4 sm:top-6 left-4 sm:left-8 z-10 max-w-lg pointer-events-none px-1"
-          style={{ transform: 'translateZ(0)' }}
-        >
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 backdrop-blur-xs border border-white/20 text-white shadow-md text-[11px] sm:text-xs">
-            <Mountain className="w-3.5 h-3.5 text-[#fff700] shrink-0" />
+        {/* Elegant Contextual Location Badge & Title (Compact on mobile so scenery stays unobstructed) */}
+        <div className="absolute top-2.5 sm:top-6 left-3 sm:left-8 right-3 sm:right-auto z-10 max-w-lg pointer-events-none">
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full bg-black/55 backdrop-blur-xs border border-white/20 text-white shadow-md text-[10px] sm:text-xs max-w-full">
+            <Mountain className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#fff700] shrink-0" />
             <span className="font-semibold text-white/95 truncate">{currentSlide.locationTag}</span>
             <span className="text-white/40">·</span>
             <span className="text-[#fff700] font-mono font-bold text-[10px] sm:text-[11px] shrink-0">{currentSlide.elevation}</span>
           </div>
-          <h2 className="text-base sm:text-xl md:text-2xl font-black text-white drop-shadow-md mt-1.5 tracking-tight line-clamp-1">
+          <h2 className="text-sm sm:text-xl md:text-2xl font-black text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] mt-1 sm:mt-1.5 tracking-tight line-clamp-1">
             {currentSlide.title}
           </h2>
         </div>
@@ -495,21 +556,19 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
             <button
               type="button"
               onClick={prevSlide}
-              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white backdrop-blur-xs border border-white/25 flex items-center justify-center transition-all active:scale-90 cursor-pointer shadow-xl hover:border-white/60"
-              style={{ transform: 'translate3d(0, -50%, 0)' }}
+              className="absolute left-2 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 text-white backdrop-blur-xs border border-white/25 flex items-center justify-center transition-all active:scale-90 cursor-pointer shadow-xl hover:border-white/60"
               aria-label={t('heroSlider.prevSlide', 'Slide Sebelumnya')}
             >
-              <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+              <ChevronLeft className="w-4 h-4 sm:w-6 sm:h-6" />
             </button>
 
             <button
               type="button"
               onClick={nextSlide}
-              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white backdrop-blur-xs border border-white/25 flex items-center justify-center transition-all active:scale-90 cursor-pointer shadow-xl hover:border-white/60"
-              style={{ transform: 'translate3d(0, -50%, 0)' }}
+              className="absolute right-2 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 text-white backdrop-blur-xs border border-white/25 flex items-center justify-center transition-all active:scale-90 cursor-pointer shadow-xl hover:border-white/60"
               aria-label={t('heroSlider.nextSlide', 'Slide Selanjutnya')}
             >
-              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+              <ChevronRight className="w-4 h-4 sm:w-6 sm:h-6" />
             </button>
           </>
         )}

@@ -87,9 +87,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   };
 
   return (
-    <div className="relative w-full bg-[#ffffff] text-[#0B1220]" style={{ transform: 'translateZ(0)' }}>
+    <div className="relative w-full bg-[#ffffff] text-[#0B1220]">
       {/* 1. Full-Bleed Edge-to-Edge Hero Slider (Tanpa Pembatas Kanan Kiri) */}
-      <div className="w-full" style={{ contain: 'layout paint' }}>
+      <div className="w-full">
         <ErrorBoundary isSection fallbackTitle="Hero Slider Bromo">
           <BromoHeroSlider 
             onOpenBooking={onOpenBooking} 
@@ -99,10 +99,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       </div>
 
       {/* 2. Traveloka-Style Floating Search & Reservation Engine */}
-      <div 
-        className="relative z-20 max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 -mt-12 sm:-mt-6 md:-mt-10 lg:-mt-14 pb-10"
-        style={{ transform: 'translateZ(0)' }}
-      >
+      <div className="relative z-20 max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 -mt-3 sm:-mt-6 md:-mt-10 lg:-mt-14 pb-10">
         <div className="bg-[#ffffff] rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xl shadow-[#071A2B]/20 overflow-hidden">
           
           {/* Live TNBTS Operational & Meteorological Strip */}
