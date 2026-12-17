@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Ticket, CheckCircle2, AlertCircle, X, MessageCircle, Loader2 } from 'lucide-react';
+import { Ticket, CheckCircle2, AlertCircle, X, Loader2 } from 'lucide-react';
 import { validateVoucherCode } from '../services/voucherService';
 import { useLanguage } from '../i18n/LanguageContext';
 import { BOOKING_MODAL_TRANSLATIONS } from '../i18n/bookingTranslations';
@@ -50,12 +50,11 @@ export const VoucherInputSection: React.FC<VoucherInputSectionProps> = ({
 
     if (!res.valid || !res.code || !res.discountAmount) {
       setErrorMsg(
-        res.message ||
-          (language === 'en'
-            ? 'Invalid voucher code. Please contact Admin via WhatsApp to get an official voucher code.'
-            : language === 'zh'
-            ? '优惠码无效。请通过WhatsApp联系客服确认官方优惠码。'
-            : 'Kode voucher tidak valid. Hubungi Admin via WhatsApp untuk mendapatkan kode voucher resmi.')
+        language === 'en'
+          ? 'Invalid or unrecognized voucher code.'
+          : language === 'zh'
+          ? '优惠码无效或不存在。'
+          : 'Kode voucher tidak valid atau tidak terdaftar.'
       );
       return;
     }
@@ -68,26 +67,13 @@ export const VoucherInputSection: React.FC<VoucherInputSectionProps> = ({
     setErrorMsg(null);
   };
 
-  const waVoucherUrl = `https://wa.me/6281222290318?text=${encodeURIComponent(
-    'Halo Admin WisataBromo.co, saya ingin konfirmasi untuk mendapatkan kode voucher diskon booking.'
-  )}`;
-
   return (
-    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <label className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
-          <Ticket className="w-4 h-4 text-[#0996f5]" />
+    <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+          <Ticket className="w-3.5 h-3.5 text-slate-400" />
           <span>{bLabels.voucherSectionLabel}</span>
         </label>
-        <a
-          href={waVoucherUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
-        >
-          <MessageCircle className="w-3.5 h-3.5" />
-          <span>{bLabels.voucherChatAdminLink}</span>
-        </a>
       </div>
 
       {appliedVoucher ? (
@@ -119,7 +105,7 @@ export const VoucherInputSection: React.FC<VoucherInputSectionProps> = ({
           </button>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
@@ -134,16 +120,16 @@ export const VoucherInputSection: React.FC<VoucherInputSectionProps> = ({
                   handleApply();
                 }
               }}
-              placeholder={bLabels.voucherPlaceholder}
               maxLength={64}
               autoComplete="off"
-              className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#111318] font-mono uppercase placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-[#0996f5]"
+              aria-label={bLabels.voucherSectionLabel}
+              className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm text-[#111318] font-mono uppercase focus:outline-none focus:border-slate-400"
             />
             <button
               type="button"
               onClick={handleApply}
               disabled={isChecking}
-              className="px-4 py-2.5 bg-[#102a56] hover:bg-[#0996f5] disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              className="px-3.5 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
             >
               {isChecking ? (
                 <>
@@ -156,15 +142,11 @@ export const VoucherInputSection: React.FC<VoucherInputSectionProps> = ({
             </button>
           </div>
 
-          {errorMsg ? (
-            <div className="text-[11px] text-rose-600 font-bold flex items-start gap-1.5">
+          {errorMsg && (
+            <div className="text-[11px] text-rose-600 font-semibold flex items-start gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              {bLabels.voucherAskAdminHint}
-            </p>
           )}
         </div>
       )}
