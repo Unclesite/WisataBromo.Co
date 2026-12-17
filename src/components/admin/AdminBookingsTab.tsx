@@ -137,6 +137,8 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       wnaCount: booking.wnaCount || 0,
       paymentMethod: (booking.paymentMethod as any) || 'bca',
       paymentProofName: booking.paymentProofName,
+      voucherCode: booking.voucherCode,
+      voucherDiscount: booking.voucherDiscount,
     };
 
     generateBookingInvoicePDF(
@@ -200,7 +202,7 @@ Pembayaran DP untuk reservasi Bromo Anda telah *KAMI TERIMA & TERVERIFIKASI*.
 - Tanggal Sunrise: *${schedule.sunriseDateFormatted}*
 - Jadwal Penjemputan (Pickup): *${schedule.pickupScheduleFull}*
 - Peserta: *${booking.paxCount} Domestik ${booking.wnaCount ? `+ ${booking.wnaCount} WNA` : ''}*
-- Titik Jemput: *${booking.pickupAddress}*
+- Titik Jemput: *${booking.pickupAddress}*${booking.voucherCode && booking.voucherDiscount ? `\n- Diskon Voucher (${booking.voucherCode}): *-${formatRupiah(booking.voucherDiscount)}*` : ''}
 - DP Diterima: *${formatRupiah(booking.downPayment)}* (Lunas)
 - Sisa Pelunasan: *${formatRupiah(sisa)}* (saat penjemputan)
 - Status: ✅ *TERKONFIRMASI (CONFIRMED)*
@@ -331,6 +333,11 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
                     <td className="py-3.5 px-4 text-xs">
                       <div className="font-bold text-slate-900">{formatRupiah(item.grandTotal)}</div>
                       <div className="text-emerald-600 text-[11px] font-semibold">DP: {formatRupiah(item.downPayment)}</div>
+                      {item.voucherCode && item.voucherDiscount ? (
+                        <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 inline-block mt-0.5">
+                          {item.voucherCode} (-{formatRupiah(item.voucherDiscount)})
+                        </div>
+                      ) : null}
                     </td>
                     <td className="py-3.5 px-4 text-xs">
                       {item.paymentProofDataUrl || item.paymentProofName ? (
@@ -594,6 +601,12 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
               <div>
                 <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">3. Pembayaran & Bukti Transfer</h3>
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                  {activeDetail.voucherCode && activeDetail.voucherDiscount ? (
+                    <div className="flex justify-between text-sm text-emerald-700 font-semibold">
+                      <span>Diskon Voucher ({activeDetail.voucherCode}):</span>
+                      <span className="font-mono">-{formatRupiah(activeDetail.voucherDiscount)}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-500">Total Biaya Trip:</span>
                     <span className="font-bold text-slate-900">{formatRupiah(activeDetail.grandTotal)}</span>

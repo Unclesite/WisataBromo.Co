@@ -23,6 +23,7 @@ import { triggerBookingEmailNotification } from '../services/emailNotificationSe
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedPackage, formatCurrencyByLang } from '../i18n/packageTranslations';
 import { BOOKING_MODAL_TRANSLATIONS } from '../i18n/bookingTranslations';
+import { VoucherInputSection, AppliedVoucherState } from './VoucherInputSection';
 
 interface BookingCalculatorModalProps {
   isOpen: boolean;
@@ -93,6 +94,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   const [showHighSeasonCalendar, setShowHighSeasonCalendar] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [appliedVoucher, setAppliedVoucher] = useState<AppliedVoucherState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modalContainerRef = useRef<HTMLDivElement>(null);
 
@@ -127,6 +129,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     if (isOpen && proofUploadSuccess) {
       setProofUploadSuccess(false);
       setBookingStep('form');
+      setAppliedVoucher(null);
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       setBookingCode(`WB-2026-${randomSuffix}`);
     }
@@ -438,7 +441,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   const isPrivateTrip = currentPkg.category === 'private_trip' || currentPkg.category === 'long_jeep';
   const dronePrice = isPrivateTrip && form.includeDrone ? 1500000 : 0;
 
-  const grandTotal = basePrice + wnaSurcharge + dronePrice;
+  const subtotalBeforeVoucher = basePrice + wnaSurcharge + dronePrice;
+  const appliedVoucherDiscount = appliedVoucher ? Math.min(appliedVoucher.discountAmount, subtotalBeforeVoucher) : 0;
+  const grandTotal = Math.max(0, subtotalBeforeVoucher - appliedVoucherDiscount);
   const downPaymentEstimated = Math.round(grandTotal * 0.3);
 
   const formatRupiah = (val: number) => {
@@ -517,7 +522,17 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   };
 
   const handleDownloadInvoice = () => {
-    generateBookingInvoicePDF(currentPkg, form, bookingCode, grandTotal, downPaymentEstimated);
+    generateBookingInvoicePDF(
+      currentPkg,
+      {
+        ...form,
+        voucherCode: appliedVoucher?.code,
+        voucherDiscount: appliedVoucherDiscount > 0 ? appliedVoucherDiscount : undefined,
+      },
+      bookingCode,
+      grandTotal,
+      downPaymentEstimated
+    );
   };
 
   const constructWhatsAppMessage = () => {
@@ -552,6 +567,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       form.paymentProofName ? `*Bukti Transfer DP:* Terlampir (${form.paymentProofName}) - Wajib Diverifikasi` : null,
       form.specialNotes ? `*Catatan Tambahan:* ${form.specialNotes}` : null,
       `---------------------------------------`,
+      appliedVoucher && appliedVoucherDiscount > 0 ? `*Subtotal Awal:* ${formatRupiah(subtotalBeforeVoucher)}` : null,
+      appliedVoucher && appliedVoucherDiscount > 0 ? `*Voucher Diskon (${appliedVoucher.code}):* -${formatRupiah(appliedVoucherDiscount)}` : null,
       `*Total Estimasi Biaya:* ${formatRupiah(grandTotal)}`,
       `*Estimasi DP Booking (30%):* ${formatRupiah(downPaymentEstimated)}`,
       `---------------------------------------`,
@@ -602,6 +619,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       specialNotes: form.specialNotes?.trim() || '',
       includeDocumentation: form.includeDocumentation,
       includeDrone: form.includeDrone,
+      ...(appliedVoucher && appliedVoucherDiscount > 0
+        ? { voucherCode: appliedVoucher.code, voucherDiscount: appliedVoucherDiscount }
+        : {}),
     };
 
     const bookingRecord = {
@@ -662,6 +682,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       specialNotes: form.specialNotes?.trim() || '',
       includeDocumentation: form.includeDocumentation,
       includeDrone: form.includeDrone,
+      ...(appliedVoucher && appliedVoucherDiscount > 0
+        ? { voucherCode: appliedVoucher.code, voucherDiscount: appliedVoucherDiscount }
+        : {}),
     };
 
     const bookingRecord = {
@@ -816,6 +839,12 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                   <span className="text-slate-600">{language === 'en' ? 'Guests:' : language === 'zh' ? '人数：' : 'Peserta:'}</span>
                   <span className="font-bold text-[#102a56]">{form.paxCount} {currentPkg.category === 'trail' ? bLabels.unitMotor : bLabels.unitPax}</span>
                 </div>
+                {appliedVoucher && appliedVoucherDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>{bLabels.voucherSummaryRow} ({appliedVoucher.code}):</span>
+                    <span className="font-mono">-{formatRupiah(appliedVoucherDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-1 border-t border-[#0996f5]/10">
                   <span className="text-slate-600">{language === 'en' ? 'Total Cost:' : language === 'zh' ? '总费用：' : 'Total Biaya:'}</span>
                   <span className="font-mono font-bold text-[#102a56]">{formatRupiah(grandTotal)}</span>
@@ -853,6 +882,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 onClick={() => {
                   setProofUploadSuccess(false);
                   setBookingStep('form');
+                  setAppliedVoucher(null);
                   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
                   setBookingCode(`WB-2026-${randomSuffix}`);
                 }}
@@ -902,6 +932,12 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                   <div className="text-2xl font-black font-mono text-emerald-700 tabular-nums">
                     {formatRupiah(downPaymentEstimated)}
                   </div>
+                  {appliedVoucher && appliedVoucherDiscount > 0 && (
+                    <div className="text-[11px] text-emerald-700 font-bold flex justify-between pt-1 border-t border-emerald-200/80">
+                      <span>{bLabels.voucherSummaryRow} ({appliedVoucher.code}):</span>
+                      <span className="font-mono">-{formatRupiah(appliedVoucherDiscount)}</span>
+                    </div>
+                  )}
                   <div className="text-[11px] text-slate-600 flex justify-between pt-1 border-t border-emerald-200/80">
                     <span>{bLabels.totalEstimated}</span>
                     <span className="font-mono font-bold text-[#102a56]">{formatRupiah(grandTotal)}</span>
@@ -1761,6 +1797,14 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                     className="w-full bg-[#f8fafc] border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-[#111318] focus:outline-none focus:border-[#0996f5] focus:bg-white"
                   />
                 </div>
+
+                {/* Kolom Kode Voucher */}
+                <VoucherInputSection
+                  appliedVoucher={appliedVoucher}
+                  effectiveDiscount={appliedVoucherDiscount}
+                  onApplyVoucher={setAppliedVoucher}
+                  onRemoveVoucher={() => setAppliedVoucher(null)}
+                />
               </div>
 
               {/* REALTIME CALCULATION SUMMARY & TOTAL HARGA */}
@@ -1813,6 +1857,18 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       <span>Add-on Drone Udara 4K:</span>
                       <span className="font-mono tabular-nums text-[#0996f5] font-bold">+{formatRupiah(dronePrice)}</span>
                     </div>
+                  )}
+                  {appliedVoucher && appliedVoucherDiscount > 0 && (
+                    <>
+                      <div className="flex justify-between text-slate-600 pt-1 border-t border-[#0996f5]/15">
+                        <span>{bLabels.subtotalBeforeDiscountLabel}</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-700">{formatRupiah(subtotalBeforeVoucher)}</span>
+                      </div>
+                      <div className="flex justify-between text-emerald-700 font-bold">
+                        <span>{bLabels.voucherSummaryRow} ({appliedVoucher.code}):</span>
+                        <span className="font-mono tabular-nums">-{formatRupiah(appliedVoucherDiscount)}</span>
+                      </div>
+                    </>
                   )}
                 </div>
 

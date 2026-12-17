@@ -135,7 +135,8 @@ export const generateBookingInvoicePDF = (
   const droneAmount = form.includeDrone ? 1500000 : 0;
   const wnaCount = form.wnaCount || 0;
   const wnaAmount = wnaCount * 255000;
-  const baseTripSubtotal = totalPrice - wnaAmount - droneAmount;
+  const voucherAmount = form.voucherDiscount || 0;
+  const baseTripSubtotal = Math.max(0, totalPrice + voucherAmount - wnaAmount - droneAmount);
 
   const rows = [
     {
@@ -158,6 +159,14 @@ export const generateBookingInvoicePDF = (
       item: 'Surcharge Tiket Masuk TNBTS Wisatawan Asing (WNA / Foreigner)',
       qty: `${wnaCount} Pax`,
       subtotal: formatRupiah(wnaAmount),
+    });
+  }
+
+  if (voucherAmount > 0) {
+    rows.push({
+      item: `Potongan Diskon Voucher (${form.voucherCode || 'PROMO'})`,
+      qty: '1x',
+      subtotal: `-${formatRupiah(voucherAmount)}`,
     });
   }
 

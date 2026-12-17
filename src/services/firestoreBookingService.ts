@@ -111,6 +111,8 @@ export interface BookingPayload {
   includeDocumentation?: boolean;
   photographerCount?: number;
   includeDrone?: boolean;
+  voucherCode?: string;
+  voucherDiscount?: number;
   bookingType?: string;
   packageName?: string;
   packagePrice?: number;
@@ -227,6 +229,10 @@ export const saveBookingToFirestore = async (record: StoredBookingRecord): Promi
     if (record.sunriseScheduleFull) rawCleanRecord.sunriseScheduleFull = record.sunriseScheduleFull;
     if (typeof record.includeDocumentation === 'boolean') rawCleanRecord.includeDocumentation = record.includeDocumentation;
     if (typeof record.includeDrone === 'boolean') rawCleanRecord.includeDrone = record.includeDrone;
+    if (record.voucherCode) rawCleanRecord.voucherCode = String(record.voucherCode).trim().slice(0, 64);
+    if (typeof record.voucherDiscount === 'number' && record.voucherDiscount > 0) {
+      rawCleanRecord.voucherDiscount = record.voucherDiscount;
+    }
     if (record.paymentProofName) rawCleanRecord.paymentProofName = record.paymentProofName;
     if (record.paymentProofDataUrl) rawCleanRecord.paymentProofDataUrl = record.paymentProofDataUrl;
     if (record.driveLink) rawCleanRecord.driveLink = record.driveLink;

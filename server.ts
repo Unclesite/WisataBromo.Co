@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 
 // Load environment variables
 dotenv.config();
@@ -63,6 +64,94 @@ app.get('/api/health', (_req: Request, res: Response) => {
     status: 'ok',
     service: 'WisataBromo.co Backend',
     timestamp: new Date().toISOString()
+  });
+});
+
+/**
+ * Private Server-Side Voucher Validation (SHA-256 Digests + Optional Env Override)
+ */
+const VOUCHER_DIGEST_MAP: Record<string, number> = {
+  '4a100a4d8afadc1398a08d6a454c41b90526d1a334f2ee9ed8a0c36763f634e4': 300000,
+  '43c30d7ee09a5fefd26e7b257c669395143a6c40945c01a4d331e5f5f0f8c465': 200000,
+  '875369ef975b45f853ed599942a90b8951c3fd9e2a03f200339ee4b8d4968744': 100000,
+  'c60fd7caa9069cf2c2ab7a80905efbdb60a1787d570f901751afd8f178c9009d': 50000,
+  '05aa94869bfcfb56ec19ff830198caf3a3775a4ee3583c03bdd97c2447100042': 30000
+};
+
+const voucherAttemptMap = new Map<string, { count: number; resetAt: number }>();
+
+const getCustomVoucherMap = (): Record<string, number> => {
+  const raw = process.env.VOUCHER_CODES_JSON;
+  if (!raw) return {};
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return {};
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const normalized: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        const amt = Number(v);
+        if (typeof k === 'string' && k.trim() && Number.isFinite(amt) && amt > 0) {
+          normalized[k.trim().toLowerCase()] = Math.floor(amt);
+        }
+      }
+      return normalized;
+    }
+  } catch {
+    return {};
+  }
+  return {};
+};
+
+const resolveVoucherDiscount = (rawCode: unknown): { valid: boolean; normalizedCode?: string; discountAmount?: number } => {
+  if (typeof rawCode !== 'string') return { valid: false };
+  const trimmed = rawCode.trim();
+  if (!trimmed || trimmed.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(trimmed)) {
+    return { valid: false };
+  }
+  const normalized = trimmed.toLowerCase();
+  const customMap = getCustomVoucherMap();
+  if (Object.prototype.hasOwnProperty.call(customMap, normalized)) {
+    return { valid: true, normalizedCode: trimmed.toUpperCase(), discountAmount: customMap[normalized] };
+  }
+  const digest = crypto.createHash('sha256').update(normalized).digest('hex');
+  const discountAmount = VOUCHER_DIGEST_MAP[digest];
+  if (typeof discountAmount === 'number' && discountAmount > 0) {
+    return { valid: true, normalizedCode: trimmed.toUpperCase(), discountAmount };
+  }
+  return { valid: false };
+};
+
+app.post('/api/vouchers/validate', (req: Request, res: Response) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const tracker = voucherAttemptMap.get(clientIp);
+  if (tracker && tracker.resetAt > now && tracker.count >= 30) {
+    return res.status(429).json({
+      valid: false,
+      message: 'Terlalu banyak percobaan kode voucher. Silakan tunggu beberapa menit atau hubungi Admin via WhatsApp.'
+    });
+  }
+
+  const { code } = req.body || {};
+  const result = resolveVoucherDiscount(code);
+
+  if (!result.valid || !result.discountAmount) {
+    if (!tracker || tracker.resetAt <= now) {
+      voucherAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      tracker.count += 1;
+    }
+    return res.status(404).json({
+      valid: false,
+      message: 'Kode voucher tidak valid atau tidak terdaftar. Silakan konfirmasi ke Admin via WhatsApp untuk kode voucher resmi.'
+    });
+  }
+
+  return res.status(200).json({
+    valid: true,
+    code: result.normalizedCode,
+    discountAmount: result.discountAmount
   });
 });
 
@@ -401,6 +490,11 @@ const handleBookingEmail = async (req: Request, res: Response) => {
 
               <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">3. Rincian Keuangan &amp; Pembayaran</h2>
               <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px; background-color: #f8fafc; border-radius: 8px; padding: 10px; margin-bottom: 18px;">
+                ${(Number(booking.voucherDiscount) || 0) > 0 && booking.voucherCode ? `
+                <tr>
+                  <td width="40%" style="color: #15803d; font-weight: 600;">Voucher Diskon (${escapeHtml(booking.voucherCode)})</td>
+                  <td width="60%" style="color: #15803d; font-weight: 700;">-${formatRupiah(Number(booking.voucherDiscount))}</td>
+                </tr>` : ''}
                 <tr>
                   <td width="40%" style="color: #64748b; font-weight: 500;">Total Biaya Trip</td>
                   <td width="60%" style="color: #0f172a; font-weight: 700;">${formatRupiah(booking.grandTotal)}</td>
@@ -529,6 +623,11 @@ const handleBookingEmail = async (req: Request, res: Response) => {
               <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">Rincian Biaya & Rekening Transfer</h2>
               <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-bottom: 24px;">
                 <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+                  ${(Number(booking.voucherDiscount) || 0) > 0 && booking.voucherCode ? `
+                  <tr>
+                    <td style="color: #15803d; font-weight: 600;">Diskon Voucher (${escapeHtml(booking.voucherCode)})</td>
+                    <td align="right" style="color: #15803d; font-weight: 700;">-${formatRupiah(Number(booking.voucherDiscount))}</td>
+                  </tr>` : ''}
                   <tr>
                     <td style="color: #64748b;">Total Biaya Trip</td>
                     <td align="right" style="color: #0f172a; font-weight: 700;">${formatRupiah(booking.grandTotal)}</td>

@@ -19,6 +19,8 @@ export interface PicnicInvoiceData {
   surcharge: number;
   locationFee: number;
   addonsSubtotal: number;
+  voucherCode?: string;
+  voucherDiscount?: number;
   grandTotal: number;
   downPayment: number;
   paymentMethod?: string;
@@ -276,6 +278,14 @@ export const generatePicnicInvoicePDF = (data: PicnicInvoiceData) => {
       subtotal: formatRupiah(addon.price),
     });
   });
+
+  if (data.voucherDiscount && data.voucherDiscount > 0) {
+    rows.push({
+      item: `Potongan Diskon Voucher (${data.voucherCode || 'PROMO'})`,
+      qty: '1x',
+      subtotal: `-${formatRupiah(data.voucherDiscount)}`,
+    });
+  }
 
   y += 6;
   rows.forEach((row, index) => {

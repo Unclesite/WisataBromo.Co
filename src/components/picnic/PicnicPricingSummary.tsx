@@ -13,6 +13,8 @@ interface PicnicPricingSummaryProps {
   selectedAddons?: PicnicAddon[];
   birthdayDetails?: BirthdayDetails;
   pricing: PicnicPricingBreakdown;
+  voucherCode?: string;
+  voucherDiscount?: number;
   onAddJeepClick?: () => void;
 }
 
@@ -25,6 +27,8 @@ export const PicnicPricingSummary: React.FC<PicnicPricingSummaryProps> = ({
   selectedAddons = [],
   birthdayDetails,
   pricing,
+  voucherCode,
+  voucherDiscount = 0,
   onAddJeepClick
 }) => {
   const { language, t } = useLanguage();
@@ -105,6 +109,12 @@ export const PicnicPricingSummary: React.FC<PicnicPricingSummaryProps> = ({
                 )}
               </div>
             ))}
+          </div>
+        )}
+        {voucherCode && voucherDiscount > 0 && (
+          <div className="flex items-center justify-between text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 font-bold">
+            <span>Diskon Voucher ({voucherCode}):</span>
+            <span className="font-mono">-{formatRupiah(voucherDiscount)}</span>
           </div>
         )}
       </div>

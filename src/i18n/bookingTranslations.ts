@@ -125,6 +125,17 @@ export interface LocalizedBookingModalContent {
   hsCalSub: string;
   hsCalDesc: string;
   hsCalClose: string;
+  // Voucher
+  voucherSectionLabel: string;
+  voucherPlaceholder: string;
+  voucherApplyBtn: string;
+  voucherCheckingBtn: string;
+  voucherRemoveBtn: string;
+  voucherAskAdminHint: string;
+  voucherChatAdminLink: string;
+  voucherAppliedMsg: string;
+  voucherSummaryRow: string;
+  subtotalBeforeDiscountLabel: string;
 }
 
 export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBookingModalContent> = {
@@ -246,7 +257,17 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     hsCalTitle: 'Kalender High / Peak Season TNBTS',
     hsCalSub: 'Pemetaan Resmi Jadwal Musim Libur Wisata Bromo',
     hsCalDesc: 'Jika tanggal keberangkatan yang Anda pilih berada dalam salah satu rentang tanggal di bawah ini, kalkulator pemesanan akan secara otomatis menerapkan tarif High Season resmi:',
-    hsCalClose: 'Tutup Kalender'
+    hsCalClose: 'Tutup Kalender',
+    voucherSectionLabel: 'Kode Voucher Promo (Opsional):',
+    voucherPlaceholder: 'Masukkan kode voucher dari Admin...',
+    voucherApplyBtn: 'Pakai Voucher',
+    voucherCheckingBtn: 'Mengecek...',
+    voucherRemoveBtn: 'Hapus',
+    voucherAskAdminHint: 'Belum punya kode voucher? Hanya bisa didapatkan via konfirmasi Admin.',
+    voucherChatAdminLink: 'Tanya Kode Voucher ke Admin via WA',
+    voucherAppliedMsg: 'Voucher berhasil diterapkan! Potongan langsung dari total biaya.',
+    voucherSummaryRow: 'Diskon Voucher',
+    subtotalBeforeDiscountLabel: 'Subtotal Sebelum Diskon:'
   },
   en: {
     modalTitle: 'Official Mount Bromo Reservation Form',
@@ -366,7 +387,17 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     hsCalTitle: 'TNBTS High / Peak Season Calendar',
     hsCalSub: 'Official Mount Bromo Peak Holiday Schedule Mapping',
     hsCalDesc: 'If your selected departure date falls within any of the periods below, the booking calculator will automatically apply official High Season rates:',
-    hsCalClose: 'Close Calendar'
+    hsCalClose: 'Close Calendar',
+    voucherSectionLabel: 'Promo Voucher Code (Optional):',
+    voucherPlaceholder: 'Enter voucher code from Admin...',
+    voucherApplyBtn: 'Apply Voucher',
+    voucherCheckingBtn: 'Checking...',
+    voucherRemoveBtn: 'Remove',
+    voucherAskAdminHint: 'No voucher code yet? Private voucher codes are issued only via Admin confirmation.',
+    voucherChatAdminLink: 'Request Voucher via Admin WhatsApp',
+    voucherAppliedMsg: 'Voucher applied! Discount deducted directly from total cost.',
+    voucherSummaryRow: 'Voucher Discount',
+    subtotalBeforeDiscountLabel: 'Subtotal Before Discount:'
   },
   zh: {
     modalTitle: '布罗莫火山官方在线预订与费用测算',
@@ -486,6 +517,16 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     hsCalTitle: 'TNBTS 国家公园旺季 / 高峰日历',
     hsCalSub: '布罗莫火山官方节假日与旺季时间表',
     hsCalDesc: '若您选择的出行日期落在以下任意时间范围内，预订系统将自动套用官方旺季公布价格：',
-    hsCalClose: '关闭日历'
+    hsCalClose: '关闭日历',
+    voucherSectionLabel: '优惠券代码（选填）：',
+    voucherPlaceholder: '请输入向客服获取的优惠码...',
+    voucherApplyBtn: '使用优惠券',
+    voucherCheckingBtn: '验证中...',
+    voucherRemoveBtn: '移除',
+    voucherAskAdminHint: '还没有优惠券？专属优惠码仅限通过WhatsApp联系官方客服确认获取。',
+    voucherChatAdminLink: '联系WhatsApp客服获取优惠码',
+    voucherAppliedMsg: '优惠券已生效！已从总费用中直接减免。',
+    voucherSummaryRow: '优惠券立减',
+    subtotalBeforeDiscountLabel: '折前小计：'
   }
 };

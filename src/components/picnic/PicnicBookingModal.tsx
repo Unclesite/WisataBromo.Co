@@ -17,6 +17,7 @@ import { AddonSelector } from './AddonSelector';
 import { PicnicPricingSummary } from './PicnicPricingSummary';
 import { saveBookingToFirestore } from '../../services/firestoreBookingService';
 import { triggerBookingEmailNotification } from '../../services/emailNotificationService';
+import { VoucherInputSection, AppliedVoucherState } from '../VoucherInputSection';
 
 interface PicnicBookingModalProps {
   packageItem: PicnicPackage | null;
@@ -63,6 +64,7 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmedBookingCode, setConfirmedBookingCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [appliedVoucher, setAppliedVoucher] = useState<AppliedVoucherState | null>(null);
 
   // Selected addons objects
   const selectedAddons = useMemo(() => {
@@ -71,13 +73,22 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
 
   // Pricing calculation
   const pricing = useMemo(() => {
-    return calculatePicnicPricing({
+    const raw = calculatePicnicPricing({
       packageItem,
       paxCount,
       location: selectedLocation,
       selectedAddons
     });
-  }, [packageItem, paxCount, selectedLocation, selectedAddons]);
+    const discount = appliedVoucher ? Math.min(appliedVoucher.discountAmount, raw.grandTotal) : 0;
+    const grandTotal = Math.max(0, raw.grandTotal - discount);
+    const downPayment = Math.round(grandTotal * 0.3);
+    return {
+      ...raw,
+      discount,
+      grandTotal,
+      downPayment
+    };
+  }, [packageItem, paxCount, selectedLocation, selectedAddons, appliedVoucher]);
 
   // Check if all selectable menu groups have been picked
   const isMenuSelectionComplete = useMemo(() => {
@@ -219,6 +230,10 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
     if (specialNotes.trim()) {
       bookingPayloadData.specialNotes = specialNotes.trim();
     }
+    if (appliedVoucher && pricing.discount > 0) {
+      bookingPayloadData.voucherCode = appliedVoucher.code;
+      bookingPayloadData.voucherDiscount = pricing.discount;
+    }
 
     try {
       const [result] = await Promise.all([
@@ -256,7 +271,7 @@ Tanggal: ${tripDate}
 Jumlah: ${paxCount} pax
 Lokasi: ${selectedLocation.name}
 Warna Dekorasi: ${selectedDecorationColor}
-Total: ${formatRupiah(pricing.grandTotal)}
+${appliedVoucher && pricing.discount > 0 ? `Voucher Diskon (${appliedVoucher.code}): -${formatRupiah(pricing.discount)}\n` : ''}Total: ${formatRupiah(pricing.grandTotal)}
 DP 30%: ${formatRupiah(pricing.downPayment)}
 Atas Nama: ${fullName} (${whatsappNumber})
 Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
@@ -526,6 +541,13 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 </div>
               </div>
 
+              <VoucherInputSection
+                appliedVoucher={appliedVoucher}
+                effectiveDiscount={pricing.discount}
+                onApplyVoucher={setAppliedVoucher}
+                onRemoveVoucher={() => setAppliedVoucher(null)}
+              />
+
               {/* Order Recap */}
               <PicnicPricingSummary
                 packageItem={packageItem}
@@ -536,6 +558,8 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 selectedAddons={selectedAddons}
                 birthdayDetails={birthdayDetails}
                 pricing={pricing}
+                voucherCode={appliedVoucher?.code}
+                voucherDiscount={pricing.discount}
                 onAddJeepClick={onOpenJeepBooking}
               />
             </form>

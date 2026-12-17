@@ -65,6 +65,8 @@ export interface BookingFormState {
   paymentMethod?: string;
   paymentProofName?: string;
   paymentProofPreview?: string;
+  voucherCode?: string;
+  voucherDiscount?: number;
 }
 
 export interface BlogPost {

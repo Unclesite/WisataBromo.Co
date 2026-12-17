@@ -22,6 +22,7 @@ import { AddonSelector } from './AddonSelector';
 import { Footer } from '../Footer';
 import { saveBookingToFirestore, updateBookingInFirestore } from '../../services/firestoreBookingService';
 import { triggerBookingEmailNotification } from '../../services/emailNotificationService';
+import { VoucherInputSection, AppliedVoucherState } from '../VoucherInputSection';
 import imgPicnicSavana from '../../assets/images/bromo_picnic_experience_aesthetic.png';
 import imgWidodaren from '../../assets/images/bromo_widodaren_cliff_1790774506404.jpg';
 import imgGoldenHour from '../../assets/images/bromo_golden_hour_1790774487968.jpg';
@@ -127,6 +128,7 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
   const [paymentProofName, setPaymentProofName] = useState('');
   const [isUploadingProof, setIsUploadingProof] = useState(false);
   const [proofUploadSuccess, setProofUploadSuccess] = useState(false);
+  const [appliedVoucher, setAppliedVoucher] = useState<AppliedVoucherState | null>(null);
 
   // Scroll to top on mount
   useEffect(() => {
@@ -196,13 +198,22 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
 
   // Pricing Calculation via centralized engine
   const pricing = useMemo(() => {
-    return calculatePicnicPricing({
+    const raw = calculatePicnicPricing({
       packageItem: selectedPackage,
       paxCount,
       location: selectedLocation,
       selectedAddons
     });
-  }, [selectedPackage, paxCount, selectedLocation, selectedAddons]);
+    const discount = appliedVoucher ? Math.min(appliedVoucher.discountAmount, raw.grandTotal) : 0;
+    const grandTotal = Math.max(0, raw.grandTotal - discount);
+    const downPayment = Math.round(grandTotal * 0.3);
+    return {
+      ...raw,
+      discount,
+      grandTotal,
+      downPayment
+    };
+  }, [selectedPackage, paxCount, selectedLocation, selectedAddons, appliedVoucher]);
 
   // Validation: Check that every selectionGroup has total items equal to paxCount
   const menuValidation = useMemo(() => {
@@ -375,6 +386,10 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
       if (specialNotes.trim()) {
         bookingPayload.specialNotes = specialNotes.trim();
       }
+      if (appliedVoucher && pricing.discount > 0) {
+        bookingPayload.voucherCode = appliedVoucher.code;
+        bookingPayload.voucherDiscount = pricing.discount;
+      }
 
       const [result] = await Promise.all([
         saveBookingToFirestore(bookingPayload as any),
@@ -456,6 +471,8 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
         paymentProofDataUrl,
         grandTotal: pricing.grandTotal,
         downPayment: pricing.downPayment,
+        voucherCode: appliedVoucher?.code,
+        voucherDiscount: pricing.discount > 0 ? pricing.discount : undefined,
         status: 'DP_SUBMITTED',
         specialNotes: specialNotes.trim() || undefined
       });
@@ -478,7 +495,7 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
 - Lokasi: *${selectedLocation.name}*
 - Warna Dekorasi: *${selectedDecorationColor}*
 - Tanggal: *${tripDate}*
-- Total Biaya: *${formatRupiah(pricing.grandTotal)}*
+${appliedVoucher && pricing.discount > 0 ? `- Diskon Voucher (${appliedVoucher.code}): *-${formatRupiah(pricing.discount)}*\n` : ''}- Total Biaya: *${formatRupiah(pricing.grandTotal)}*
 - Nominal DP 30%: *${formatRupiah(pricing.downPayment)}*
 
 Mohon verifikasi reservasi saya. Terima kasih!`;
@@ -517,6 +534,8 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
       surcharge: pricing.surcharge,
       locationFee: pricing.locationFee,
       addonsSubtotal: pricing.addonsSubtotal,
+      voucherCode: appliedVoucher?.code,
+      voucherDiscount: pricing.discount > 0 ? pricing.discount : undefined,
       grandTotal: pricing.grandTotal,
       downPayment: pricing.downPayment,
       paymentMethod,
@@ -632,6 +651,12 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                 <div className="flex justify-between text-xs sm:text-sm">
                   <span className="text-slate-600">{t('picnicPage.addonsLabel', 'Add-on Terpilih:')}</span>
                   <span className="font-semibold">{formatRupiah(pricing.addonsSubtotal)}</span>
+                </div>
+              )}
+              {appliedVoucher && pricing.discount > 0 && (
+                <div className="flex justify-between text-xs sm:text-sm text-emerald-700 font-bold">
+                  <span>Diskon Voucher ({appliedVoucher.code})</span>
+                  <span>-{formatRupiah(pricing.discount)}</span>
                 </div>
               )}
               <div className="pt-3 border-t border-slate-200 flex justify-between text-sm sm:text-base font-bold text-[#0B1220]">
@@ -1268,6 +1293,14 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                     />
                   </div>
 
+                  {/* Kolom Kode Voucher */}
+                  <VoucherInputSection
+                    appliedVoucher={appliedVoucher}
+                    effectiveDiscount={pricing.discount}
+                    onApplyVoucher={setAppliedVoucher}
+                    onRemoveVoucher={() => setAppliedVoucher(null)}
+                  />
+
                   {/* Submit Button */}
                   <div className="pt-2">
                     <button
@@ -1397,6 +1430,14 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                         )}
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {/* Voucher Discount */}
+                {appliedVoucher && pricing.discount > 0 && (
+                  <div className="mb-3 pb-3 border-b border-slate-100 flex items-center justify-between text-xs text-emerald-700 font-bold">
+                    <span>Diskon Voucher ({appliedVoucher.code})</span>
+                    <span className="font-mono">-{formatRupiah(pricing.discount)}</span>
                   </div>
                 )}
 

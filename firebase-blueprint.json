@@ -89,6 +89,15 @@
           "type": "boolean",
           "description": "Apakah menyertakan add-on video drone 4K"
         },
+        "voucherCode": {
+          "type": "string",
+          "description": "Kode voucher promo rahasia yang diterapkan",
+          "maxLength": 64
+        },
+        "voucherDiscount": {
+          "type": "number",
+          "description": "Nominal diskon voucher dalam Rupiah"
+        },
         "status": {
           "type": "string",
           "description": "Status reservasi",
