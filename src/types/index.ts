@@ -44,10 +44,13 @@ export interface TourPackage {
   itinerary?: PackageItineraryItem[];
 }
 
+export type TripTimeMode = 'sunrise' | 'panorama';
+
 export interface BookingFormState {
   packageId: string;
   startCity: StartCity;
   travelDate: string;
+  tripTimeMode?: TripTimeMode;
   paxCount: number;
   fullName: string;
   whatsappNumber: string;

@@ -20,6 +20,7 @@ export const generateBookingInvoicePDF = (
     packageId: pkg.id,
     pickupAddress: form.pickupAddress,
     pickupAreaExtra: form.pickupAreaExtra as 'batu' | 'malang' | 'none' | undefined,
+    tripTimeMode: form.tripTimeMode,
   });
   checkIsHighSeason(form.travelDate);
 
@@ -109,8 +110,13 @@ export const generateBookingInvoicePDF = (
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(30, 41, 59);
   doc.text(`Paket: ${pkg.title}`, 114, y + 14, { maxWidth: 76 });
-  doc.text(`Sunrise: ${schedule.sunriseDateFormatted} (05.00 WIB)`, 114, y + 21, { maxWidth: 76 });
-  doc.text(`Jemput: ${schedule.pickupScheduleFull}`, 114, y + 28, { maxWidth: 76 });
+  if (form.tripTimeMode === 'panorama') {
+    doc.text(`Tipe Trip: Panorama Bromo`, 114, y + 21, { maxWidth: 76 });
+    doc.text(`Berangkat: ${schedule.pickupScheduleFull}`, 114, y + 28, { maxWidth: 76 });
+  } else {
+    doc.text(`Sunrise: ${schedule.sunriseDateFormatted} (05.00 WIB)`, 114, y + 21, { maxWidth: 76 });
+    doc.text(`Jemput: ${schedule.pickupScheduleFull}`, 114, y + 28, { maxWidth: 76 });
+  }
   doc.text(`Titik Start: ${form.startCity === 'batu' ? 'Kota Batu' : pkg.startLocationName}`, 114, y + 35);
   doc.text(`Peserta: ${form.paxCount} Orang ${form.isHighSeason ? '(High Season)' : ''}`, 114, y + 41);
 

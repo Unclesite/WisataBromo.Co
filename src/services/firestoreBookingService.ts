@@ -87,6 +87,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 export interface BookingPayload {
   bookingCode: string;
   tripDate: string; // Tanggal Perjalanan / Sunrise (YYYY-MM-DD)
+  tripTimeMode?: 'sunrise' | 'panorama';
   pickupDate?: string;
   pickupTime?: string;
   sunriseDate?: string;
@@ -220,6 +221,7 @@ export const saveBookingToFirestore = async (record: StoredBookingRecord): Promi
 
     if (record.specialNotes) rawCleanRecord.specialNotes = record.specialNotes;
     if (record.packageId) rawCleanRecord.packageId = record.packageId;
+    if (record.tripTimeMode) rawCleanRecord.tripTimeMode = record.tripTimeMode;
     if (record.startCity) rawCleanRecord.startCity = record.startCity;
     if (record.pickupDate) rawCleanRecord.pickupDate = record.pickupDate;
     if (record.pickupTime) rawCleanRecord.pickupTime = record.pickupTime;

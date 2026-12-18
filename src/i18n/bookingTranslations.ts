@@ -136,6 +136,15 @@ export interface LocalizedBookingModalContent {
   voucherAppliedMsg: string;
   voucherSummaryRow: string;
   subtotalBeforeDiscountLabel: string;
+  // Sunrise / Panorama choice
+  tripTimeChoiceLabel: string;
+  sunriseOptionTitle: string;
+  panoramaOptionTitle: string;
+  sunriseSimpleBadge: string;
+  panoramaSimpleBadge: string;
+  tripTimeSummaryLabel: string;
+  panoramaDepartureLabel: string;
+  selectDatePanorama: string;
 }
 
 export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBookingModalContent> = {
@@ -267,7 +276,15 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     voucherChatAdminLink: 'Tanya Kode Voucher ke Admin via WA',
     voucherAppliedMsg: 'Voucher berhasil diterapkan! Potongan langsung dari total biaya.',
     voucherSummaryRow: 'Diskon Voucher',
-    subtotalBeforeDiscountLabel: 'Subtotal Sebelum Diskon:'
+    subtotalBeforeDiscountLabel: 'Subtotal Sebelum Diskon:',
+    tripTimeChoiceLabel: 'Pilihan Waktu Perjalanan (Sunrise / Panorama):',
+    sunriseOptionTitle: 'Trip Sunrise Bromo',
+    panoramaOptionTitle: 'Trip Panorama Bromo',
+    sunriseSimpleBadge: 'Golden Sunrise',
+    panoramaSimpleBadge: 'Siang – Sore',
+    tripTimeSummaryLabel: 'Pilihan Trip:',
+    panoramaDepartureLabel: 'Jadwal Berangkat:',
+    selectDatePanorama: '2. Tanggal Perjalanan (Panorama)'
   },
   en: {
     modalTitle: 'Official Mount Bromo Reservation Form',
@@ -397,7 +414,15 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     voucherChatAdminLink: 'Request Voucher via Admin WhatsApp',
     voucherAppliedMsg: 'Voucher applied! Discount deducted directly from total cost.',
     voucherSummaryRow: 'Voucher Discount',
-    subtotalBeforeDiscountLabel: 'Subtotal Before Discount:'
+    subtotalBeforeDiscountLabel: 'Subtotal Before Discount:',
+    tripTimeChoiceLabel: 'Trip Timing Choice (Sunrise / Panorama):',
+    sunriseOptionTitle: 'Bromo Sunrise Trip',
+    panoramaOptionTitle: 'Bromo Panorama Trip',
+    sunriseSimpleBadge: 'Golden Sunrise',
+    panoramaSimpleBadge: 'Daytime – Afternoon',
+    tripTimeSummaryLabel: 'Trip Option:',
+    panoramaDepartureLabel: 'Departure Time:',
+    selectDatePanorama: '2. Travel Date (Panorama)'
   },
   zh: {
     modalTitle: '布罗莫火山官方在线预订与费用测算',
@@ -527,6 +552,14 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     voucherChatAdminLink: '联系WhatsApp客服获取优惠码',
     voucherAppliedMsg: '优惠券已生效！已从总费用中直接减免。',
     voucherSummaryRow: '优惠券立减',
-    subtotalBeforeDiscountLabel: '折前小计：'
+    subtotalBeforeDiscountLabel: '折前小计：',
+    tripTimeChoiceLabel: '行程时段选择（日出 / 全景）：',
+    sunriseOptionTitle: '布罗莫日出行程 (Sunrise)',
+    panoramaOptionTitle: '布罗莫全景行程 (Panorama)',
+    sunriseSimpleBadge: '金光日出',
+    panoramaSimpleBadge: '白天至傍晚',
+    tripTimeSummaryLabel: '行程时段：',
+    panoramaDepartureLabel: '出发时间：',
+    selectDatePanorama: '2. 出行日期（全景）'
   }
 };

@@ -454,10 +454,20 @@ const handleBookingEmail = async (req, res) => {
                   <td width="35%" style="color: #64748b; font-weight: 500;">Paket Wisata</td>
                   <td width="65%" style="color: #0f172a; font-weight: 700;">${escapeHtml(booking.packageTitle)}</td>
                 </tr>
+                ${booking.tripTimeMode ? `
+                <tr>
+                  <td style="color: #64748b; font-weight: 500;">Pilihan Trip</td>
+                  <td style="color: #0f172a; font-weight: 700;">${booking.tripTimeMode === 'panorama' ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}</td>
+                </tr>` : ''}
                 <tr>
                   <td style="color: #64748b; font-weight: 500;">Tanggal Trip</td>
                   <td style="color: #0f172a; font-weight: 700; color: #0284c7;">${escapeHtml(booking.tripDate)}</td>
                 </tr>
+                ${booking.pickupScheduleFull ? `
+                <tr>
+                  <td style="color: #64748b; font-weight: 500;">${booking.tripTimeMode === 'panorama' ? 'Jadwal Berangkat' : 'Jadwal Penjemputan'}</td>
+                  <td style="color: #0f172a; font-weight: 600;">${escapeHtml(booking.pickupScheduleFull)}</td>
+                </tr>` : ''}
                 <tr>
                   <td style="color: #64748b; font-weight: 500;">Jumlah Peserta</td>
                   <td style="color: #0f172a;">${booking.paxCount} Domestik ${booking.wnaCount ? `+ ${booking.wnaCount} WNA` : ''} (Total: ${totalPax} Pax)</td>
@@ -582,10 +592,20 @@ const handleBookingEmail = async (req, res) => {
                   <td width="38%" style="color: #64748b;">Paket Tour</td>
                   <td width="62%" style="color: #0f172a; font-weight: 700;">${escapeHtml(booking.packageTitle)}</td>
                 </tr>
+                ${booking.tripTimeMode ? `
+                <tr>
+                  <td style="color: #64748b;">Pilihan Trip</td>
+                  <td style="color: #0f172a; font-weight: 700;">${booking.tripTimeMode === 'panorama' ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}</td>
+                </tr>` : ''}
                 <tr>
                   <td style="color: #64748b;">Tanggal Keberangkatan</td>
                   <td style="color: #0284c7; font-weight: 700;">${escapeHtml(booking.tripDate)}</td>
                 </tr>
+                ${booking.pickupScheduleFull ? `
+                <tr>
+                  <td style="color: #64748b;">${booking.tripTimeMode === 'panorama' ? 'Jadwal Berangkat' : 'Jadwal Penjemputan'}</td>
+                  <td style="color: #0f172a; font-weight: 600;">${escapeHtml(booking.pickupScheduleFull)}</td>
+                </tr>` : ''}
                 <tr>
                   <td style="color: #64748b;">Jumlah Peserta</td>
                   <td style="color: #0f172a; font-weight: 600;">${totalPax} Orang (${booking.paxCount} Domestik ${booking.wnaCount ? `+ ${booking.wnaCount} WNA` : ''})</td>

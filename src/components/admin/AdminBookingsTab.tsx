@@ -125,6 +125,7 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       packageId: booking.packageId || pkg.id,
       startCity: pkg.startCity || 'malang',
       travelDate: booking.tripDate,
+      tripTimeMode: booking.tripTimeMode,
       paxCount: booking.paxCount,
       fullName: booking.fullName,
       whatsappNumber: booking.whatsappNumber,
@@ -188,7 +189,9 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       startCity: booking.startCity,
       packageId: booking.packageId,
       pickupAddress: booking.pickupAddress,
+      tripTimeMode: booking.tripTimeMode,
     });
+    const isPanorama = booking.tripTimeMode === 'panorama';
 
     const message = 
 `Halo Kak *${booking.fullName}*,
@@ -199,8 +202,8 @@ Pembayaran DP untuk reservasi Bromo Anda telah *KAMI TERIMA & TERVERIFIKASI*.
 📋 *DETAIL RESERVASI RESMI:*
 - Kode Booking: *${booking.bookingCode}*
 - Paket: *${booking.packageTitle}*
-- Tanggal Sunrise: *${schedule.sunriseDateFormatted}*
-- Jadwal Penjemputan (Pickup): *${schedule.pickupScheduleFull}*
+- Pilihan Trip: *${isPanorama ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}*
+- ${isPanorama ? `Tanggal & Berangkat: *${schedule.pickupScheduleFull}*` : `Tanggal Sunrise: *${schedule.sunriseDateFormatted}*\n- Jadwal Penjemputan (Pickup): *${schedule.pickupScheduleFull}*`}
 - Peserta: *${booking.paxCount} Domestik ${booking.wnaCount ? `+ ${booking.wnaCount} WNA` : ''}*
 - Titik Jemput: *${booking.pickupAddress}*${booking.voucherCode && booking.voucherDiscount ? `\n- Diskon Voucher (${booking.voucherCode}): *-${formatRupiah(booking.voucherDiscount)}*` : ''}
 - DP Diterima: *${formatRupiah(booking.downPayment)}* (Lunas)
@@ -315,12 +318,19 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
                           startCity: item.startCity,
                           packageId: item.packageId,
                           pickupAddress: item.pickupAddress,
+                          tripTimeMode: item.tripTimeMode,
                         });
+                        const isPanorama = item.tripTimeMode === 'panorama';
                         return (
                           <div>
                             <div className="font-bold text-slate-900 flex items-center gap-1">
-                              <SunMedium className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              <SunMedium className={`w-3.5 h-3.5 shrink-0 ${isPanorama ? 'text-sky-500' : 'text-amber-500'}`} />
                               <span>{sched.sunriseDateSimple || item.tripDate}</span>
+                              {item.tripTimeMode && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${isPanorama ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                  {isPanorama ? 'Panorama' : 'Sunrise'}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-blue-700 flex items-center gap-1 mt-0.5 font-medium">
                               <Clock className="w-3 h-3 text-blue-500 shrink-0" />
@@ -552,24 +562,33 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
                     startCity: activeDetail.startCity,
                     packageId: activeDetail.packageId,
                     pickupAddress: activeDetail.pickupAddress,
+                    tripTimeMode: activeDetail.tripTimeMode,
                   });
+                  const isPanorama = activeDetail.tripTimeMode === 'panorama';
                   return (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 sm:col-span-2">
                         <div className="text-xs text-slate-400">Paket Wisata</div>
-                        <div className="font-bold text-slate-900 mt-0.5 text-base">{activeDetail.packageTitle}</div>
-                      </div>
-
-                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                        <div className="text-xs text-slate-400">Tanggal Golden Sunrise</div>
-                        <div className="font-bold text-amber-700 mt-0.5 flex items-center gap-1.5">
-                          <SunMedium className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                          <span>{sched.sunriseDateFormatted || activeDetail.tripDate} (05.00 WIB)</span>
+                        <div className="font-bold text-slate-900 mt-0.5 text-base flex items-center gap-2 flex-wrap">
+                          <span>{activeDetail.packageTitle}</span>
+                          {activeDetail.tripTimeMode && (
+                            <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isPanorama ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>
+                              {isPanorama ? 'Panorama Bromo' : 'Sunrise Bromo'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                        <div className="text-xs text-slate-400">Jadwal Penjemputan (Pickup)</div>
+                        <div className="text-xs text-slate-400">{isPanorama ? 'Tanggal Trip Panorama' : 'Tanggal Golden Sunrise'}</div>
+                        <div className="font-bold text-amber-700 mt-0.5 flex items-center gap-1.5">
+                          <SunMedium className={`w-3.5 h-3.5 shrink-0 ${isPanorama ? 'text-sky-500' : 'text-amber-500'}`} />
+                          <span>{isPanorama ? (sched.pickupDateFormatted || activeDetail.tripDate) : `${sched.sunriseDateFormatted || activeDetail.tripDate} (05.00 WIB)`}</span>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                        <div className="text-xs text-slate-400">{isPanorama ? 'Jadwal Berangkat Panorama' : 'Jadwal Penjemputan (Pickup)'}</div>
                         <div className="font-bold text-blue-700 mt-0.5 flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                           <span>{sched.pickupScheduleFull}</span>

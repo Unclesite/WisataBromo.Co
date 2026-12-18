@@ -15,6 +15,12 @@
           "description": "Tanggal keberangkatan trip (YYYY-MM-DD)",
           "maxLength": 32
         },
+        "tripTimeMode": {
+          "type": "string",
+          "description": "Pilihan waktu trip: sunrise atau panorama",
+          "enum": ["sunrise", "panorama"],
+          "maxLength": 20
+        },
         "fullName": {
           "type": "string",
           "description": "Nama lengkap pemesan/tamu",

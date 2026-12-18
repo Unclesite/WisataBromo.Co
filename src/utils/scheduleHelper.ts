@@ -28,17 +28,21 @@ export interface BromoScheduleOptions {
   packageId?: string;
   pickupAddress?: string;
   pickupAreaExtra?: 'none' | 'malang' | 'batu';
+  tripTimeMode?: 'sunrise' | 'panorama';
 }
 
 export interface BromoScheduleResult {
+  // Mode perjalanan
+  tripTimeMode: 'sunrise' | 'panorama';
+
   // ISO Strings YYYY-MM-DD
   selectedTripDate: string;  // Tanggal Sunrise / Perjalanan yang dipilih customer (YYYY-MM-DD)
   pickupDateStr: string;     // Tanggal Penjemputan (YYYY-MM-DD)
   sunriseDateStr: string;    // Tanggal Golden Sunrise (YYYY-MM-DD)
 
   // Jam (WIB)
-  pickupTime: string;        // '23.00 WIB' | '03.00 WIB' | '02.00 / 02.30 WIB'
-  sunriseTime: string;       // '05.00 WIB'
+  pickupTime: string;        // '23.00 WIB' | '03.00 WIB' | '02.00 WIB' | '11.00 WIB' | '12.00 WIB s/d Sore'
+  sunriseTime: string;       // '05.00 WIB' (kosong untuk mode panorama)
 
   // Format Nama Hari & Tanggal Bahasa Indonesia
   pickupDayName: string;         // e.g. 'Kamis'
@@ -238,8 +242,14 @@ export function calculateBromoSchedule(
   optionsOrCity?: string | BromoScheduleOptions,
   lang: 'id' | 'en' | 'zh' = 'id'
 ): BromoScheduleResult {
+  const tripTimeMode: 'sunrise' | 'panorama' =
+    typeof optionsOrCity === 'object' && optionsOrCity?.tripTimeMode === 'panorama'
+      ? 'panorama'
+      : 'sunrise';
+
   if (!selectedTripDate) {
     return {
+      tripTimeMode,
       selectedTripDate: '',
       pickupDateStr: '',
       sunriseDateStr: '',
@@ -264,60 +274,91 @@ export function calculateBromoSchedule(
   const { pattern, locationLabel } = detectBromoPickupPattern(optionsOrCity, lang);
   const sunriseInfo = parseYMD(selectedTripDate, lang);
   const sunriseDateStr = selectedTripDate;
-  const sunriseTime = lang === 'zh' ? '05:00 (印尼西部时间)' : lang === 'en' ? '05:00 AM WIB' : '05.00 WIB';
+  let sunriseTime =
+    tripTimeMode === 'panorama'
+      ? ''
+      : lang === 'zh'
+      ? '05:00 (印尼西部时间)'
+      : lang === 'en'
+      ? '05:00 AM WIB'
+      : '05.00 WIB';
 
   let pickupDateStr = selectedTripDate;
   let pickupTime = lang === 'zh' ? '23:00 (印尼西部时间)' : lang === 'en' ? '11:00 PM WIB' : '23.00 WIB';
   let explanation = '';
 
-  switch (pattern) {
-    case 'sukapura_tosari': {
-      pickupDateStr = selectedTripDate;
-      pickupTime = lang === 'zh' ? '03:00 (印尼西部时间)' : lang === 'en' ? '03:00 AM WIB' : '03.00 WIB';
-      const pickupInfo = sunriseInfo;
+  if (tripTimeMode === 'panorama') {
+    pickupDateStr = selectedTripDate;
+    if (pattern === 'malang_batu_surabaya') {
+      pickupTime = lang === 'zh' ? '11:00 (印尼西部时间)' : lang === 'en' ? '11:00 AM WIB' : '11.00 WIB';
       if (lang === 'en') {
-        explanation = `Pickup takes place early morning on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
+        explanation = `Bromo Panorama departure on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
       } else if (lang === 'zh') {
-        explanation = `接送时间为当日凌晨 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
+        explanation = `布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
       } else {
-        explanation = `Penjemputan dilakukan dini hari pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+        explanation = `Keberangkatan Bromo Panorama pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
       }
-      break;
+    } else {
+      pickupTime = lang === 'zh' ? '12:00 - 傍晚 (印尼西部时间)' : lang === 'en' ? '12:00 PM WIB – Afternoon' : '12.00 WIB s/d Sore';
+      if (lang === 'en') {
+        explanation = `Bromo Panorama departure on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
+      } else if (lang === 'zh') {
+        explanation = `布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
+      } else {
+        explanation = `Keberangkatan Bromo Panorama pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+      }
     }
-
-    case 'gubugklakah': {
-      pickupDateStr = selectedTripDate;
-      pickupTime = lang === 'zh' ? '02:00 - 02:30 (印尼西部时间)' : lang === 'en' ? '02:00 - 02:30 AM WIB' : '02.00 / 02.30 WIB';
-      const pickupInfo = sunriseInfo;
-      if (lang === 'en') {
-        explanation = `Pickup takes place early morning on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
-      } else if (lang === 'zh') {
-        explanation = `接送时间为当日凌晨 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
-      } else {
-        explanation = `Penjemputan dilakukan dini hari pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+  } else {
+    switch (pattern) {
+      case 'sukapura_tosari': {
+        pickupDateStr = selectedTripDate;
+        pickupTime = lang === 'zh' ? '03:00 (印尼西部时间)' : lang === 'en' ? '03:00 AM WIB' : '03.00 WIB';
+        const pickupInfo = sunriseInfo;
+        if (lang === 'en') {
+          explanation = `Pickup takes place early morning on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
+        } else if (lang === 'zh') {
+          explanation = `接送时间为当日凌晨 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
+        } else {
+          explanation = `Penjemputan dilakukan dini hari pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+        }
+        break;
       }
-      break;
-    }
 
-    case 'malang_batu_surabaya':
-    default: {
-      pickupDateStr = getPreviousDayYMD(selectedTripDate);
-      pickupTime = lang === 'zh' ? '23:00 (印尼西部时间)' : lang === 'en' ? '11:00 PM WIB' : '23.00 WIB';
-      const pickupInfo = parseYMD(pickupDateStr, lang);
-      if (lang === 'en') {
-        explanation = `Pickup takes place the previous night on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is the following morning on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
-      } else if (lang === 'zh') {
-        explanation = `接送时间为前一晚 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为次日早晨 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
-      } else {
-        explanation = `Penjemputan dilakukan malam sebelumnya pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada keesokan paginya yaitu ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+      case 'gubugklakah': {
+        pickupDateStr = selectedTripDate;
+        pickupTime = lang === 'zh' ? '02:00 (印尼西部时间)' : lang === 'en' ? '02:00 AM WIB' : '02.00 WIB';
+        const pickupInfo = sunriseInfo;
+        if (lang === 'en') {
+          explanation = `Pickup takes place early morning on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
+        } else if (lang === 'zh') {
+          explanation = `接送时间为当日凌晨 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
+        } else {
+          explanation = `Penjemputan dilakukan dini hari pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+        }
+        break;
       }
-      break;
+
+      case 'malang_batu_surabaya':
+      default: {
+        pickupDateStr = getPreviousDayYMD(selectedTripDate);
+        pickupTime = lang === 'zh' ? '23:00 (印尼西部时间)' : lang === 'en' ? '11:00 PM WIB' : '23.00 WIB';
+        const pickupInfo = parseYMD(pickupDateStr, lang);
+        if (lang === 'en') {
+          explanation = `Pickup takes place the previous night on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is the following morning on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
+        } else if (lang === 'zh') {
+          explanation = `接送时间为前一晚 ${pickupInfo.dateFormatted} ${pickupTime}。您的布罗莫金光日出行程为次日早晨 ${sunriseInfo.dateFormatted} ${sunriseTime}。`;
+        } else {
+          explanation = `Penjemputan dilakukan malam sebelumnya pada ${pickupInfo.dateFormatted} pukul ${pickupTime}. Jadwal Golden Sunrise Bromo Anda adalah pada keesokan paginya yaitu ${sunriseInfo.dateFormatted} pukul ${sunriseTime}.`;
+        }
+        break;
+      }
     }
   }
 
   const pickupInfo = parseYMD(pickupDateStr, lang);
 
   return {
+    tripTimeMode,
     selectedTripDate,
     pickupDateStr,
     sunriseDateStr,
@@ -330,7 +371,7 @@ export function calculateBromoSchedule(
     sunriseDateSimple: sunriseInfo.dateSimple,
     sunriseDateFormatted: sunriseInfo.dateFormatted,
     pickupScheduleFull: `${pickupInfo.dateSimple} — ${pickupTime}`,
-    sunriseScheduleFull: `${sunriseInfo.dateSimple} — ${sunriseTime}`,
+    sunriseScheduleFull: sunriseTime ? `${sunriseInfo.dateSimple} — ${sunriseTime}` : '',
     departureDateStr: pickupDateStr,
     departureFormatted: pickupInfo.dateFormatted,
     pattern,

@@ -4,7 +4,7 @@ import {
   X, Calendar, Users, Copy, Check, Calculator, ShieldCheck, MapPin, 
   Send, Camera, Plus, Minus, AlertCircle, Mail, Upload, FileText, 
   Download, CreditCard, Wallet, Smartphone, CheckCircle2, RefreshCw,
-  Sparkles, Clock, Flame, Info, Video, CheckCheck, ArrowRight, ArrowLeft
+  Sparkles, Clock, Flame, Info, Video, CheckCheck, ArrowRight, ArrowLeft, Sun, Mountain
 } from 'lucide-react';
 import { generateBookingInvoicePDF } from '../utils/pdfInvoiceGenerator';
 import { TOUR_PACKAGES } from '../data/packagesData';
@@ -66,6 +66,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     packageId: initialSelectedPkg?.id || 'open-trip-malang',
     startCity: initialSelectedPkg?.startCity || 'malang',
     travelDate: defaultDateStr,
+    tripTimeMode: 'sunrise',
     paxCount: initialPaxCount,
     fullName: '',
     whatsappNumber: '',
@@ -114,6 +115,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         openTripSurabayaRoute: sbySchedule.route,
         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
         includeDrone: isPrivate ? prev.includeDrone : false,
+        tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
       }));
     }
   }, [isOpen, initialPackageId]);
@@ -218,11 +220,15 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     ? (form.startCity === 'batu' ? 'batu' : 'malang')
     : (currentPkg.startCity || form.startCity || 'malang');
 
+  const supportsSunrisePanorama = currentPkg.category === 'private_trip' || currentPkg.category === 'long_jeep';
+  const activeTripTimeMode: 'sunrise' | 'panorama' = supportsSunrisePanorama && form.tripTimeMode === 'panorama' ? 'panorama' : 'sunrise';
+
   const tripSchedule = calculateBromoTripSchedule(form.travelDate, {
     startCity: resolvedStartCity,
     packageId: currentPkg.id,
     pickupAddress: form.pickupAddress,
     pickupAreaExtra: form.pickupAreaExtra as 'batu' | 'malang' | 'none' | undefined,
+    tripTimeMode: activeTripTimeMode,
   }, language);
   const highSeasonCheck = checkIsHighSeason(form.travelDate);
   const openTripSbyInfo = getOpenTripSurabayaSchedule(form.travelDate, form.isHighSeason);
@@ -526,6 +532,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       currentPkg,
       {
         ...form,
+        tripTimeMode: supportsSunrisePanorama ? activeTripTimeMode : undefined,
         voucherCode: appliedVoucher?.code,
         voucherDiscount: appliedVoucherDiscount > 0 ? appliedVoucherDiscount : undefined,
       },
@@ -536,15 +543,19 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   };
 
   const constructWhatsAppMessage = () => {
+    const isPanoramaSelected = supportsSunrisePanorama && activeTripTimeMode === 'panorama';
     const lines = [
       `*FORM RESERVASI TRIP BROMO - WISATABROMO.CO*`,
       `Kode Booking: ${bookingCode}`,
       `---------------------------------------`,
       `*Paket:* ${currentPkg.title}`,
+      supportsSunrisePanorama ? `*Pilihan Trip:* ${isPanoramaSelected ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}` : null,
       `*Titik Start:* ${form.startCity === 'batu' ? 'Kota Batu' : currentPkg.startLocationName}`,
-      currentPkg.id === 'open-trip-surabaya' ? `*Rute:* ${form.openTripSurabayaRoute === 'malang' ? 'Via Malang' : 'Via Tosari'}` : null,
-      `*Tanggal Perjalanan (Sunrise):* ${tripSchedule.sunriseDateFormatted || form.travelDate} (Pagi Hari)`,
-      `*Jadwal Penjemputan (Pickup):* ${tripSchedule.pickupScheduleFull}`,
+      currentPkg.id === 'open-trip-surabaya' && !isPanoramaSelected ? `*Rute:* ${form.openTripSurabayaRoute === 'malang' ? 'Via Malang' : 'Via Tosari'}` : null,
+      isPanoramaSelected
+        ? `*Tanggal & Berangkat (Panorama):* ${tripSchedule.pickupScheduleFull || form.travelDate}`
+        : `*Tanggal Perjalanan (Sunrise):* ${tripSchedule.sunriseDateFormatted || form.travelDate} (Pagi Hari)`,
+      !isPanoramaSelected ? `*Jadwal Penjemputan (Pickup):* ${tripSchedule.pickupScheduleFull}` : null,
       `*Jumlah Peserta:* ${form.paxCount} ${currentPkg.category === 'trail' ? 'Unit Motor' : 'Orang'}`,
       currentPkg.category !== 'trail' && currentPkg.id !== 'open-trip-surabaya' && currentPkg.id !== 'private-surabaya' && currentPkg.id !== 'private-jeep-surabaya'
         ? `*Paket Dokumentasi:* ${form.includeDocumentation ? 'Plus Foto & Video DSLR/Mirrorless' : 'Tanpa Dokumentasi'}`
@@ -597,6 +608,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     const bookingPayload: BookingPayload = {
       bookingCode: generatedCode,
       tripDate: form.travelDate,
+      ...(supportsSunrisePanorama ? { tripTimeMode: activeTripTimeMode } : {}),
       pickupDate: tripSchedule.pickupDateStr,
       pickupTime: tripSchedule.pickupTime,
       sunriseDate: tripSchedule.sunriseDateStr,
@@ -659,6 +671,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     const bookingPayload: BookingPayload = {
       bookingCode,
       tripDate: form.travelDate,
+      ...(supportsSunrisePanorama ? { tripTimeMode: activeTripTimeMode } : {}),
       pickupDate: tripSchedule.pickupDateStr,
       pickupTime: tripSchedule.pickupTime,
       sunriseDate: tripSchedule.sunriseDateStr,
@@ -831,9 +844,21 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                   <span className="text-slate-600">{bLabels.pkgLabel}</span>
                   <span className="font-bold text-[#102a56] text-right truncate max-w-[200px]">{currentPkg.title}</span>
                 </div>
+                {supportsSunrisePanorama && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">{bLabels.tripTimeSummaryLabel}</span>
+                    <span className="font-bold text-[#102a56]">
+                      {activeTripTimeMode === 'panorama' ? bLabels.panoramaOptionTitle : bLabels.sunriseOptionTitle}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-600">{language === 'en' ? 'Trip Date:' : language === 'zh' ? '出行日期：' : 'Tanggal Trip:'}</span>
-                  <span className="font-bold text-[#102a56]">{tripSchedule.sunriseDateFormatted || form.travelDate}</span>
+                  <span className="font-bold text-[#102a56]">
+                    {activeTripTimeMode === 'panorama'
+                      ? (tripSchedule.pickupScheduleFull || form.travelDate)
+                      : (tripSchedule.sunriseDateFormatted || form.travelDate)}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-600">{language === 'en' ? 'Guests:' : language === 'zh' ? '人数：' : 'Peserta:'}</span>
@@ -1198,6 +1223,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                         openTripSurabayaRoute: sbySchedule.route,
                         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
                         includeDrone: isPrivate ? prev.includeDrone : false,
+                        tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
                       }));
                     }
                   }}
@@ -1293,8 +1319,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               )}
 
-              {/* Start Route Connected to Calendar for Open Trip Surabaya */}
-              {currentPkg.id === 'open-trip-surabaya' && (
+              {/* Start Route Connected to Calendar for Open Trip Surabaya (Sunrise mode) */}
+              {currentPkg.id === 'open-trip-surabaya' && activeTripTimeMode !== 'panorama' && (
                 <div className="p-3.5 bg-gradient-to-br from-blue-50/80 via-indigo-50/50 to-white border border-[#0996f5]/30 rounded-2xl space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black text-[#102a56] flex items-center gap-1.5">
@@ -1480,13 +1506,108 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               )}
 
+              {/* Pilihan Waktu Perjalanan: Sunrise vs Panorama */}
+              {supportsSunrisePanorama && (() => {
+                const isBasecampPanorama = isGubugklakah || isSukapura || isTosari;
+                const sunriseTimeText =
+                  isSukapura || isTosari
+                    ? (language === 'en' ? 'Start Tosari/Sukapura: 03:00 AM WIB' : language === 'zh' ? 'Tosari/Sukapura 凌晨 03:00 出发' : 'Start Tosari / Sukapura: Pukul 03.00 pagi')
+                    : isGubugklakah
+                    ? (language === 'en' ? 'Start Gubugklakah: 02:00 AM WIB' : language === 'zh' ? 'Gubugklakah 凌晨 02:00 出发' : 'Start Gubugklakah: Pukul 02.00 pagi')
+                    : (language === 'en' ? 'Start Malang / Batu: 11:00 PM WIB (Night before)' : language === 'zh' ? '玛琅/巴图 前一晚 23:00 出发' : 'Start Malang / Batu: Jam 23.00 WIB');
+
+                const panoramaTimeText = isBasecampPanorama
+                  ? (language === 'en' ? 'Start Gubugklakah/Sukapura/Tosari: 12:00 PM – Afternoon' : language === 'zh' ? 'Gubugklakah/Sukapura/Tosari 12:00 – 傍晚出发' : 'Start Gubugklakah / Sukapura / Tosari: 12.00 siang s/d sore')
+                  : (language === 'en' ? 'Start Malang / Batu: 11:00 AM WIB' : language === 'zh' ? '玛琅/巴图 上午 11:00 出发' : 'Start Malang: Berangkat jam 11.00 siang');
+
+                return (
+                  <div className="p-3.5 bg-[#e5f4ff]/60 border border-[#0996f5]/20 rounded-2xl space-y-2.5">
+                    <label className="block text-xs font-bold text-[#102a56] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#0996f5]" />
+                      <span>{bLabels.tripTimeChoiceLabel}</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, tripTimeMode: 'sunrise' }))}
+                        aria-pressed={activeTripTimeMode === 'sunrise'}
+                        className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex items-start gap-2.5 ${
+                          activeTripTimeMode === 'sunrise'
+                            ? 'bg-[#0996f5] text-white border-[#0996f5] shadow-xs'
+                            : 'bg-white text-[#102a56] border-slate-200 hover:border-[#0996f5]'
+                        }`}
+                      >
+                        <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 mt-0.5 ${
+                          activeTripTimeMode === 'sunrise'
+                            ? 'bg-white border-white text-[#0996f5]'
+                            : 'bg-white border-slate-300 text-transparent'
+                        }`}>
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-extrabold flex items-center gap-1">
+                              <Sun className={`w-3.5 h-3.5 shrink-0 ${activeTripTimeMode === 'sunrise' ? 'text-[#fff700]' : 'text-amber-500'}`} />
+                              <span>{bLabels.sunriseOptionTitle}</span>
+                            </span>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              activeTripTimeMode === 'sunrise' ? 'bg-white/20 text-white' : 'bg-amber-50 text-amber-800'
+                            }`}>
+                              {bLabels.sunriseSimpleBadge}
+                            </span>
+                          </div>
+                          <div className={`text-[11px] mt-1 font-medium ${activeTripTimeMode === 'sunrise' ? 'text-blue-50' : 'text-slate-600'}`}>
+                            {sunriseTimeText}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, tripTimeMode: 'panorama' }))}
+                        aria-pressed={activeTripTimeMode === 'panorama'}
+                        className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex items-start gap-2.5 ${
+                          activeTripTimeMode === 'panorama'
+                            ? 'bg-[#102a56] text-white border-[#102a56] shadow-xs'
+                            : 'bg-white text-[#102a56] border-slate-200 hover:border-[#0996f5]'
+                        }`}
+                      >
+                        <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 mt-0.5 ${
+                          activeTripTimeMode === 'panorama'
+                            ? 'bg-white border-white text-[#102a56]'
+                            : 'bg-white border-slate-300 text-transparent'
+                        }`}>
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-extrabold flex items-center gap-1">
+                              <Mountain className={`w-3.5 h-3.5 shrink-0 ${activeTripTimeMode === 'panorama' ? 'text-sky-300' : 'text-[#0996f5]'}`} />
+                              <span>{bLabels.panoramaOptionTitle}</span>
+                            </span>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              activeTripTimeMode === 'panorama' ? 'bg-white/20 text-white' : 'bg-sky-50 text-sky-800'
+                            }`}>
+                              {bLabels.panoramaSimpleBadge}
+                            </span>
+                          </div>
+                          <div className={`text-[11px] mt-1 font-medium ${activeTripTimeMode === 'panorama' ? 'text-slate-200' : 'text-slate-600'}`}>
+                            {panoramaTimeText}
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Date & Interactive Pax Count */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-xs font-bold text-[#102a56] flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-[#0996f5]" />
-                      <span>{bLabels.selectDate}</span>
+                      <span>{activeTripTimeMode === 'panorama' ? bLabels.selectDatePanorama : bLabels.selectDate}</span>
                       <span className="text-[#ea0610] font-black">*</span>
                     </label>
                     <button
@@ -1571,8 +1692,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               </div>
 
-              {/* Dynamic Trip & Sunrise Schedule Alert Card */}
-              {tripSchedule.sunriseDateFormatted && (
+              {/* Dynamic Trip & Sunrise Schedule Alert Card (only for Sunrise; omitted for Panorama as requested) */}
+              {activeTripTimeMode !== 'panorama' && tripSchedule.sunriseDateFormatted && (
                 <div className="p-3.5 bg-gradient-to-br from-yellow-50/70 via-blue-50/30 to-white border border-[#fff700]/70 rounded-2xl text-xs space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-black text-[#102a56] flex items-center gap-1.5">
@@ -1821,6 +1942,17 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       {currentPkg.title}
                     </span>
                   </div>
+
+                  {supportsSunrisePanorama && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">{bLabels.tripTimeSummaryLabel}</span>
+                      <span className="font-bold text-[#102a56]">
+                        {activeTripTimeMode === 'panorama'
+                          ? `${bLabels.panoramaOptionTitle} (${tripSchedule.pickupTime})`
+                          : `${bLabels.sunriseOptionTitle} (${tripSchedule.pickupTime})`}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex justify-between">
                     <span className="text-slate-600">{bLabels.pickupPointLabel}</span>
