@@ -133,7 +133,11 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       pickupAddress: booking.pickupAddress,
       specialNotes: booking.specialNotes || '',
       includeDocumentation: !!booking.includeDocumentation,
+      photographerCount: typeof booking.photographerCount === 'number' ? booking.photographerCount : undefined,
+      documentationPrice: typeof booking.documentationPrice === 'number' ? booking.documentationPrice : undefined,
       includeDrone: !!booking.includeDrone,
+      droneCount: typeof booking.droneCount === 'number' ? booking.droneCount : undefined,
+      dronePrice: typeof booking.dronePrice === 'number' ? booking.dronePrice : undefined,
       isHighSeason: false,
       wnaCount: booking.wnaCount || 0,
       paymentMethod: (booking.paymentMethod as any) || 'bca',
@@ -205,7 +209,7 @@ Pembayaran DP untuk reservasi Bromo Anda telah *KAMI TERIMA & TERVERIFIKASI*.
 - Pilihan Trip: *${isPanorama ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}*
 - ${isPanorama ? `Tanggal & Berangkat: *${schedule.pickupScheduleFull}*` : `Tanggal Sunrise: *${schedule.sunriseDateFormatted}*\n- Jadwal Penjemputan (Pickup): *${schedule.pickupScheduleFull}*`}
 - Peserta: *${booking.paxCount} Domestik ${booking.wnaCount ? `+ ${booking.wnaCount} WNA` : ''}*
-- Titik Jemput: *${booking.pickupAddress}*${booking.voucherCode && booking.voucherDiscount ? `\n- Diskon Voucher (${booking.voucherCode}): *-${formatRupiah(booking.voucherDiscount)}*` : ''}
+- Titik Jemput: *${booking.pickupAddress}*${(booking.photographerCount || 0) > 0 ? `\n- Add-on Fotografer: *${booking.photographerCount} Fotografer*` : ''}${(booking.droneCount || (booking.includeDrone ? 1 : 0)) > 0 ? `\n- Add-on Drone 4K: *${booking.droneCount || 1} Unit*` : ''}${booking.voucherCode && booking.voucherDiscount ? `\n- Diskon Voucher (${booking.voucherCode}): *-${formatRupiah(booking.voucherDiscount)}*` : ''}
 - DP Diterima: *${formatRupiah(booking.downPayment)}* (Lunas)
 - Sisa Pelunasan: *${formatRupiah(sisa)}* (saat penjemputan)
 - Status: ✅ *TERKONFIRMASI (CONFIRMED)*
@@ -597,9 +601,19 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
 
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 sm:col-span-2">
                         <div className="text-xs text-slate-400">Jumlah Peserta</div>
-                        <div className="font-bold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                        <div className="font-bold text-slate-900 mt-0.5 flex items-center gap-1.5 flex-wrap">
                           <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          {activeDetail.paxCount} Domestik {activeDetail.wnaCount ? `+ ${activeDetail.wnaCount} WNA` : ''}
+                          <span>{activeDetail.paxCount} Domestik {activeDetail.wnaCount ? `+ ${activeDetail.wnaCount} WNA` : ''}</span>
+                          {(activeDetail.photographerCount || 0) > 0 && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">
+                              +{activeDetail.photographerCount} Fotografer
+                            </span>
+                          )}
+                          {(activeDetail.droneCount || (activeDetail.includeDrone ? 1 : 0)) > 0 && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold">
+                              +{activeDetail.droneCount || 1} Drone 4K
+                            </span>
+                          )}
                         </div>
                       </div>
 

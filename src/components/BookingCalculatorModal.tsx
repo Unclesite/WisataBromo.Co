@@ -74,7 +74,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     pickupAddress: '',
     specialNotes: '',
     includeDocumentation: true,
+    photographerCount: 0,
     includeDrone: false,
+    droneCount: 0,
     isHighSeason: initialHighSeason.isHighSeason,
     wnaCount: 0,
     dayType: initialDayType,
@@ -114,7 +116,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         startCity: isOpenTripBatu ? 'batu' : chosen ? chosen.startCity : prev.startCity,
         openTripSurabayaRoute: sbySchedule.route,
         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
-        includeDrone: isPrivate ? prev.includeDrone : false,
+        includeDrone: isPrivate ? (prev.droneCount ?? 0) > 0 : false,
+        photographerCount: isPrivate ? (prev.photographerCount ?? 0) : 0,
+        droneCount: isPrivate ? (prev.droneCount ?? 0) : 0,
         tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
       }));
     }
@@ -315,30 +319,18 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       currentPkg.id.includes('wonokitri') ||
       currentPkg.id.includes('tosari')
     ) {
-      // Basecamp Tosari Pasuruan: Maks 6 pax (tanpa doc) / 5 pax (plus doc)
-      const jeepCapacity = form.includeDocumentation ? 5 : 6;
-      const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
-      let singleJeepPrice = 0;
-      if (form.isHighSeason) {
-        singleJeepPrice = 1250000 + (form.includeDocumentation ? 600000 : 0);
-      } else {
-        singleJeepPrice = 950000 + (form.includeDocumentation ? 500000 : 0);
-      }
+      // Basecamp Tosari Pasuruan: Maks 6 pax per Jeep (Fotografer dihitung sebagai add-on terpisah)
+      const jeepCount = Math.ceil(form.paxCount / 6) || 1;
+      const singleJeepPrice = form.isHighSeason ? 1250000 : 950000;
       basePrice = singleJeepPrice * jeepCount;
     } else if (
       currentPkg.id === 'private-jeep-sukapura' ||
       currentPkg.id === 'private-sukapura' ||
       currentPkg.id.includes('sukapura')
     ) {
-      // Basecamp Sukapura Probolinggo: Maks 6 pax (tanpa doc) / 5 pax (plus doc)
-      const jeepCapacity = form.includeDocumentation ? 5 : 6;
-      const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
-      let singleJeepPrice = 0;
-      if (form.isHighSeason) {
-        singleJeepPrice = 1300000 + (form.includeDocumentation ? 600000 : 0);
-      } else {
-        singleJeepPrice = 1000000 + (form.includeDocumentation ? 500000 : 0);
-      }
+      // Basecamp Sukapura Probolinggo: Maks 6 pax per Jeep (Fotografer dihitung sebagai add-on terpisah)
+      const jeepCount = Math.ceil(form.paxCount / 6) || 1;
+      const singleJeepPrice = form.isHighSeason ? 1300000 : 1000000;
       basePrice = singleJeepPrice * jeepCount;
     } else if (
       currentPkg.id === 'private-jeep-tumpang' ||
@@ -346,45 +338,27 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       currentPkg.id.includes('tumpang') ||
       currentPkg.id.includes('gubugklakah')
     ) {
-      // Basecamp Gubugklakah Malang: Maks 6 pax (tanpa doc) / 5 pax (plus doc)
-      const jeepCapacity = form.includeDocumentation ? 5 : 6;
-      const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
-      let singleJeepPrice = 0;
-      if (form.isHighSeason) {
-        singleJeepPrice = 1700000 + (form.includeDocumentation ? 600000 : 0);
-      } else {
-        singleJeepPrice = 1400000 + (form.includeDocumentation ? 500000 : 0);
-      }
+      // Basecamp Gubugklakah Malang: Maks 6 pax per Jeep (Fotografer dihitung sebagai add-on terpisah)
+      const jeepCount = Math.ceil(form.paxCount / 6) || 1;
+      const singleJeepPrice = form.isHighSeason ? 1700000 : 1400000;
       basePrice = singleJeepPrice * jeepCount;
     } else if (
       currentPkg.id === 'private-jeep-malang' ||
       currentPkg.id === 'private-malang' ||
       (currentPkg.category === 'private_trip' && currentPkg.startCity === 'malang')
     ) {
-      // Door to Door Kota Malang: Shuttle + Jeep
-      const jeepCapacity = form.includeDocumentation ? 5 : 6;
-      const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
-      let singleJeepPrice = 0;
-      if (form.isHighSeason) {
-        singleJeepPrice = 2000000 + (form.includeDocumentation ? 600000 : 0);
-      } else {
-        singleJeepPrice = 1700000 + (form.includeDocumentation ? 500000 : 0);
-      }
+      // Door to Door Kota Malang: Shuttle + Jeep (Fotografer dihitung sebagai add-on terpisah)
+      const jeepCount = Math.ceil(form.paxCount / 6) || 1;
+      const singleJeepPrice = form.isHighSeason ? 2000000 : 1700000;
       basePrice = singleJeepPrice * jeepCount;
     } else if (
       currentPkg.id === 'private-jeep-batu' ||
       currentPkg.id === 'private-batu' ||
       (currentPkg.category === 'private_trip' && currentPkg.startCity === 'batu')
     ) {
-      // Door to Door Kota Wisata Batu: Shuttle + Jeep
-      const jeepCapacity = form.includeDocumentation ? 5 : 6;
-      const jeepCount = Math.ceil(form.paxCount / jeepCapacity) || 1;
-      let singleJeepPrice = 0;
-      if (form.isHighSeason) {
-        singleJeepPrice = 2100000 + (form.includeDocumentation ? 600000 : 0);
-      } else {
-        singleJeepPrice = 1800000 + (form.includeDocumentation ? 500000 : 0);
-      }
+      // Door to Door Kota Wisata Batu: Shuttle + Jeep (Fotografer dihitung sebagai add-on terpisah)
+      const jeepCount = Math.ceil(form.paxCount / 6) || 1;
+      const singleJeepPrice = form.isHighSeason ? 2100000 : 1800000;
       basePrice = singleJeepPrice * jeepCount;
     } else if (
       currentPkg.id === 'private-jeep-surabaya' ||
@@ -417,11 +391,11 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const unitCount = Math.ceil(form.paxCount / 9) || 1;
       let singleUnitPrice = 1900000;
       if (isHigh) {
-        singleUnitPrice = form.includeDocumentation ? 3000000 : 2650000;
+        singleUnitPrice = 2650000;
       } else if (form.dayType === 'weekend') {
-        singleUnitPrice = form.includeDocumentation ? 2500000 : 2150000;
+        singleUnitPrice = 2150000;
       } else {
-        singleUnitPrice = form.includeDocumentation ? 2100000 : 1900000;
+        singleUnitPrice = 1900000;
       }
 
       let pickupFee = 0;
@@ -443,11 +417,26 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   // WNA foreign surcharge
   const wnaSurcharge = (form.wnaCount || 0) * (currentPkg.wnaChargePerPax || 255000);
 
-  // Drone Add-on (+Rp 1.500.000) for Private Trips
+  // Add-on Dokumentasi Fotografer & Drone untuk Private Trip (bebas tambah jumlah, tidak terikat jumlah Jeep)
   const isPrivateTrip = currentPkg.category === 'private_trip' || currentPkg.category === 'long_jeep';
-  const dronePrice = isPrivateTrip && form.includeDrone ? 1500000 : 0;
+  const isSurabayaVip = currentPkg.id === 'private-jeep-surabaya' || currentPkg.id === 'private-surabaya';
+  const privateJeepCount =
+    currentPkg.id === 'long-jeep'
+      ? (Math.ceil(Math.max(1, form.paxCount) / 9) || 1)
+      : (Math.ceil(Math.max(1, form.paxCount) / 6) || 1);
+  const photographerUnitPrice = !isPrivateTrip
+    ? 0
+    : currentPkg.id === 'long-jeep'
+    ? (form.isHighSeason || form.dayType === 'highseason' ? 350000 : form.dayType === 'weekend' ? 350000 : 200000)
+    : (form.isHighSeason ? 600000 : 500000);
+  const activePhotographerCount = isPrivateTrip ? Math.max(0, form.photographerCount || 0) : 0;
+  const photographerAddonPrice = activePhotographerCount * photographerUnitPrice;
 
-  const subtotalBeforeVoucher = basePrice + wnaSurcharge + dronePrice;
+  const droneUnitPrice = 1500000;
+  const activeDroneCount = isPrivateTrip ? Math.max(0, form.droneCount ?? (form.includeDrone ? 1 : 0)) : 0;
+  const dronePrice = activeDroneCount * droneUnitPrice;
+
+  const subtotalBeforeVoucher = basePrice + wnaSurcharge + photographerAddonPrice + dronePrice;
   const appliedVoucherDiscount = appliedVoucher ? Math.min(appliedVoucher.discountAmount, subtotalBeforeVoucher) : 0;
   const grandTotal = Math.max(0, subtotalBeforeVoucher - appliedVoucherDiscount);
   const downPaymentEstimated = Math.round(grandTotal * 0.3);
@@ -532,6 +521,12 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       currentPkg,
       {
         ...form,
+        includeDocumentation: isPrivateTrip ? (activePhotographerCount > 0 || isSurabayaVip) : form.includeDocumentation,
+        photographerCount: isPrivateTrip ? activePhotographerCount : undefined,
+        documentationPrice: isPrivateTrip ? photographerAddonPrice : undefined,
+        includeDrone: isPrivateTrip ? activeDroneCount > 0 : false,
+        droneCount: isPrivateTrip ? activeDroneCount : undefined,
+        dronePrice: isPrivateTrip ? dronePrice : undefined,
         tripTimeMode: supportsSunrisePanorama ? activeTripTimeMode : undefined,
         voucherCode: appliedVoucher?.code,
         voucherDiscount: appliedVoucherDiscount > 0 ? appliedVoucherDiscount : undefined,
@@ -557,10 +552,19 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         : `*Tanggal Perjalanan (Sunrise):* ${tripSchedule.sunriseDateFormatted || form.travelDate} (Pagi Hari)`,
       !isPanoramaSelected ? `*Jadwal Penjemputan (Pickup):* ${tripSchedule.pickupScheduleFull}` : null,
       `*Jumlah Peserta:* ${form.paxCount} ${currentPkg.category === 'trail' ? 'Unit Motor' : 'Orang'}`,
-      currentPkg.category !== 'trail' && currentPkg.id !== 'open-trip-surabaya' && currentPkg.id !== 'private-surabaya' && currentPkg.id !== 'private-jeep-surabaya'
+      currentPkg.category === 'open_trip' && currentPkg.id !== 'open-trip-surabaya'
         ? `*Paket Dokumentasi:* ${form.includeDocumentation ? 'Plus Foto & Video DSLR/Mirrorless' : 'Tanpa Dokumentasi'}`
         : null,
-      form.includeDrone ? `*Add-on Drone Video Udara 4K:* Ya, Include Drone (+Rp 1.500.000)` : null,
+      isPrivateTrip
+        ? activePhotographerCount > 0
+          ? `*Add-on Fotografer (Foto & Video):* ${activePhotographerCount} Fotografer (+${formatRupiah(photographerAddonPrice)})${isSurabayaVip ? ' [Ekstra di luar 1 tim VIP]' : ''}`
+          : isSurabayaVip
+          ? `*Dokumentasi Foto & Video:* Sudah Include 1 Tim VIP`
+          : `*Add-on Fotografer (Foto & Video):* Tanpa Add-on`
+        : null,
+      isPrivateTrip && activeDroneCount > 0
+        ? `*Add-on Drone Video Udara 4K:* ${activeDroneCount} Unit Drone (+${formatRupiah(dronePrice)})`
+        : null,
       form.isHighSeason ? `*Status Musim:* High / Peak Season (${highSeasonCheck.seasonName || 'Tarif Khusus High Season'})` : null,
       (form.wnaCount || 0) > 0 ? `*Peserta Asing (WNA):* ${form.wnaCount} Orang (+Rp 255.000/org)` : null,
       currentPkg.id === 'long-jeep' ? `*Tipe Hari:* ${form.dayType} | *Opsi Jemput:* ${form.pickupAreaExtra}` : null,
@@ -629,8 +633,10 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       grandTotal,
       downPayment: downPaymentEstimated,
       specialNotes: form.specialNotes?.trim() || '',
-      includeDocumentation: form.includeDocumentation,
-      includeDrone: form.includeDrone,
+      includeDocumentation: isPrivateTrip ? (activePhotographerCount > 0 || isSurabayaVip) : form.includeDocumentation,
+      ...(isPrivateTrip ? { photographerCount: activePhotographerCount, documentationPrice: photographerAddonPrice } : {}),
+      includeDrone: isPrivateTrip ? activeDroneCount > 0 : false,
+      ...(isPrivateTrip ? { droneCount: activeDroneCount, dronePrice } : {}),
       ...(appliedVoucher && appliedVoucherDiscount > 0
         ? { voucherCode: appliedVoucher.code, voucherDiscount: appliedVoucherDiscount }
         : {}),
@@ -693,8 +699,10 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       grandTotal,
       downPayment: downPaymentEstimated,
       specialNotes: form.specialNotes?.trim() || '',
-      includeDocumentation: form.includeDocumentation,
-      includeDrone: form.includeDrone,
+      includeDocumentation: isPrivateTrip ? (activePhotographerCount > 0 || isSurabayaVip) : form.includeDocumentation,
+      ...(isPrivateTrip ? { photographerCount: activePhotographerCount, documentationPrice: photographerAddonPrice } : {}),
+      includeDrone: isPrivateTrip ? activeDroneCount > 0 : false,
+      ...(isPrivateTrip ? { droneCount: activeDroneCount, dronePrice } : {}),
       ...(appliedVoucher && appliedVoucherDiscount > 0
         ? { voucherCode: appliedVoucher.code, voucherDiscount: appliedVoucherDiscount }
         : {}),
@@ -1222,7 +1230,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                         startCity: chosen.startCity,
                         openTripSurabayaRoute: sbySchedule.route,
                         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
-                        includeDrone: isPrivate ? prev.includeDrone : false,
+                        includeDrone: isPrivate ? (prev.droneCount ?? 0) > 0 : false,
+                        photographerCount: isPrivate ? (prev.photographerCount ?? 0) : 0,
+                        droneCount: isPrivate ? (prev.droneCount ?? 0) : 0,
                         tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
                       }));
                     }
@@ -1367,8 +1377,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               )}
 
-              {/* Documentation Toggle (DSLR / Mirrorless) */}
-              {currentPkg.category !== 'trail' && currentPkg.id !== 'open-trip-surabaya' && currentPkg.id !== 'private-surabaya' && currentPkg.id !== 'private-jeep-surabaya' && (
+              {/* Documentation Toggle for Open Trip Malang/Batu (Unchanged) */}
+              {currentPkg.category === 'open_trip' && currentPkg.id !== 'open-trip-surabaya' && (
                 <div className="p-3.5 bg-[#e5f4ff]/60 border border-[#0996f5]/20 rounded-2xl space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
@@ -1376,11 +1386,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       <span>{bLabels.docChoice}</span>
                     </span>
                     <span className="text-[11px] font-bold text-[#0996f5]">
-                      {currentPkg.category === 'open_trip'
-                        ? (language === 'zh' ? '+5万印尼盾 / 人' : (language === 'en' ? '+IDR 50,000 / pax' : '+Rp 50.000 / org'))
-                        : form.isHighSeason && currentPkg.category === 'private_trip'
-                        ? (language === 'zh' ? '+60万印尼盾 / 车（照片与视频 • 旺季）' : (language === 'en' ? '+IDR 600,000 / jeep (Photo & Video • High Season)' : '+Rp 600.000 / armada (Foto & Video • High Season)'))
-                        : (language === 'zh' ? '+50万印尼盾 / 车（照片与视频）' : (language === 'en' ? '+IDR 500,000 / jeep (Photo & Video)' : '+Rp 500.000 / armada (Foto & Video)'))}
+                      {language === 'zh' ? '+5万印尼盾 / 人' : (language === 'en' ? '+IDR 50,000 / pax' : '+Rp 50.000 / org')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -1410,53 +1416,160 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               )}
 
-              {/* Drone Video Udara 4K (+Rp 1.500.000) Add-on for Private Trips */}
-              {(currentPkg.category === 'private_trip' || currentPkg.category === 'long_jeep') && (
-                <div className={`p-3.5 rounded-2xl border transition-all space-y-2 ${
-                  form.includeDrone
-                    ? 'bg-gradient-to-br from-indigo-50/90 via-blue-50/70 to-purple-50/40 border-[#0996f5]/40 shadow-xs'
-                    : 'bg-[#e5f4ff]/40 border-slate-200'
-                }`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
-                      <Video className="w-3.5 h-3.5 text-[#0996f5]" />
-                      <span>{bLabels.droneLabel}</span>
-                    </span>
-                    <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-md ${
-                      form.includeDrone ? 'bg-[#0996f5] text-white shadow-2xs' : 'bg-slate-200 text-slate-700'
-                    }`}>
-                      {bLabels.dronePrice}
-                    </span>
+              {/* Private Trip Add-ons: Fotografer (Foto & Video) + Drone 4K */}
+              {isPrivateTrip && (
+                <div className="p-3.5 bg-[#e5f4ff]/50 border border-[#0996f5]/25 rounded-2xl space-y-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#102a56] flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-[#0996f5]" />
+                        <span>{bLabels.privateAddonsTitle}</span>
+                      </span>
+                      {form.paxCount > 0 && currentPkg.id !== 'private-jeep-surabaya' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white text-[#102a56] border border-slate-200">
+                          {privateJeepCount} {currentPkg.id === 'long-jeep' ? 'Long Jeep' : 'Jeep'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {bLabels.privateAddonsSub}
+                    </p>
                   </div>
 
-                  <p className="text-[11px] text-slate-600">
-                    {bLabels.droneDesc}
-                  </p>
+                  {/* Add-on 1: Fotografer (Foto & Video) */}
+                  <div className={`p-3 rounded-xl border transition-all space-y-2 ${
+                    activePhotographerCount > 0
+                      ? 'bg-white border-[#0996f5] shadow-2xs'
+                      : 'bg-white/90 border-slate-200'
+                  }`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
+                          <Camera className="w-3.5 h-3.5 text-[#0996f5] shrink-0" />
+                          <span>{bLabels.photographerAddonTitle}</span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-[#0996f5] mt-0.5">
+                          +{formatRupiah(photographerUnitPrice)} {bLabels.photographerAddonUnit}
+                        </div>
+                        {isSurabayaVip && (
+                          <div className="text-[10px] text-emerald-700 font-medium mt-1">
+                            ✓ {bLabels.photographerSurabayaIncludedNote}
+                          </div>
+                        )}
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setForm((prev) => ({ ...prev, includeDrone: false }))}
-                      className={`p-2.5 rounded-xl border text-xs font-bold text-center cursor-pointer transition-all ${
-                        !form.includeDrone
-                          ? 'bg-[#102a56] text-white border-[#102a56]'
-                          : 'bg-white text-[#102a56] border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      {bLabels.noDrone}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm((prev) => ({ ...prev, includeDrone: true }))}
-                      className={`p-2.5 rounded-xl border text-xs font-bold text-center cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
-                        form.includeDrone
-                          ? 'bg-gradient-to-r from-[#0996f5] to-indigo-600 text-white border-transparent shadow-xs'
-                          : 'bg-white text-[#102a56] border-slate-200 hover:border-[#0996f5]'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[#fff700]" />
-                      <span>{bLabels.plusDrone}</span>
-                    </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              photographerCount: Math.max(0, (prev.photographerCount || 0) - 1),
+                            }))
+                          }
+                          disabled={activePhotographerCount <= 0}
+                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-[#102a56] cursor-pointer disabled:opacity-40"
+                          aria-label="Kurangi jumlah fotografer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <div className="min-w-[68px] text-center">
+                          <div className="text-xs font-black text-[#102a56]">{activePhotographerCount}</div>
+                          <div className="text-[10px] text-slate-500 leading-none">{bLabels.unitPhotographer}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              photographerCount: Math.min(10, (prev.photographerCount || 0) + 1),
+                            }))
+                          }
+                          className="w-7 h-7 rounded-lg bg-[#0996f5] hover:bg-[#0880d4] text-white flex items-center justify-center cursor-pointer shadow-2xs"
+                          aria-label="Tambah jumlah fotografer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                      <span className="text-slate-500">
+                        {activePhotographerCount > 0
+                          ? `${activePhotographerCount} ${bLabels.unitPhotographer} × ${formatRupiah(photographerUnitPrice)}`
+                          : bLabels.withoutAddonBadge}
+                      </span>
+                      <span className={`font-mono font-bold ${activePhotographerCount > 0 ? 'text-[#0996f5]' : 'text-slate-400'}`}>
+                        {activePhotographerCount > 0 ? `+${formatRupiah(photographerAddonPrice)}` : 'Rp 0'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Add-on 2: Drone Video Udara 4K */}
+                  <div className={`p-3 rounded-xl border transition-all space-y-2 ${
+                    activeDroneCount > 0
+                      ? 'bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/50 border-[#0996f5] shadow-2xs'
+                      : 'bg-white/90 border-slate-200'
+                  }`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
+                          <Video className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span>{bLabels.droneLabel.replace(':', '')}</span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-indigo-600 mt-0.5">
+                          +{formatRupiah(droneUnitPrice)} {bLabels.droneAddonUnit}
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-1 leading-relaxed">
+                          {bLabels.droneDesc}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => {
+                              const nextDrone = Math.max(0, (prev.droneCount ?? (prev.includeDrone ? 1 : 0)) - 1);
+                              return { ...prev, droneCount: nextDrone, includeDrone: nextDrone > 0 };
+                            })
+                          }
+                          disabled={activeDroneCount <= 0}
+                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-[#102a56] cursor-pointer disabled:opacity-40"
+                          aria-label="Kurangi jumlah drone"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <div className="min-w-[68px] text-center">
+                          <div className="text-xs font-black text-[#102a56]">{activeDroneCount}</div>
+                          <div className="text-[10px] text-slate-500 leading-none">{bLabels.unitDrone}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => {
+                              const nextDrone = Math.min(5, (prev.droneCount ?? (prev.includeDrone ? 1 : 0)) + 1);
+                              return { ...prev, droneCount: nextDrone, includeDrone: nextDrone > 0 };
+                            })
+                          }
+                          className="w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center cursor-pointer shadow-2xs"
+                          aria-label="Tambah jumlah drone"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                      <span className="text-slate-500">
+                        {activeDroneCount > 0
+                          ? `${activeDroneCount} ${bLabels.unitDrone} × ${formatRupiah(droneUnitPrice)}`
+                          : bLabels.withoutAddonBadge}
+                      </span>
+                      <span className={`font-mono font-bold ${activeDroneCount > 0 ? 'text-indigo-600' : 'text-slate-400'}`}>
+                        {activeDroneCount > 0 ? `+${formatRupiah(dronePrice)}` : 'Rp 0'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1968,11 +2081,27 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                     </span>
                   </div>
 
-                  {currentPkg.category !== 'trail' && currentPkg.id !== 'open-trip-surabaya' && currentPkg.id !== 'private-surabaya' && currentPkg.id !== 'private-jeep-surabaya' && (
+                  {currentPkg.category === 'open_trip' && currentPkg.id !== 'open-trip-surabaya' && (
                     <div className="flex justify-between text-slate-600">
                       <span>{bLabels.docChoice.replace(':', '')}:</span>
                       <span className="font-bold text-[#0996f5]">
                         {form.includeDocumentation ? bLabels.plusDoc : bLabels.noDoc}
+                      </span>
+                    </div>
+                  )}
+
+                  {isPrivateTrip && activePhotographerCount > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Add-on Fotografer Foto &amp; Video ({activePhotographerCount}x):</span>
+                      <span className="font-mono tabular-nums text-[#0996f5] font-bold">+{formatRupiah(photographerAddonPrice)}</span>
+                    </div>
+                  )}
+
+                  {isPrivateTrip && activePhotographerCount === 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>{isSurabayaVip ? 'Dokumentasi Foto & Video:' : 'Add-on Fotografer Foto & Video:'}</span>
+                      <span className="font-semibold text-slate-500">
+                        {isSurabayaVip ? 'Include 1 Tim VIP' : bLabels.withoutAddonBadge}
                       </span>
                     </div>
                   )}
@@ -1986,7 +2115,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
 
                   {dronePrice > 0 && (
                     <div className="flex justify-between text-slate-600">
-                      <span>Add-on Drone Udara 4K:</span>
+                      <span>Add-on Drone Udara 4K ({activeDroneCount}x):</span>
                       <span className="font-mono tabular-nums text-[#0996f5] font-bold">+{formatRupiah(dronePrice)}</span>
                     </div>
                   )}

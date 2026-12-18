@@ -138,24 +138,54 @@ export const generateBookingInvoicePDF = (
 
   // Rows
   y += 7;
-  const droneAmount = form.includeDrone ? 1500000 : 0;
+  const isPrivatePkg = pkg.category === 'private_trip' || pkg.category === 'long_jeep';
+  const isSurabayaVip = pkg.id === 'private-jeep-surabaya' || pkg.id === 'private-surabaya';
+  const photographerCount = isPrivatePkg
+    ? (typeof form.photographerCount === 'number' ? form.photographerCount : (form.includeDocumentation && !isSurabayaVip ? 1 : 0))
+    : 0;
+  const fallbackPhotographerRate = pkg.id === 'long-jeep'
+    ? (form.isHighSeason || form.dayType === 'highseason' ? 350000 : form.dayType === 'weekend' ? 350000 : 200000)
+    : (form.isHighSeason ? 600000 : 500000);
+  const docAmount = isPrivatePkg && photographerCount > 0
+    ? (typeof form.documentationPrice === 'number' ? form.documentationPrice : photographerCount * fallbackPhotographerRate)
+    : 0;
+
+  const droneCount = isPrivatePkg
+    ? (typeof form.droneCount === 'number' ? form.droneCount : (form.includeDrone ? 1 : 0))
+    : 0;
+  const droneAmount = isPrivatePkg && droneCount > 0
+    ? (typeof form.dronePrice === 'number' ? form.dronePrice : droneCount * 1500000)
+    : 0;
+
   const wnaCount = form.wnaCount || 0;
   const wnaAmount = wnaCount * 255000;
   const voucherAmount = form.voucherDiscount || 0;
-  const baseTripSubtotal = Math.max(0, totalPrice + voucherAmount - wnaAmount - droneAmount);
+  const baseTripSubtotal = Math.max(0, totalPrice + voucherAmount - wnaAmount - docAmount - droneAmount);
 
   const rows = [
     {
-      item: `${pkg.title} (${form.includeDocumentation ? 'Include Doc Foto/Video' : 'Tanpa Doc'})`,
+      item: isPrivatePkg
+        ? (isSurabayaVip ? `${pkg.title} (Include 1 Foto/Video VIP)` : pkg.title)
+        : `${pkg.title} (${form.includeDocumentation ? 'Include Doc Foto/Video' : 'Tanpa Doc'})`,
       qty: `${form.paxCount} Pax`,
       subtotal: formatRupiah(baseTripSubtotal),
     },
   ];
 
-  if (droneAmount > 0) {
+  if (docAmount > 0 && photographerCount > 0) {
+    rows.push({
+      item: isSurabayaVip
+        ? 'Add-on Fotografer Ekstra (Foto & Video DSLR/Mirrorless)'
+        : 'Add-on Dokumentasi Fotografer (Foto & Video DSLR/Mirrorless)',
+      qty: `${photographerCount} Fotografer`,
+      subtotal: formatRupiah(docAmount),
+    });
+  }
+
+  if (droneAmount > 0 && droneCount > 0) {
     rows.push({
       item: 'Add-on Dokumentasi Drone (Video Udara 4K Cinematic + Pilot TNBTS)',
-      qty: '1 Grup',
+      qty: `${droneCount} Unit`,
       subtotal: formatRupiah(droneAmount),
     });
   }

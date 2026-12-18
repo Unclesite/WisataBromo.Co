@@ -72,6 +72,12 @@ try {
     }
 
     // 6. Copy PWA and root static files from dist to public root
+    const existingPublicRoot = fs.readdirSync(publicDir);
+    for (const entry of existingPublicRoot) {
+      if (entry.startsWith('workbox-') && entry.endsWith('.js')) {
+        fs.rmSync(path.resolve(publicDir, entry), { force: true });
+      }
+    }
     const rootFiles = ['sw.js', 'manifest.webmanifest', 'registerSW.js'];
     for (const rf of rootFiles) {
       const sp = path.resolve(distDir, rf);

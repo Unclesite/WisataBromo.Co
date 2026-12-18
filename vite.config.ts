@@ -58,9 +58,9 @@ export default defineConfig(async ({ command }) => {
         skipWaiting: true,
         clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ['index.html', 'assets/index-*.{js,css}', 'manifest.webmanifest', 'favicon.ico', 'icon.svg', 'pwa-*.png', 'apple-touch-icon.png'],
-        globIgnores: ['assets/aistudio/**', 'images/**'],
-        navigateFallbackDenylist: [/^\/assets\//, /^\/api\//],
+        navigateFallback: null,
+        globPatterns: ['manifest.webmanifest', 'favicon.ico', 'icon.svg', 'pwa-*.png', 'apple-touch-icon.png'],
+        globIgnores: ['assets/**', 'images/**', 'index.html'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

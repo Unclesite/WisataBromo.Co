@@ -887,14 +887,128 @@ const publicPath = fs.existsSync(path.resolve(__dirname, 'public'))
 const distPath = path.join(__dirname, 'dist');
 const isProduction = process.env.NODE_ENV === 'production';
 
+const findLatestAsset = (dirs: string[], regex: RegExp): string | null => {
+  for (const dir of dirs) {
+    const assetsDir = path.join(dir, 'assets');
+    if (!fs.existsSync(assetsDir)) continue;
+    try {
+      const candidates = fs
+        .readdirSync(assetsDir)
+        .filter((f) => regex.test(f))
+        .map((f) => ({ f, mtime: fs.statSync(path.join(assetsDir, f)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime);
+      if (candidates.length > 0) return `/assets/${candidates[0].f}`;
+    } catch {
+      // ignore directory read error
+    }
+  }
+  return null;
+};
+
+const assetExistsInDirs = (assetUrl: string, dirs: string[]): boolean => {
+  const rel = assetUrl.replace(/^\/+/, '');
+  return dirs.some((dir) => fs.existsSync(path.join(dir, rel)));
+};
+
+const readHealedIndexHtml = (dirs: string[]): string | null => {
+  for (const dir of dirs) {
+    const idxFile = path.join(dir, 'index.html');
+    if (!fs.existsSync(idxFile)) continue;
+    let html = fs.readFileSync(idxFile, 'utf-8');
+    const jsMatch = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+    if (jsMatch && !assetExistsInDirs(jsMatch[1], dirs)) {
+      const actualJs = findLatestAsset(dirs, /^index-[A-Za-z0-9_-]+\.js$/);
+      if (actualJs) {
+        html = html.replace(jsMatch[1], actualJs);
+      }
+    }
+    const cssMatch = html.match(/href="(\/assets\/index-[^"]+\.css)"/);
+    if (cssMatch && !assetExistsInDirs(cssMatch[1], dirs)) {
+      const actualCss = findLatestAsset(dirs, /^index-[A-Za-z0-9_-]+\.css$/);
+      if (actualCss) {
+        html = html.replace(cssMatch[1], actualCss);
+      }
+    }
+    return html;
+  }
+  return null;
+};
+
+const hasCompiledDistBundle = (): boolean => {
+  const idxFile = path.join(distPath, 'index.html');
+  if (!fs.existsSync(idxFile)) return false;
+  try {
+    const html = fs.readFileSync(idxFile, 'utf-8');
+    const jsMatch = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+    const cssMatch = html.match(/href="(\/assets\/index-[^"]+\.css)"/);
+    if (!jsMatch || !cssMatch) return false;
+    return (
+      fs.existsSync(path.join(distPath, jsMatch[1].replace(/^\/+/, ''))) &&
+      fs.existsSync(path.join(distPath, cssMatch[1].replace(/^\/+/, '')))
+    );
+  } catch {
+    return false;
+  }
+};
+
 async function startServer() {
   let vite: any = null;
+  const useCompiledBundle = isProduction || hasCompiledDistBundle();
 
   if (!isProduction) {
+    // Neutralize any previously registered PWA Service Worker in dev/preview so it never serves stale cached HTML
+    app.get('/sw.js', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.status(200).send(
+        `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.registration.unregister())
+  );
+});`
+      );
+    });
+
+    app.get('/registerSW.js', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.status(200).send(
+        `if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())); }`
+      );
+    });
+  }
+
+  if (useCompiledBundle) {
+    const staticOptions = {
+      index: false as const,
+      setHeaders: (res: Response, filePath: string) => {
+        const base = path.basename(filePath);
+        if (base === 'index.html' || base === 'sw.js' || base === 'registerSW.js') {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      }
+    };
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath, staticOptions));
+    }
+    app.use(express.static(publicPath, staticOptions));
+  } else {
     try {
       const { createServer: createViteServer } = await import('vite');
       vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: false,
+          watch: null,
+        },
         appType: 'custom',
         root: process.cwd(),
       });
@@ -904,12 +1018,7 @@ async function startServer() {
     }
 
     // In dev mode, mount static public assets (images, icons, logos) but NEVER hijack index.html
-    app.use(express.static(publicPath, { index: false }));
-  } else {
-    app.use(express.static(publicPath));
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-    }
+    app.use(express.static(publicPath, { index: false, maxAge: '1h' }));
   }
 
   // Catch-all 404 for unknown /api routes
@@ -930,26 +1039,17 @@ async function startServer() {
       return next();
     }
 
-    // Never return index.html for static asset requests with extensions
-    if (path.extname(req.path)) {
+    // Serve SPA HTML on /index.html as well, but return 404 for other missing file extensions
+    if (req.path !== '/index.html' && path.extname(req.path)) {
       return res.status(404).send('Not Found');
     }
 
-    if (!isProduction && vite) {
+    if (!useCompiledBundle && vite) {
       try {
         const rawIndex = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf-8');
-        let transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawIndex);
-        if (!transformedHtml.includes('__vite_plugin_react_preamble_installed__')) {
-          const preambleScript = `\n    <script type="module">
-      import RefreshRuntime from "/@react-refresh";
-      RefreshRuntime.injectIntoGlobalHook(window);
-      window.$RefreshReg$ = () => {};
-      window.$RefreshSig$ = () => (type) => type;
-      window.__vite_plugin_react_preamble_installed__ = true;
-    </script>`;
-          transformedHtml = transformedHtml.replace(/<head[^>]*>/i, (match: string) => match + preambleScript);
-        }
-        return res.status(200).set({ 'Content-Type': 'text/html' }).end(transformedHtml);
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawIndex);
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformedHtml);
       } catch (e: any) {
         vite.ssrFixStacktrace(e);
         console.error('Vite transform error:', e);
@@ -957,19 +1057,18 @@ async function startServer() {
       }
     }
 
-    const publicIndex = path.join(publicPath, 'index.html');
-    if (fs.existsSync(publicIndex)) {
-      return res.sendFile(publicIndex);
-    }
-    const distIndex = path.join(distPath, 'index.html');
-    if (fs.existsSync(distIndex)) {
-      return res.sendFile(distIndex);
+    const healedHtml = readHealedIndexHtml([distPath, publicPath]);
+    if (healedHtml) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(healedHtml);
     }
     return res.sendFile(path.join(__dirname, 'index.html'));
   });
 
   app.listen(PORT, () => {
-    console.log(`🚀 WisataBromo.co Server running on port ${PORT} (${isProduction ? 'production' : 'development'})`);
+    console.log(`🚀 WisataBromo.co Server running on port ${PORT} (${useCompiledBundle ? 'compiled-bundle' : 'vite-dev'})`);
   });
 }
 

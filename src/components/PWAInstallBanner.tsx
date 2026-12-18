@@ -8,9 +8,13 @@ export const PWAInstallBanner: React.FC = () => {
   const [isInstalling, setIsInstalling] = useState(false);
 
   useEffect(() => {
-    const isDismissed = sessionStorage.getItem('pwa_prompt_dismissed');
-    if (isDismissed === 'true') {
-      setDismissed(true);
+    try {
+      const isDismissed = sessionStorage.getItem('pwa_prompt_dismissed');
+      if (isDismissed === 'true') {
+        setDismissed(true);
+      }
+    } catch {
+      // Ignore storage access restrictions inside cross-origin iframes
     }
   }, []);
 
@@ -29,7 +33,11 @@ export const PWAInstallBanner: React.FC = () => {
 
   const handleDismiss = () => {
     setDismissed(true);
-    sessionStorage.setItem('pwa_prompt_dismissed', 'true');
+    try {
+      sessionStorage.setItem('pwa_prompt_dismissed', 'true');
+    } catch {
+      // Ignore storage access restrictions
+    }
   };
 
   return (

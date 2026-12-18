@@ -91,9 +91,25 @@
           "type": "boolean",
           "description": "Apakah menyertakan add-on dokumentasi foto/video DSLR"
         },
+        "photographerCount": {
+          "type": "number",
+          "description": "Jumlah fotografer add-on foto dan video pada paket private trip"
+        },
+        "documentationPrice": {
+          "type": "number",
+          "description": "Total biaya add-on fotografer dalam Rupiah"
+        },
         "includeDrone": {
           "type": "boolean",
           "description": "Apakah menyertakan add-on video drone 4K"
+        },
+        "droneCount": {
+          "type": "number",
+          "description": "Jumlah unit add-on drone 4K pada paket private trip"
+        },
+        "dronePrice": {
+          "type": "number",
+          "description": "Total biaya add-on drone dalam Rupiah"
         },
         "voucherCode": {
           "type": "string",

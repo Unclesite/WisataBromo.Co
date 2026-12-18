@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "rm -f public/index.html public/assets/*.js public/assets/*.css public/assets/*.map && vite build && node scripts/copy-build.js",
+    "build": "rm -f public/index.html public/sw.js public/registerSW.js public/workbox-*.js public/assets/*.js public/assets/*.css public/assets/*.map && vite build && node scripts/copy-build.js",
     "start": "node server.js",
     "lint": "tsc --noEmit"
   },

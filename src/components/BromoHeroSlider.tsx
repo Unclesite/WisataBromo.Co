@@ -3,52 +3,52 @@ import { ChevronLeft, ChevronRight, Mountain } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedSlide } from '../i18n/sliderTranslations';
 
-import header01Desktop from '../assets/images/header-hd/header_01_desktop.webp';
-import header01Mobile from '../assets/images/header-hd/header_01_mobile.webp';
-import header02Desktop from '../assets/images/header-hd/header_02_desktop.webp';
-import header02Mobile from '../assets/images/header-hd/header_02_mobile.webp';
-import header03Desktop from '../assets/images/header-hd/header_03_desktop.webp';
-import header03Mobile from '../assets/images/header-hd/header_03_mobile.webp';
-import header04Desktop from '../assets/images/header-hd/header_04_desktop.webp';
-import header04Mobile from '../assets/images/header-hd/header_04_mobile.webp';
-import header05Desktop from '../assets/images/header-hd/header_05_desktop.webp';
-import header05Mobile from '../assets/images/header-hd/header_05_mobile.webp';
-import header06Desktop from '../assets/images/header-hd/header_06_desktop.webp';
-import header06Mobile from '../assets/images/header-hd/header_06_mobile.webp';
-import header07Desktop from '../assets/images/header-hd/header_07_desktop.webp';
-import header07Mobile from '../assets/images/header-hd/header_07_mobile.webp';
-import header08Desktop from '../assets/images/header-hd/header_08_desktop.webp';
-import header08Mobile from '../assets/images/header-hd/header_08_mobile.webp';
-import header09Desktop from '../assets/images/header-hd/header_09_desktop.webp';
-import header09Mobile from '../assets/images/header-hd/header_09_mobile.webp';
-import header10Desktop from '../assets/images/header-hd/header_10_desktop.webp';
-import header10Mobile from '../assets/images/header-hd/header_10_mobile.webp';
-import header11Desktop from '../assets/images/header-hd/header_11_desktop.webp';
-import header11Mobile from '../assets/images/header-hd/header_11_mobile.webp';
-import header12Desktop from '../assets/images/header-hd/header_12_desktop.webp';
-import header12Mobile from '../assets/images/header-hd/header_12_mobile.webp';
-import header13Desktop from '../assets/images/header-hd/header_13_desktop.webp';
-import header13Mobile from '../assets/images/header-hd/header_13_mobile.webp';
-import header14Desktop from '../assets/images/header-hd/header_14_desktop.webp';
-import header14Mobile from '../assets/images/header-hd/header_14_mobile.webp';
-import header15Desktop from '../assets/images/header-hd/header_15_desktop.webp';
-import header15Mobile from '../assets/images/header-hd/header_15_mobile.webp';
-import header16Desktop from '../assets/images/header-hd/header_16_desktop.webp';
-import header16Mobile from '../assets/images/header-hd/header_16_mobile.webp';
-import header17Desktop from '../assets/images/header-hd/header_17_desktop.webp';
-import header17Mobile from '../assets/images/header-hd/header_17_mobile.webp';
-import header18Desktop from '../assets/images/header-hd/header_18_desktop.webp';
-import header18Mobile from '../assets/images/header-hd/header_18_mobile.webp';
-import header19Desktop from '../assets/images/header-hd/header_19_desktop.webp';
-import header19Mobile from '../assets/images/header-hd/header_19_mobile.webp';
-import header20Desktop from '../assets/images/header-hd/header_20_desktop.webp';
-import header20Mobile from '../assets/images/header-hd/header_20_mobile.webp';
-import header21Desktop from '../assets/images/header-hd/header_21_desktop.webp';
-import header21Mobile from '../assets/images/header-hd/header_21_mobile.webp';
-import header22Desktop from '../assets/images/header-hd/header_22_desktop.webp';
-import header22Mobile from '../assets/images/header-hd/header_22_mobile.webp';
-import header23Desktop from '../assets/images/header-hd/header_23_desktop.webp';
-import header23Mobile from '../assets/images/header-hd/header_23_mobile.webp';
+const header01Desktop = '/images/header-hd/header_01_desktop.webp';
+const header01Mobile = '/images/header-hd/header_01_mobile.webp';
+const header02Desktop = '/images/header-hd/header_02_desktop.webp';
+const header02Mobile = '/images/header-hd/header_02_mobile.webp';
+const header03Desktop = '/images/header-hd/header_03_desktop.webp';
+const header03Mobile = '/images/header-hd/header_03_mobile.webp';
+const header04Desktop = '/images/header-hd/header_04_desktop.webp';
+const header04Mobile = '/images/header-hd/header_04_mobile.webp';
+const header05Desktop = '/images/header-hd/header_05_desktop.webp';
+const header05Mobile = '/images/header-hd/header_05_mobile.webp';
+const header06Desktop = '/images/header-hd/header_06_desktop.webp';
+const header06Mobile = '/images/header-hd/header_06_mobile.webp';
+const header07Desktop = '/images/header-hd/header_07_desktop.webp';
+const header07Mobile = '/images/header-hd/header_07_mobile.webp';
+const header08Desktop = '/images/header-hd/header_08_desktop.webp';
+const header08Mobile = '/images/header-hd/header_08_mobile.webp';
+const header09Desktop = '/images/header-hd/header_09_desktop.webp';
+const header09Mobile = '/images/header-hd/header_09_mobile.webp';
+const header10Desktop = '/images/header-hd/header_10_desktop.webp';
+const header10Mobile = '/images/header-hd/header_10_mobile.webp';
+const header11Desktop = '/images/header-hd/header_11_desktop.webp';
+const header11Mobile = '/images/header-hd/header_11_mobile.webp';
+const header12Desktop = '/images/header-hd/header_12_desktop.webp';
+const header12Mobile = '/images/header-hd/header_12_mobile.webp';
+const header13Desktop = '/images/header-hd/header_13_desktop.webp';
+const header13Mobile = '/images/header-hd/header_13_mobile.webp';
+const header14Desktop = '/images/header-hd/header_14_desktop.webp';
+const header14Mobile = '/images/header-hd/header_14_mobile.webp';
+const header15Desktop = '/images/header-hd/header_15_desktop.webp';
+const header15Mobile = '/images/header-hd/header_15_mobile.webp';
+const header16Desktop = '/images/header-hd/header_16_desktop.webp';
+const header16Mobile = '/images/header-hd/header_16_mobile.webp';
+const header17Desktop = '/images/header-hd/header_17_desktop.webp';
+const header17Mobile = '/images/header-hd/header_17_mobile.webp';
+const header18Desktop = '/images/header-hd/header_18_desktop.webp';
+const header18Mobile = '/images/header-hd/header_18_mobile.webp';
+const header19Desktop = '/images/header-hd/header_19_desktop.webp';
+const header19Mobile = '/images/header-hd/header_19_mobile.webp';
+const header20Desktop = '/images/header-hd/header_20_desktop.webp';
+const header20Mobile = '/images/header-hd/header_20_mobile.webp';
+const header21Desktop = '/images/header-hd/header_21_desktop.webp';
+const header21Mobile = '/images/header-hd/header_21_mobile.webp';
+const header22Desktop = '/images/header-hd/header_22_desktop.webp';
+const header22Mobile = '/images/header-hd/header_22_mobile.webp';
+const header23Desktop = '/images/header-hd/header_23_desktop.webp';
+const header23Mobile = '/images/header-hd/header_23_mobile.webp';
 
 export interface SlideItem {
   id: string;
@@ -524,9 +524,12 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
                     }
                   }}
                   onError={(e) => {
-                    const target = e.target as HTMLImageElement;
-                    if (target.src !== header01Desktop) {
-                      target.src = header01Desktop;
+                    const target = e.currentTarget;
+                    if (!target.dataset.fallbackApplied) {
+                      target.dataset.fallbackApplied = '1';
+                      if (!target.src.endsWith(header01Desktop)) {
+                        target.src = header01Desktop;
+                      }
                     }
                   }}
                 />

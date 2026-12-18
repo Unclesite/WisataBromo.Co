@@ -60,6 +60,9 @@ export interface BookingFormState {
   includeDocumentation?: boolean;
   photographerCount?: number;
   includeDrone?: boolean;
+  droneCount?: number;
+  documentationPrice?: number;
+  dronePrice?: number;
   isHighSeason?: boolean;
   wnaCount?: number;
   dayType?: 'weekday' | 'weekend' | 'highseason';

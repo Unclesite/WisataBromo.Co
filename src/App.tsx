@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { TourPackage, StartCity, TripCategory, BlogPost } from './types';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { TourPackage, StartCity, TripCategory } from './types';
 import { TOUR_PACKAGES } from './data/packagesData';
 import { Navbar } from './components/Navbar';
 import { LiveTnbtsWeatherBar } from './components/LiveTnbtsWeatherBar';
@@ -8,25 +8,13 @@ import { PackageExplorer } from './components/PackageExplorer';
 import { FlightRouteMapSection } from './components/FlightRouteMapSection';
 import { StartCityGuideSection } from './components/StartCityGuideSection';
 import { ElevationSpotGuide } from './components/ElevationSpotGuide';
-import { JournalHomeSection } from './components/JournalHomeSection';
 import { VipTestimonialVideoSection } from './components/VipTestimonialVideoSection';
 import { PeakSeasonBannerSection } from './components/PeakSeasonBannerSection';
-import { BromoCultureBlogSection } from './components/BromoCultureBlogSection';
 import { TipsAndPreparationSection } from './components/TipsAndPreparationSection';
 import { TestimonialsAndFaqSection } from './components/TestimonialsAndFaqSection';
 import { Footer } from './components/Footer';
-import { BookingCalculatorModal } from './components/BookingCalculatorModal';
-import { PackageDetailPage } from './components/PackageDetailPage';
-import { PackageDetailModal } from './components/PackageDetailModal';
-import { LiveStatusModal } from './components/LiveStatusModal';
-import { TentangKamiPage } from './components/TentangKamiPage';
-import { BlogDirectoryPage } from './components/BlogDirectoryPage';
-import { PicnicDedicatedPage } from './components/picnic/PicnicDedicatedPage';
 import { PicnicHomeTeaser } from './components/picnic/PicnicHomeTeaser';
-import { PicnicBookingModal } from './components/picnic/PicnicBookingModal';
 import { PicnicPackage } from './types/picnic';
-import { AdminLoginModal } from './components/admin/AdminLoginModal';
-import { AdminLayout } from './components/admin/AdminLayout';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { LanguageGateway } from './components/LanguageGateway';
@@ -34,6 +22,40 @@ import { fetchLiveBromoWeather, WeatherData } from './services/weatherService';
 import { getOfficialTnbtsStatus, TnbtsStatusData } from './services/tnbtsStatusService';
 import { getStoredAdminSession, clearStoredAdminSession } from './services/adminAuthService';
 import { AdminUser } from './types/admin';
+
+const JournalHomeSection = lazy(() =>
+  import('./components/JournalHomeSection').then((m) => ({ default: m.JournalHomeSection }))
+);
+const BookingCalculatorModal = lazy(() =>
+  import('./components/BookingCalculatorModal').then((m) => ({ default: m.BookingCalculatorModal }))
+);
+const PackageDetailPage = lazy(() =>
+  import('./components/PackageDetailPage').then((m) => ({ default: m.PackageDetailPage }))
+);
+const PackageDetailModal = lazy(() =>
+  import('./components/PackageDetailModal').then((m) => ({ default: m.PackageDetailModal }))
+);
+const LiveStatusModal = lazy(() =>
+  import('./components/LiveStatusModal').then((m) => ({ default: m.LiveStatusModal }))
+);
+const TentangKamiPage = lazy(() =>
+  import('./components/TentangKamiPage').then((m) => ({ default: m.TentangKamiPage }))
+);
+const BlogDirectoryPage = lazy(() =>
+  import('./components/BlogDirectoryPage').then((m) => ({ default: m.BlogDirectoryPage }))
+);
+const PicnicDedicatedPage = lazy(() =>
+  import('./components/picnic/PicnicDedicatedPage').then((m) => ({ default: m.PicnicDedicatedPage }))
+);
+const PicnicBookingModal = lazy(() =>
+  import('./components/picnic/PicnicBookingModal').then((m) => ({ default: m.PicnicBookingModal }))
+);
+const AdminLoginModal = lazy(() =>
+  import('./components/admin/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
+);
+const AdminLayout = lazy(() =>
+  import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
 
 type AppView = 'home' | 'package-detail' | 'about' | 'blogs' | 'picnic' | 'admin';
 
@@ -442,14 +464,16 @@ export default function App() {
   // Render Admin View
   if (currentView === 'admin' && adminUser) {
     return (
-      <AdminLayout
-        admin={adminUser}
-        onLogout={handleAdminLogout}
-        onBackToWebsite={() => {
-          setCurrentView('home');
-          window.history.pushState({}, '', '/');
-        }}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#071A2B]" />}>
+        <AdminLayout
+          admin={adminUser}
+          onLogout={handleAdminLogout}
+          onBackToWebsite={() => {
+            setCurrentView('home');
+            window.history.pushState({}, '', '/');
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -490,37 +514,51 @@ export default function App() {
           weather={weather || undefined}
         />
         <main className="flex-1">
-          <PackageDetailPage
-            packageItem={selectedPackage}
-            onBackToHome={() => {
-              setCurrentView('home');
-              window.history.pushState({}, '', '/');
-            }}
-            onBookNow={(pkg) => handleOpenBooking(pkg.id)}
-          />
+          <Suspense fallback={<div className="min-h-[60vh] bg-white" />}>
+            <PackageDetailPage
+              packageItem={selectedPackage}
+              onBackToHome={() => {
+                setCurrentView('home');
+                window.history.pushState({}, '', '/');
+              }}
+              onBookNow={(pkg) => handleOpenBooking(pkg.id)}
+            />
+          </Suspense>
         </main>
         <Footer />
-        <BookingCalculatorModal
-          isOpen={isBookingModalOpen}
-          onClose={() => setIsBookingModalOpen(false)}
-          packages={TOUR_PACKAGES}
-          initialPackageId={bookingPackageId}
-        />
-        <LiveStatusModal
-          isOpen={isLiveStatusModalOpen}
-          onClose={() => setIsLiveStatusModalOpen(false)}
-          weather={weather || ({} as any)}
-          isLoadingWeather={isLoadingWeather}
-          onRefreshWeather={loadWeather}
-        />
-        <AdminLoginModal
-          isOpen={isAdminLoginOpen}
-          onSuccess={handleAdminLoginSuccess}
-          onBackToWebsite={() => {
-            setIsAdminLoginOpen(false);
-            window.history.pushState({}, '', '/');
-          }}
-        />
+        {isBookingModalOpen && (
+          <Suspense fallback={null}>
+            <BookingCalculatorModal
+              isOpen={isBookingModalOpen}
+              onClose={() => setIsBookingModalOpen(false)}
+              packages={TOUR_PACKAGES}
+              initialPackageId={bookingPackageId}
+            />
+          </Suspense>
+        )}
+        {isLiveStatusModalOpen && (
+          <Suspense fallback={null}>
+            <LiveStatusModal
+              isOpen={isLiveStatusModalOpen}
+              onClose={() => setIsLiveStatusModalOpen(false)}
+              weather={weather || ({} as any)}
+              isLoadingWeather={isLoadingWeather}
+              onRefreshWeather={loadWeather}
+            />
+          </Suspense>
+        )}
+        {isAdminLoginOpen && (
+          <Suspense fallback={null}>
+            <AdminLoginModal
+              isOpen={isAdminLoginOpen}
+              onSuccess={handleAdminLoginSuccess}
+              onBackToWebsite={() => {
+                setIsAdminLoginOpen(false);
+                window.history.pushState({}, '', '/');
+              }}
+            />
+          </Suspense>
+        )}
         {/* Floating WhatsApp Bubble (Elevated above sticky mobile booking bar, hidden when modal open) */}
         <FloatingWhatsApp hasBottomBar={true} hidden={isAnyModalOpen} />
         {/* Language Gateway Modal on First Visit */}
@@ -562,29 +600,39 @@ export default function App() {
           weather={weather || undefined}
         />
         <main className="flex-1">
-          <TentangKamiPage
-            onBackToHome={() => {
-              setCurrentView('home');
-              window.history.pushState({}, '', '/');
-            }}
-            onOpenBooking={handleOpenBooking}
-            onOpenArticles={() => setCurrentView('blogs')}
-          />
+          <Suspense fallback={<div className="min-h-[60vh] bg-white" />}>
+            <TentangKamiPage
+              onBackToHome={() => {
+                setCurrentView('home');
+                window.history.pushState({}, '', '/');
+              }}
+              onOpenBooking={handleOpenBooking}
+              onOpenArticles={() => setCurrentView('blogs')}
+            />
+          </Suspense>
         </main>
         <Footer />
-        <BookingCalculatorModal
-          isOpen={isBookingModalOpen}
-          onClose={() => setIsBookingModalOpen(false)}
-          packages={TOUR_PACKAGES}
-          initialPackageId={bookingPackageId}
-        />
-        <LiveStatusModal
-          isOpen={isLiveStatusModalOpen}
-          onClose={() => setIsLiveStatusModalOpen(false)}
-          weather={weather || ({} as any)}
-          isLoadingWeather={isLoadingWeather}
-          onRefreshWeather={loadWeather}
-        />
+        {isBookingModalOpen && (
+          <Suspense fallback={null}>
+            <BookingCalculatorModal
+              isOpen={isBookingModalOpen}
+              onClose={() => setIsBookingModalOpen(false)}
+              packages={TOUR_PACKAGES}
+              initialPackageId={bookingPackageId}
+            />
+          </Suspense>
+        )}
+        {isLiveStatusModalOpen && (
+          <Suspense fallback={null}>
+            <LiveStatusModal
+              isOpen={isLiveStatusModalOpen}
+              onClose={() => setIsLiveStatusModalOpen(false)}
+              weather={weather || ({} as any)}
+              isLoadingWeather={isLoadingWeather}
+              onRefreshWeather={loadWeather}
+            />
+          </Suspense>
+        )}
         {/* Floating WhatsApp Bubble */}
         <FloatingWhatsApp />
         {/* Language Gateway Modal on First Visit */}
@@ -626,29 +674,39 @@ export default function App() {
           weather={weather || undefined}
         />
         <main className="flex-1">
-          <BlogDirectoryPage
-            onBackToHome={() => {
-              setCurrentView('home');
-              window.history.pushState({}, '', '/');
-            }}
-            onOpenBooking={handleOpenBooking}
-            initialPostId={selectedArticlePostId}
-          />
+          <Suspense fallback={<div className="min-h-[60vh] bg-white" />}>
+            <BlogDirectoryPage
+              onBackToHome={() => {
+                setCurrentView('home');
+                window.history.pushState({}, '', '/');
+              }}
+              onOpenBooking={handleOpenBooking}
+              initialPostId={selectedArticlePostId}
+            />
+          </Suspense>
         </main>
         <Footer />
-        <BookingCalculatorModal
-          isOpen={isBookingModalOpen}
-          onClose={() => setIsBookingModalOpen(false)}
-          packages={TOUR_PACKAGES}
-          initialPackageId={bookingPackageId}
-        />
-        <LiveStatusModal
-          isOpen={isLiveStatusModalOpen}
-          onClose={() => setIsLiveStatusModalOpen(false)}
-          weather={weather || ({} as any)}
-          isLoadingWeather={isLoadingWeather}
-          onRefreshWeather={loadWeather}
-        />
+        {isBookingModalOpen && (
+          <Suspense fallback={null}>
+            <BookingCalculatorModal
+              isOpen={isBookingModalOpen}
+              onClose={() => setIsBookingModalOpen(false)}
+              packages={TOUR_PACKAGES}
+              initialPackageId={bookingPackageId}
+            />
+          </Suspense>
+        )}
+        {isLiveStatusModalOpen && (
+          <Suspense fallback={null}>
+            <LiveStatusModal
+              isOpen={isLiveStatusModalOpen}
+              onClose={() => setIsLiveStatusModalOpen(false)}
+              weather={weather || ({} as any)}
+              isLoadingWeather={isLoadingWeather}
+              onRefreshWeather={loadWeather}
+            />
+          </Suspense>
+        )}
         {/* Floating WhatsApp Bubble */}
         <FloatingWhatsApp />
         {/* Language Gateway Modal on First Visit */}
@@ -690,22 +748,28 @@ export default function App() {
           weather={weather || undefined}
         />
         <main className="flex-1">
-          <PicnicDedicatedPage
-            onBackToHome={() => {
-              setCurrentView('home');
-              window.history.pushState({}, '', '/');
-            }}
-            onOpenJeepBooking={() => handleOpenBooking('open-trip-malang')}
-          />
+          <Suspense fallback={<div className="min-h-[60vh] bg-white" />}>
+            <PicnicDedicatedPage
+              onBackToHome={() => {
+                setCurrentView('home');
+                window.history.pushState({}, '', '/');
+              }}
+              onOpenJeepBooking={() => handleOpenBooking('open-trip-malang')}
+            />
+          </Suspense>
         </main>
         <Footer />
-        <LiveStatusModal
-          isOpen={isLiveStatusModalOpen}
-          onClose={() => setIsLiveStatusModalOpen(false)}
-          weather={weather || ({} as any)}
-          isLoadingWeather={isLoadingWeather}
-          onRefreshWeather={loadWeather}
-        />
+        {isLiveStatusModalOpen && (
+          <Suspense fallback={null}>
+            <LiveStatusModal
+              isOpen={isLiveStatusModalOpen}
+              onClose={() => setIsLiveStatusModalOpen(false)}
+              weather={weather || ({} as any)}
+              isLoadingWeather={isLoadingWeather}
+              onRefreshWeather={loadWeather}
+            />
+          </Suspense>
+        )}
         {/* Floating WhatsApp Bubble */}
         <FloatingWhatsApp />
         {/* Language Gateway Modal on First Visit */}
@@ -808,74 +872,76 @@ export default function App() {
         <ElevationSpotGuide />
 
         {/* 9. The Journal - Inspirasi & Panduan Perjalanan (Luxury Editorial Magazine Grid) */}
-        <JournalHomeSection
-          onOpenAllArticles={() => {
-            setCurrentView('blogs');
-            window.history.pushState({}, '', '/journal');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onSelectArticle={(artSlugOrId) => {
-            let matchedId = artSlugOrId;
-            if (
-              artSlugOrId.includes('balita-difabel-lansia') ||
-              artSlugOrId.includes('aman-ke-bromo') ||
-              artSlugOrId.includes('aman-nggak-ke-bromo')
-            ) {
-              matchedId = 'aman-ke-bromo-balita-difabel-lansia';
-            } else if (artSlugOrId.includes('toilet-di-bromo') || artSlugOrId.includes('toilet')) {
-              matchedId = 'toilet-di-bromo';
-            } else if (
-              artSlugOrId.includes('open-trip-bromo-start-kota-batu') ||
-              artSlugOrId.includes('open-trip-bromo-start-batu') ||
-              artSlugOrId.includes('open-trip-start-kota-batu')
-            ) {
-              matchedId = 'open-trip-bromo-start-kota-batu';
-            } else if (
-              artSlugOrId.includes('open-trip-bromo-start-kota-malang') ||
-              artSlugOrId.includes('open-trip-start-kota-malang')
-            ) {
-              matchedId = 'open-trip-bromo-start-kota-malang';
-            } else if (
-              artSlugOrId.includes('open-trip-bromo-start-surabaya') ||
-              artSlugOrId.includes('open-trip-bromo-start-kota-surabaya') ||
-              artSlugOrId.includes('open-trip-start-kota-surabaya')
-            ) {
-              matchedId = 'open-trip-bromo-start-surabaya';
-            } else if (artSlugOrId.includes('start-gubugklakah') || artSlugOrId.includes('gubugklakah-kab-malang')) {
-              matchedId = 'private-trip-bromo-start-gubugklakah';
-            } else if (artSlugOrId.includes('start-tosari') || artSlugOrId.includes('tosari-pasuruan')) {
-              matchedId = 'private-trip-bromo-start-tosari';
-            } else if (artSlugOrId.includes('start-sukapura') || artSlugOrId.includes('sukapura-probolinggo')) {
-              matchedId = 'private-trip-bromo-start-sukapura';
-            } else if (artSlugOrId.includes('start-batu') || artSlugOrId.includes('start-kota-batu')) {
-              matchedId = 'private-trip-bromo-start-batu';
-            } else if (artSlugOrId.includes('start-surabaya')) {
-              matchedId = 'private-trip-bromo-start-surabaya';
-            } else if (
-              artSlugOrId.includes('open-trip-bromo-start-malang') ||
-              artSlugOrId.includes('private-trip-bromo-start') ||
-              artSlugOrId.includes('start-kota-malang')
-            ) {
-              matchedId = 'private-trip-bromo-start-kota-malang';
-            } else if (artSlugOrId.includes('pintu-masuk') || artSlugOrId.includes('harga-sewa-jeep')) {
-              matchedId = 'pintu-masuk-bromo-harga-jeep';
-            } else if (artSlugOrId.includes('kereta') || artSlugOrId.includes('train')) {
-              matchedId = 'naik-kereta-ke-bromo';
-            } else if (artSlugOrId.includes('kuda') || artSlugOrId.includes('horse')) {
-              matchedId = 'biaya-kuda-bromo';
-            } else if (artSlugOrId.includes('jeep') || artSlugOrId.includes('kapasitas')) {
-              matchedId = 'kapasitas-jeep-bromo';
-            } else if (artSlugOrId.includes('waktu') || artSlugOrId.includes('musim')) {
-              matchedId = 'waktu-terbaik-ke-bromo';
-            } else if (artSlugOrId.includes('barang') || artSlugOrId.includes('7-')) {
-              matchedId = 'barang-wajib-bawaan-ke-bromo';
-            }
-            setSelectedArticlePostId(matchedId);
-            setCurrentView('blogs');
-            window.history.pushState({}, '', `/journal/${artSlugOrId}`);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-        />
+        <Suspense fallback={null}>
+          <JournalHomeSection
+            onOpenAllArticles={() => {
+              setCurrentView('blogs');
+              window.history.pushState({}, '', '/journal');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectArticle={(artSlugOrId) => {
+              let matchedId = artSlugOrId;
+              if (
+                artSlugOrId.includes('balita-difabel-lansia') ||
+                artSlugOrId.includes('aman-ke-bromo') ||
+                artSlugOrId.includes('aman-nggak-ke-bromo')
+              ) {
+                matchedId = 'aman-ke-bromo-balita-difabel-lansia';
+              } else if (artSlugOrId.includes('toilet-di-bromo') || artSlugOrId.includes('toilet')) {
+                matchedId = 'toilet-di-bromo';
+              } else if (
+                artSlugOrId.includes('open-trip-bromo-start-kota-batu') ||
+                artSlugOrId.includes('open-trip-bromo-start-batu') ||
+                artSlugOrId.includes('open-trip-start-kota-batu')
+              ) {
+                matchedId = 'open-trip-bromo-start-kota-batu';
+              } else if (
+                artSlugOrId.includes('open-trip-bromo-start-kota-malang') ||
+                artSlugOrId.includes('open-trip-start-kota-malang')
+              ) {
+                matchedId = 'open-trip-bromo-start-kota-malang';
+              } else if (
+                artSlugOrId.includes('open-trip-bromo-start-surabaya') ||
+                artSlugOrId.includes('open-trip-bromo-start-kota-surabaya') ||
+                artSlugOrId.includes('open-trip-start-kota-surabaya')
+              ) {
+                matchedId = 'open-trip-bromo-start-surabaya';
+              } else if (artSlugOrId.includes('start-gubugklakah') || artSlugOrId.includes('gubugklakah-kab-malang')) {
+                matchedId = 'private-trip-bromo-start-gubugklakah';
+              } else if (artSlugOrId.includes('start-tosari') || artSlugOrId.includes('tosari-pasuruan')) {
+                matchedId = 'private-trip-bromo-start-tosari';
+              } else if (artSlugOrId.includes('start-sukapura') || artSlugOrId.includes('sukapura-probolinggo')) {
+                matchedId = 'private-trip-bromo-start-sukapura';
+              } else if (artSlugOrId.includes('start-batu') || artSlugOrId.includes('start-kota-batu')) {
+                matchedId = 'private-trip-bromo-start-batu';
+              } else if (artSlugOrId.includes('start-surabaya')) {
+                matchedId = 'private-trip-bromo-start-surabaya';
+              } else if (
+                artSlugOrId.includes('open-trip-bromo-start-malang') ||
+                artSlugOrId.includes('private-trip-bromo-start') ||
+                artSlugOrId.includes('start-kota-malang')
+              ) {
+                matchedId = 'private-trip-bromo-start-kota-malang';
+              } else if (artSlugOrId.includes('pintu-masuk') || artSlugOrId.includes('harga-sewa-jeep')) {
+                matchedId = 'pintu-masuk-bromo-harga-jeep';
+              } else if (artSlugOrId.includes('kereta') || artSlugOrId.includes('train')) {
+                matchedId = 'naik-kereta-ke-bromo';
+              } else if (artSlugOrId.includes('kuda') || artSlugOrId.includes('horse')) {
+                matchedId = 'biaya-kuda-bromo';
+              } else if (artSlugOrId.includes('jeep') || artSlugOrId.includes('kapasitas')) {
+                matchedId = 'kapasitas-jeep-bromo';
+              } else if (artSlugOrId.includes('waktu') || artSlugOrId.includes('musim')) {
+                matchedId = 'waktu-terbaik-ke-bromo';
+              } else if (artSlugOrId.includes('barang') || artSlugOrId.includes('7-')) {
+                matchedId = 'barang-wajib-bawaan-ke-bromo';
+              }
+              setSelectedArticlePostId(matchedId);
+              setCurrentView('blogs');
+              window.history.pushState({}, '', `/journal/${artSlugOrId}`);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        </Suspense>
 
         {/* 11. Packing Checklist & High-Altitude Cold Tips */}
         <TipsAndPreparationSection />
@@ -888,49 +954,69 @@ export default function App() {
       <Footer />
 
       {/* Interactive Booking Modal with Form, Down Payment & Email Notifications */}
-      <BookingCalculatorModal
-        isOpen={isBookingModalOpen}
-        onClose={() => setIsBookingModalOpen(false)}
-        packages={TOUR_PACKAGES}
-        initialPackageId={bookingPackageId}
-      />
+      {isBookingModalOpen && (
+        <Suspense fallback={null}>
+          <BookingCalculatorModal
+            isOpen={isBookingModalOpen}
+            onClose={() => setIsBookingModalOpen(false)}
+            packages={TOUR_PACKAGES}
+            initialPackageId={bookingPackageId}
+          />
+        </Suspense>
+      )}
 
       {/* Picnic Experience Booking Modal */}
-      <PicnicBookingModal
-        packageItem={selectedPicnicPackage}
-        isOpen={isPicnicBookingOpen}
-        onClose={() => setIsPicnicBookingOpen(false)}
-        onOpenJeepBooking={() => handleOpenBooking('open-trip-malang')}
-      />
+      {isPicnicBookingOpen && (
+        <Suspense fallback={null}>
+          <PicnicBookingModal
+            packageItem={selectedPicnicPackage}
+            isOpen={isPicnicBookingOpen}
+            onClose={() => setIsPicnicBookingOpen(false)}
+            onOpenJeepBooking={() => handleOpenBooking('open-trip-malang')}
+          />
+        </Suspense>
+      )}
 
       {/* Quick Package Detail Modal */}
-      <PackageDetailModal
-        packageItem={detailModalPackage}
-        onClose={() => setDetailModalPackage(null)}
-        onProceedToBooking={(pkg) => {
-          setDetailModalPackage(null);
-          handleOpenBooking(pkg.id);
-        }}
-      />
+      {detailModalPackage && (
+        <Suspense fallback={null}>
+          <PackageDetailModal
+            packageItem={detailModalPackage}
+            onClose={() => setDetailModalPackage(null)}
+            onProceedToBooking={(pkg) => {
+              setDetailModalPackage(null);
+              handleOpenBooking(pkg.id);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 15. Live Weather & Operational Status Modal */}
-      <LiveStatusModal
-        isOpen={isLiveStatusModalOpen}
-        onClose={() => setIsLiveStatusModalOpen(false)}
-        weather={weather || ({} as any)}
-        isLoadingWeather={isLoadingWeather}
-        onRefreshWeather={loadWeather}
-      />
+      {isLiveStatusModalOpen && (
+        <Suspense fallback={null}>
+          <LiveStatusModal
+            isOpen={isLiveStatusModalOpen}
+            onClose={() => setIsLiveStatusModalOpen(false)}
+            weather={weather || ({} as any)}
+            isLoadingWeather={isLoadingWeather}
+            onRefreshWeather={loadWeather}
+          />
+        </Suspense>
+      )}
 
       {/* 16. Admin Login Modal for Authorized Operators */}
-      <AdminLoginModal
-        isOpen={isAdminLoginOpen}
-        onSuccess={handleAdminLoginSuccess}
-        onBackToWebsite={() => {
-          setIsAdminLoginOpen(false);
-          window.history.pushState({}, '', '/');
-        }}
-      />
+      {isAdminLoginOpen && (
+        <Suspense fallback={null}>
+          <AdminLoginModal
+            isOpen={isAdminLoginOpen}
+            onSuccess={handleAdminLoginSuccess}
+            onBackToWebsite={() => {
+              setIsAdminLoginOpen(false);
+              window.history.pushState({}, '', '/');
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 17. Progressive Web App Offline Banner */}
       <PWAInstallBanner />

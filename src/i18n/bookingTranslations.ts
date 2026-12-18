@@ -145,6 +145,16 @@ export interface LocalizedBookingModalContent {
   tripTimeSummaryLabel: string;
   panoramaDepartureLabel: string;
   selectDatePanorama: string;
+  // Private Add-ons (Photographer & Drone)
+  privateAddonsTitle: string;
+  privateAddonsSub: string;
+  photographerAddonTitle: string;
+  photographerAddonUnit: string;
+  photographerSurabayaIncludedNote: string;
+  droneAddonUnit: string;
+  withoutAddonBadge: string;
+  unitPhotographer: string;
+  unitDrone: string;
 }
 
 export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBookingModalContent> = {
@@ -284,7 +294,16 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     panoramaSimpleBadge: 'Siang – Sore',
     tripTimeSummaryLabel: 'Pilihan Trip:',
     panoramaDepartureLabel: 'Jadwal Berangkat:',
-    selectDatePanorama: '2. Tanggal Perjalanan (Panorama)'
+    selectDatePanorama: '2. Tanggal Perjalanan (Panorama)',
+    privateAddonsTitle: 'Add-on Dokumentasi & Drone (Opsional):',
+    privateAddonsSub: 'Jumlah fotografer dan drone bisa ditambah bebas (tidak mengikuti jumlah Jeep).',
+    photographerAddonTitle: 'Fotografer (Foto & Video DSLR/Mirrorless)',
+    photographerAddonUnit: '/ fotografer',
+    photographerSurabayaIncludedNote: 'Paket VIP Surabaya sudah termasuk 1 tim Foto & Video. Tambahkan di sini jika butuh fotografer ekstra.',
+    droneAddonUnit: '/ unit',
+    withoutAddonBadge: 'Tanpa Add-on',
+    unitPhotographer: 'Fotografer',
+    unitDrone: 'Unit'
   },
   en: {
     modalTitle: 'Official Mount Bromo Reservation Form',
@@ -422,7 +441,16 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     panoramaSimpleBadge: 'Daytime – Afternoon',
     tripTimeSummaryLabel: 'Trip Option:',
     panoramaDepartureLabel: 'Departure Time:',
-    selectDatePanorama: '2. Travel Date (Panorama)'
+    selectDatePanorama: '2. Travel Date (Panorama)',
+    privateAddonsTitle: 'Documentation & Drone Add-ons (Optional):',
+    privateAddonsSub: 'Freely choose how many photographers or drones you need (not tied to Jeep count).',
+    photographerAddonTitle: 'Photographer (DSLR/Mirrorless Photo & Video)',
+    photographerAddonUnit: '/ photographer',
+    photographerSurabayaIncludedNote: 'Surabaya VIP already includes 1 Photo & Video team. Add here only if you want extra photographers.',
+    droneAddonUnit: '/ unit',
+    withoutAddonBadge: 'No Add-on',
+    unitPhotographer: 'Photographer(s)',
+    unitDrone: 'Unit(s)'
   },
   zh: {
     modalTitle: '布罗莫火山官方在线预订与费用测算',
@@ -560,6 +588,15 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     panoramaSimpleBadge: '白天至傍晚',
     tripTimeSummaryLabel: '行程时段：',
     panoramaDepartureLabel: '出发时间：',
-    selectDatePanorama: '2. 出行日期（全景）'
+    selectDatePanorama: '2. 出行日期（全景）',
+    privateAddonsTitle: '摄影师与无人机附加服务（选填）：',
+    privateAddonsSub: '可自由增减摄影师和无人机数量，不与吉普车数量绑定。',
+    photographerAddonTitle: '摄影师跟拍（单反/微单 照片与视频）',
+    photographerAddonUnit: '/ 位摄影师',
+    photographerSurabayaIncludedNote: '泗水VIP套餐已包含1组摄影摄像师，如需额外增配请在此添加。',
+    droneAddonUnit: '/ 架',
+    withoutAddonBadge: '不加配',
+    unitPhotographer: '位',
+    unitDrone: '架'
   }
 };

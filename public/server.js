@@ -900,6 +900,7 @@ if (fs.existsSync(assetsDir)) {
 
 // 2. Serve static files from folder public (never cache index.html / service worker so updates load immediately)
 const staticOptions = {
+  index: false,
   setHeaders: (res, filePath) => {
     const base = path.basename(filePath);
     if (base === 'index.html' || base === 'sw.js' || base === 'registerSW.js') {
@@ -914,6 +915,44 @@ if (publicDir !== path.join(__dirname, 'public')) {
   app.use(express.static(publicDir, staticOptions));
 }
 
+const findLatestAsset = (dirs, regex) => {
+  for (const dir of dirs) {
+    const dirAssets = path.join(dir, 'assets');
+    if (!fs.existsSync(dirAssets)) continue;
+    try {
+      const candidates = fs
+        .readdirSync(dirAssets)
+        .filter((f) => regex.test(f))
+        .map((f) => ({ f, mtime: fs.statSync(path.join(dirAssets, f)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime);
+      if (candidates.length > 0) return `/assets/${candidates[0].f}`;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+};
+
+const readHealedIndexHtml = (dirs) => {
+  for (const dir of dirs) {
+    const idxFile = path.join(dir, 'index.html');
+    if (!fs.existsSync(idxFile)) continue;
+    let html = fs.readFileSync(idxFile, 'utf-8');
+    const jsMatch = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+    if (jsMatch && !dirs.some((d) => fs.existsSync(path.join(d, jsMatch[1].replace(/^\/+/, ''))))) {
+      const latestJs = findLatestAsset(dirs, /^index-[A-Za-z0-9_-]+\.js$/);
+      if (latestJs) html = html.replace(jsMatch[1], latestJs);
+    }
+    const cssMatch = html.match(/href="(\/assets\/index-[^"]+\.css)"/);
+    if (cssMatch && !dirs.some((d) => fs.existsSync(path.join(d, cssMatch[1].replace(/^\/+/, ''))))) {
+      const latestCss = findLatestAsset(dirs, /^index-[A-Za-z0-9_-]+\.css$/);
+      if (latestCss) html = html.replace(cssMatch[1], latestCss);
+    }
+    return html;
+  }
+  return null;
+};
+
 // 3. Catch-all 404 for unknown /api routes
 app.all('/api/*', (req, res) => {
   res.status(404).json({
@@ -925,16 +964,22 @@ app.all('/api/*', (req, res) => {
 // 4. Catch-all route di penghujung server.js agar semua navigasi URL mengarah ke index.html
 app.get('*', (req, res) => {
   // Aset yang hilang dengan ekstensi file tidak boleh disamarkan sebagai HTML homepage
-  if (path.extname(req.path)) {
+  if (req.path !== '/index.html' && path.extname(req.path)) {
     return res.status(404).send('Aset tidak ditemukan: ' + req.path);
+  }
+
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const healedHtml = readHealedIndexHtml([path.join(__dirname, 'public'), publicDir, __dirname]);
+  if (healedHtml) {
+    return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(healedHtml);
   }
 
   const indexPath = fs.existsSync(path.join(__dirname, 'public', 'index.html'))
     ? path.join(__dirname, 'public', 'index.html')
     : path.join(__dirname, 'index.html');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
   res.sendFile(indexPath, (err) => {
     if (err) {
       console.error("Error serving index.html:", err);
