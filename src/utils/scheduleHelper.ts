@@ -289,7 +289,25 @@ export function calculateBromoSchedule(
 
   if (tripTimeMode === 'panorama') {
     pickupDateStr = selectedTripDate;
-    if (pattern === 'malang_batu_surabaya') {
+    const pkgIdLower = typeof optionsOrCity === 'object' ? (optionsOrCity?.packageId || '').toLowerCase() : '';
+    const cityLower = typeof optionsOrCity === 'string'
+      ? optionsOrCity.toLowerCase()
+      : (optionsOrCity?.startCity || '').toLowerCase();
+    const isPrivateSurabaya =
+      pkgIdLower === 'private-jeep-surabaya' ||
+      pkgIdLower === 'private-surabaya' ||
+      (cityLower === 'surabaya' && !pkgIdLower.includes('open-trip'));
+
+    if (isPrivateSurabaya) {
+      pickupTime = lang === 'zh' ? '09:00 – 10:00 (印尼西部时间)' : lang === 'en' ? '09:00 – 10:00 AM WIB' : '09.00 – 10.00 WIB';
+      if (lang === 'en') {
+        explanation = `Bromo Panorama departure from Surabaya on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
+      } else if (lang === 'zh') {
+        explanation = `泗水出发布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
+      } else {
+        explanation = `Keberangkatan Bromo Panorama Start Surabaya pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+      }
+    } else if (pattern === 'malang_batu_surabaya') {
       pickupTime = lang === 'zh' ? '11:00 (印尼西部时间)' : lang === 'en' ? '11:00 AM WIB' : '11.00 WIB';
       if (lang === 'en') {
         explanation = `Bromo Panorama departure on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;

@@ -148,6 +148,8 @@ export interface LocalizedBookingModalContent {
   // Private Add-ons (Photographer & Drone)
   privateAddonsTitle: string;
   privateAddonsSub: string;
+  surabayaDroneAddonTitle: string;
+  surabayaDroneAddonSub: string;
   photographerAddonTitle: string;
   photographerAddonUnit: string;
   photographerSurabayaIncludedNote: string;
@@ -297,9 +299,11 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     selectDatePanorama: '2. Tanggal Perjalanan (Panorama)',
     privateAddonsTitle: 'Add-on Dokumentasi & Drone (Opsional):',
     privateAddonsSub: 'Jumlah fotografer dan drone bisa ditambah bebas (tidak mengikuti jumlah Jeep).',
+    surabayaDroneAddonTitle: 'Dokumentasi & Add-on Drone (Opsional):',
+    surabayaDroneAddonSub: 'Paket Private Trip Start Surabaya sudah include dokumentasi Foto & Video. Add-on tambahan hanya Drone.',
     photographerAddonTitle: 'Fotografer (Foto & Video DSLR/Mirrorless)',
     photographerAddonUnit: '/ fotografer',
-    photographerSurabayaIncludedNote: 'Paket VIP Surabaya sudah termasuk 1 tim Foto & Video. Tambahkan di sini jika butuh fotografer ekstra.',
+    photographerSurabayaIncludedNote: 'Sudah Include Dokumentasi Foto & Video (DSLR/Mirrorless)',
     droneAddonUnit: '/ unit',
     withoutAddonBadge: 'Tanpa Add-on',
     unitPhotographer: 'Fotografer',
@@ -444,9 +448,11 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     selectDatePanorama: '2. Travel Date (Panorama)',
     privateAddonsTitle: 'Documentation & Drone Add-ons (Optional):',
     privateAddonsSub: 'Freely choose how many photographers or drones you need (not tied to Jeep count).',
+    surabayaDroneAddonTitle: 'Documentation & Drone Add-on (Optional):',
+    surabayaDroneAddonSub: 'Private Trip Start Surabaya already includes Photo & Video documentation. Optional add-on is Drone only.',
     photographerAddonTitle: 'Photographer (DSLR/Mirrorless Photo & Video)',
     photographerAddonUnit: '/ photographer',
-    photographerSurabayaIncludedNote: 'Surabaya VIP already includes 1 Photo & Video team. Add here only if you want extra photographers.',
+    photographerSurabayaIncludedNote: 'Photo & Video Documentation Included (DSLR/Mirrorless)',
     droneAddonUnit: '/ unit',
     withoutAddonBadge: 'No Add-on',
     unitPhotographer: 'Photographer(s)',
@@ -591,9 +597,11 @@ export const BOOKING_MODAL_TRANSLATIONS: Record<SupportedLanguage, LocalizedBook
     selectDatePanorama: '2. 出行日期（全景）',
     privateAddonsTitle: '摄影师与无人机附加服务（选填）：',
     privateAddonsSub: '可自由增减摄影师和无人机数量，不与吉普车数量绑定。',
+    surabayaDroneAddonTitle: '摄影包含与无人机附加服务（选填）：',
+    surabayaDroneAddonSub: '泗水出发私人包车已包含照片与视频跟拍，仅可选配无人机航拍。',
     photographerAddonTitle: '摄影师跟拍（单反/微单 照片与视频）',
     photographerAddonUnit: '/ 位摄影师',
-    photographerSurabayaIncludedNote: '泗水VIP套餐已包含1组摄影摄像师，如需额外增配请在此添加。',
+    photographerSurabayaIncludedNote: '已包含单反/微单照片与视频跟拍服务',
     droneAddonUnit: '/ 架',
     withoutAddonBadge: '不加配',
     unitPhotographer: '位',

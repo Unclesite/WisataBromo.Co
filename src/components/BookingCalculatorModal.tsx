@@ -110,6 +110,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
       const isSby = resolvedPkgId === 'open-trip-surabaya';
       const sbySchedule = getOpenTripSurabayaSchedule(form.travelDate, form.isHighSeason);
       const isPrivate = chosen?.category === 'private_trip' || chosen?.category === 'long_jeep';
+      const isPrivateSby = resolvedPkgId === 'private-jeep-surabaya' || resolvedPkgId === 'private-surabaya';
       setForm((prev) => ({
         ...prev,
         packageId: resolvedPkgId,
@@ -117,7 +118,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         openTripSurabayaRoute: sbySchedule.route,
         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
         includeDrone: isPrivate ? (prev.droneCount ?? 0) > 0 : false,
-        photographerCount: isPrivate ? (prev.photographerCount ?? 0) : 0,
+        photographerCount: isPrivate && !isPrivateSby ? (prev.photographerCount ?? 0) : 0,
         droneCount: isPrivate ? (prev.droneCount ?? 0) : 0,
         tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
       }));
@@ -424,12 +425,12 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
     currentPkg.id === 'long-jeep'
       ? (Math.ceil(Math.max(1, form.paxCount) / 9) || 1)
       : (Math.ceil(Math.max(1, form.paxCount) / 6) || 1);
-  const photographerUnitPrice = !isPrivateTrip
+  const photographerUnitPrice = !isPrivateTrip || isSurabayaVip
     ? 0
     : currentPkg.id === 'long-jeep'
     ? (form.isHighSeason || form.dayType === 'highseason' ? 350000 : form.dayType === 'weekend' ? 350000 : 200000)
     : (form.isHighSeason ? 600000 : 500000);
-  const activePhotographerCount = isPrivateTrip ? Math.max(0, form.photographerCount || 0) : 0;
+  const activePhotographerCount = isPrivateTrip && !isSurabayaVip ? Math.max(0, form.photographerCount || 0) : 0;
   const photographerAddonPrice = activePhotographerCount * photographerUnitPrice;
 
   const droneUnitPrice = 1500000;
@@ -556,10 +557,10 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         ? `*Paket Dokumentasi:* ${form.includeDocumentation ? 'Plus Foto & Video DSLR/Mirrorless' : 'Tanpa Dokumentasi'}`
         : null,
       isPrivateTrip
-        ? activePhotographerCount > 0
-          ? `*Add-on Fotografer (Foto & Video):* ${activePhotographerCount} Fotografer (+${formatRupiah(photographerAddonPrice)})${isSurabayaVip ? ' [Ekstra di luar 1 tim VIP]' : ''}`
-          : isSurabayaVip
-          ? `*Dokumentasi Foto & Video:* Sudah Include 1 Tim VIP`
+        ? isSurabayaVip
+          ? `*Dokumentasi Foto & Video:* Sudah Include`
+          : activePhotographerCount > 0
+          ? `*Add-on Fotografer (Foto & Video):* ${activePhotographerCount} Fotografer (+${formatRupiah(photographerAddonPrice)})`
           : `*Add-on Fotografer (Foto & Video):* Tanpa Add-on`
         : null,
       isPrivateTrip && activeDroneCount > 0
@@ -1224,6 +1225,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                       const isSby = newId === 'open-trip-surabaya';
                       const sbySchedule = getOpenTripSurabayaSchedule(form.travelDate, form.isHighSeason);
                       const isPrivate = chosen.category === 'private_trip' || chosen.category === 'long_jeep';
+                      const isPrivateSby = chosen.id === 'private-jeep-surabaya' || chosen.id === 'private-surabaya';
                       setForm((prev) => ({
                         ...prev,
                         packageId: chosen.id,
@@ -1231,7 +1233,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                         openTripSurabayaRoute: sbySchedule.route,
                         paxCount: isSby && !sbySchedule.isSaturday ? Math.max(2, prev.paxCount) : prev.paxCount,
                         includeDrone: isPrivate ? (prev.droneCount ?? 0) > 0 : false,
-                        photographerCount: isPrivate ? (prev.photographerCount ?? 0) : 0,
+                        photographerCount: isPrivate && !isPrivateSby ? (prev.photographerCount ?? 0) : 0,
                         droneCount: isPrivate ? (prev.droneCount ?? 0) : 0,
                         tripTimeMode: isPrivate ? prev.tripTimeMode : 'sunrise',
                       }));
@@ -1416,94 +1418,104 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                 </div>
               )}
 
-              {/* Private Trip Add-ons: Fotografer (Foto & Video) + Drone 4K */}
+              {/* Private Trip Add-ons: Fotografer (Foto & Video) + Drone 4K (Khusus Surabaya: Foto & Video sudah include, add-on hanya Drone) */}
               {isPrivateTrip && (
                 <div className="p-3.5 bg-[#e5f4ff]/50 border border-[#0996f5]/25 rounded-2xl space-y-3">
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-[#102a56] flex items-center gap-1.5">
                         <Camera className="w-3.5 h-3.5 text-[#0996f5]" />
-                        <span>{bLabels.privateAddonsTitle}</span>
+                        <span>{isSurabayaVip ? bLabels.surabayaDroneAddonTitle : bLabels.privateAddonsTitle}</span>
                       </span>
-                      {form.paxCount > 0 && currentPkg.id !== 'private-jeep-surabaya' && (
+                      {form.paxCount > 0 && !isSurabayaVip && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white text-[#102a56] border border-slate-200">
                           {privateJeepCount} {currentPkg.id === 'long-jeep' ? 'Long Jeep' : 'Jeep'}
                         </span>
                       )}
                     </div>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      {bLabels.privateAddonsSub}
+                      {isSurabayaVip ? bLabels.surabayaDroneAddonSub : bLabels.privateAddonsSub}
                     </p>
                   </div>
 
-                  {/* Add-on 1: Fotografer (Foto & Video) */}
-                  <div className={`p-3 rounded-xl border transition-all space-y-2 ${
-                    activePhotographerCount > 0
-                      ? 'bg-white border-[#0996f5] shadow-2xs'
-                      : 'bg-white/90 border-slate-200'
-                  }`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
-                          <Camera className="w-3.5 h-3.5 text-[#0996f5] shrink-0" />
-                          <span>{bLabels.photographerAddonTitle}</span>
-                        </div>
-                        <div className="text-[11px] font-semibold text-[#0996f5] mt-0.5">
-                          +{formatRupiah(photographerUnitPrice)} {bLabels.photographerAddonUnit}
-                        </div>
-                        {isSurabayaVip && (
-                          <div className="text-[10px] text-emerald-700 font-medium mt-1">
-                            ✓ {bLabels.photographerSurabayaIncludedNote}
+                  {/* Khusus Private Trip Start Surabaya: Dokumentasi Foto & Video sudah include (bukan add-on) */}
+                  {isSurabayaVip ? (
+                    <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span className="text-xs font-bold text-emerald-900">
+                          {bLabels.photographerSurabayaIncludedNote}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-600 text-white shrink-0">
+                        INCLUDE
+                      </span>
+                    </div>
+                  ) : (
+                    /* Add-on 1: Fotografer (Foto & Video) untuk Private Trip non-Surabaya */
+                    <div className={`p-3 rounded-xl border transition-all space-y-2 ${
+                      activePhotographerCount > 0
+                        ? 'bg-white border-[#0996f5] shadow-2xs'
+                        : 'bg-white/90 border-slate-200'
+                    }`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#102a56] flex items-center gap-1.5">
+                            <Camera className="w-3.5 h-3.5 text-[#0996f5] shrink-0" />
+                            <span>{bLabels.photographerAddonTitle}</span>
                           </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              photographerCount: Math.max(0, (prev.photographerCount || 0) - 1),
-                            }))
-                          }
-                          disabled={activePhotographerCount <= 0}
-                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-[#102a56] cursor-pointer disabled:opacity-40"
-                          aria-label="Kurangi jumlah fotografer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <div className="min-w-[68px] text-center">
-                          <div className="text-xs font-black text-[#102a56]">{activePhotographerCount}</div>
-                          <div className="text-[10px] text-slate-500 leading-none">{bLabels.unitPhotographer}</div>
+                          <div className="text-[11px] font-semibold text-[#0996f5] mt-0.5">
+                            +{formatRupiah(photographerUnitPrice)} {bLabels.photographerAddonUnit}
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              photographerCount: Math.min(10, (prev.photographerCount || 0) + 1),
-                            }))
-                          }
-                          className="w-7 h-7 rounded-lg bg-[#0996f5] hover:bg-[#0880d4] text-white flex items-center justify-center cursor-pointer shadow-2xs"
-                          aria-label="Tambah jumlah fotografer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                photographerCount: Math.max(0, (prev.photographerCount || 0) - 1),
+                              }))
+                            }
+                            disabled={activePhotographerCount <= 0}
+                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-[#102a56] cursor-pointer disabled:opacity-40"
+                            aria-label="Kurangi jumlah fotografer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="min-w-[68px] text-center">
+                            <div className="text-xs font-black text-[#102a56]">{activePhotographerCount}</div>
+                            <div className="text-[10px] text-slate-500 leading-none">{bLabels.unitPhotographer}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                photographerCount: Math.min(10, (prev.photographerCount || 0) + 1),
+                              }))
+                            }
+                            className="w-7 h-7 rounded-lg bg-[#0996f5] hover:bg-[#0880d4] text-white flex items-center justify-center cursor-pointer shadow-2xs"
+                            aria-label="Tambah jumlah fotografer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
+                        <span className="text-slate-500">
+                          {activePhotographerCount > 0
+                            ? `${activePhotographerCount} ${bLabels.unitPhotographer} × ${formatRupiah(photographerUnitPrice)}`
+                            : bLabels.withoutAddonBadge}
+                        </span>
+                        <span className={`font-mono font-bold ${activePhotographerCount > 0 ? 'text-[#0996f5]' : 'text-slate-400'}`}>
+                          {activePhotographerCount > 0 ? `+${formatRupiah(photographerAddonPrice)}` : 'Rp 0'}
+                        </span>
                       </div>
                     </div>
-
-                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-[11px]">
-                      <span className="text-slate-500">
-                        {activePhotographerCount > 0
-                          ? `${activePhotographerCount} ${bLabels.unitPhotographer} × ${formatRupiah(photographerUnitPrice)}`
-                          : bLabels.withoutAddonBadge}
-                      </span>
-                      <span className={`font-mono font-bold ${activePhotographerCount > 0 ? 'text-[#0996f5]' : 'text-slate-400'}`}>
-                        {activePhotographerCount > 0 ? `+${formatRupiah(photographerAddonPrice)}` : 'Rp 0'}
-                      </span>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Add-on 2: Drone Video Udara 4K */}
                   <div className={`p-3 rounded-xl border transition-all space-y-2 ${
@@ -1623,15 +1635,23 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
               {supportsSunrisePanorama && (() => {
                 const isBasecampPanorama = isGubugklakah || isSukapura || isTosari;
                 const sunriseTimeText =
-                  isSukapura || isTosari
+                  isSurabayaVip
+                    ? (language === 'en' ? 'Start Surabaya: 11:00 PM WIB (Night before)' : language === 'zh' ? '泗水 前一晚 23:00 出发' : 'Start Surabaya: Jam 23.00 WIB')
+                    : isSukapura || isTosari
                     ? (language === 'en' ? 'Start Tosari/Sukapura: 03:00 AM WIB' : language === 'zh' ? 'Tosari/Sukapura 凌晨 03:00 出发' : 'Start Tosari / Sukapura: Pukul 03.00 pagi')
                     : isGubugklakah
                     ? (language === 'en' ? 'Start Gubugklakah: 02:00 AM WIB' : language === 'zh' ? 'Gubugklakah 凌晨 02:00 出发' : 'Start Gubugklakah: Pukul 02.00 pagi')
                     : (language === 'en' ? 'Start Malang / Batu: 11:00 PM WIB (Night before)' : language === 'zh' ? '玛琅/巴图 前一晚 23:00 出发' : 'Start Malang / Batu: Jam 23.00 WIB');
 
-                const panoramaTimeText = isBasecampPanorama
+                const panoramaTimeText = isSurabayaVip
+                  ? (language === 'en' ? 'Start Surabaya: Depart 09:00 – 10:00 AM WIB' : language === 'zh' ? '泗水出发：上午 09:00 – 10:00' : 'Start Surabaya: Berangkat pukul 09.00 – 10.00 pagi')
+                  : isBasecampPanorama
                   ? (language === 'en' ? 'Start Gubugklakah/Sukapura/Tosari: 12:00 PM – Afternoon' : language === 'zh' ? 'Gubugklakah/Sukapura/Tosari 12:00 – 傍晚出发' : 'Start Gubugklakah / Sukapura / Tosari: 12.00 siang s/d sore')
                   : (language === 'en' ? 'Start Malang / Batu: 11:00 AM WIB' : language === 'zh' ? '玛琅/巴图 上午 11:00 出发' : 'Start Malang: Berangkat jam 11.00 siang');
+
+                const panoramaBadgeText = isSurabayaVip
+                  ? (language === 'en' ? 'Morning – Afternoon' : language === 'zh' ? '上午至傍晚' : 'Pagi – Sore')
+                  : bLabels.panoramaSimpleBadge;
 
                 return (
                   <div className="p-3.5 bg-[#e5f4ff]/60 border border-[#0996f5]/20 rounded-2xl space-y-2.5">
@@ -1701,7 +1721,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                             <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                               activeTripTimeMode === 'panorama' ? 'bg-white/20 text-white' : 'bg-sky-50 text-sky-800'
                             }`}>
-                              {bLabels.panoramaSimpleBadge}
+                              {panoramaBadgeText}
                             </span>
                           </div>
                           <div className={`text-[11px] mt-1 font-medium ${activeTripTimeMode === 'panorama' ? 'text-slate-200' : 'text-slate-600'}`}>
@@ -2090,18 +2110,25 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                     </div>
                   )}
 
-                  {isPrivateTrip && activePhotographerCount > 0 && (
+                  {isPrivateTrip && isSurabayaVip && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Dokumentasi Foto &amp; Video:</span>
+                      <span className="font-bold text-emerald-700">Sudah Include</span>
+                    </div>
+                  )}
+
+                  {isPrivateTrip && !isSurabayaVip && activePhotographerCount > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Add-on Fotografer Foto &amp; Video ({activePhotographerCount}x):</span>
                       <span className="font-mono tabular-nums text-[#0996f5] font-bold">+{formatRupiah(photographerAddonPrice)}</span>
                     </div>
                   )}
 
-                  {isPrivateTrip && activePhotographerCount === 0 && (
+                  {isPrivateTrip && !isSurabayaVip && activePhotographerCount === 0 && (
                     <div className="flex justify-between text-slate-600">
-                      <span>{isSurabayaVip ? 'Dokumentasi Foto & Video:' : 'Add-on Fotografer Foto & Video:'}</span>
+                      <span>Add-on Fotografer Foto &amp; Video:</span>
                       <span className="font-semibold text-slate-500">
-                        {isSurabayaVip ? 'Include 1 Tim VIP' : bLabels.withoutAddonBadge}
+                        {bLabels.withoutAddonBadge}
                       </span>
                     </div>
                   )}

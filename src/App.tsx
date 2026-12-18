@@ -22,38 +22,56 @@ import { fetchLiveBromoWeather, WeatherData } from './services/weatherService';
 import { getOfficialTnbtsStatus, TnbtsStatusData } from './services/tnbtsStatusService';
 import { getStoredAdminSession, clearStoredAdminSession } from './services/adminAuthService';
 import { AdminUser } from './types/admin';
+import { JournalHomeSection } from './components/JournalHomeSection';
 
-const JournalHomeSection = lazy(() =>
-  import('./components/JournalHomeSection').then((m) => ({ default: m.JournalHomeSection }))
-);
-const BookingCalculatorModal = lazy(() =>
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  importer: () => Promise<{ default: T }>,
+  retries = 3
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await importer();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
+const BookingCalculatorModal = lazyWithRetry(() =>
   import('./components/BookingCalculatorModal').then((m) => ({ default: m.BookingCalculatorModal }))
 );
-const PackageDetailPage = lazy(() =>
+const PackageDetailPage = lazyWithRetry(() =>
   import('./components/PackageDetailPage').then((m) => ({ default: m.PackageDetailPage }))
 );
-const PackageDetailModal = lazy(() =>
+const PackageDetailModal = lazyWithRetry(() =>
   import('./components/PackageDetailModal').then((m) => ({ default: m.PackageDetailModal }))
 );
-const LiveStatusModal = lazy(() =>
+const LiveStatusModal = lazyWithRetry(() =>
   import('./components/LiveStatusModal').then((m) => ({ default: m.LiveStatusModal }))
 );
-const TentangKamiPage = lazy(() =>
+const TentangKamiPage = lazyWithRetry(() =>
   import('./components/TentangKamiPage').then((m) => ({ default: m.TentangKamiPage }))
 );
-const BlogDirectoryPage = lazy(() =>
+const BlogDirectoryPage = lazyWithRetry(() =>
   import('./components/BlogDirectoryPage').then((m) => ({ default: m.BlogDirectoryPage }))
 );
-const PicnicDedicatedPage = lazy(() =>
+const PicnicDedicatedPage = lazyWithRetry(() =>
   import('./components/picnic/PicnicDedicatedPage').then((m) => ({ default: m.PicnicDedicatedPage }))
 );
-const PicnicBookingModal = lazy(() =>
+const PicnicBookingModal = lazyWithRetry(() =>
   import('./components/picnic/PicnicBookingModal').then((m) => ({ default: m.PicnicBookingModal }))
 );
-const AdminLoginModal = lazy(() =>
+const AdminLoginModal = lazyWithRetry(() =>
   import('./components/admin/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
 );
-const AdminLayout = lazy(() =>
+const AdminLayout = lazyWithRetry(() =>
   import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
 );
 
@@ -872,76 +890,74 @@ export default function App() {
         <ElevationSpotGuide />
 
         {/* 9. The Journal - Inspirasi & Panduan Perjalanan (Luxury Editorial Magazine Grid) */}
-        <Suspense fallback={null}>
-          <JournalHomeSection
-            onOpenAllArticles={() => {
-              setCurrentView('blogs');
-              window.history.pushState({}, '', '/journal');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSelectArticle={(artSlugOrId) => {
-              let matchedId = artSlugOrId;
-              if (
-                artSlugOrId.includes('balita-difabel-lansia') ||
-                artSlugOrId.includes('aman-ke-bromo') ||
-                artSlugOrId.includes('aman-nggak-ke-bromo')
-              ) {
-                matchedId = 'aman-ke-bromo-balita-difabel-lansia';
-              } else if (artSlugOrId.includes('toilet-di-bromo') || artSlugOrId.includes('toilet')) {
-                matchedId = 'toilet-di-bromo';
-              } else if (
-                artSlugOrId.includes('open-trip-bromo-start-kota-batu') ||
-                artSlugOrId.includes('open-trip-bromo-start-batu') ||
-                artSlugOrId.includes('open-trip-start-kota-batu')
-              ) {
-                matchedId = 'open-trip-bromo-start-kota-batu';
-              } else if (
-                artSlugOrId.includes('open-trip-bromo-start-kota-malang') ||
-                artSlugOrId.includes('open-trip-start-kota-malang')
-              ) {
-                matchedId = 'open-trip-bromo-start-kota-malang';
-              } else if (
-                artSlugOrId.includes('open-trip-bromo-start-surabaya') ||
-                artSlugOrId.includes('open-trip-bromo-start-kota-surabaya') ||
-                artSlugOrId.includes('open-trip-start-kota-surabaya')
-              ) {
-                matchedId = 'open-trip-bromo-start-surabaya';
-              } else if (artSlugOrId.includes('start-gubugklakah') || artSlugOrId.includes('gubugklakah-kab-malang')) {
-                matchedId = 'private-trip-bromo-start-gubugklakah';
-              } else if (artSlugOrId.includes('start-tosari') || artSlugOrId.includes('tosari-pasuruan')) {
-                matchedId = 'private-trip-bromo-start-tosari';
-              } else if (artSlugOrId.includes('start-sukapura') || artSlugOrId.includes('sukapura-probolinggo')) {
-                matchedId = 'private-trip-bromo-start-sukapura';
-              } else if (artSlugOrId.includes('start-batu') || artSlugOrId.includes('start-kota-batu')) {
-                matchedId = 'private-trip-bromo-start-batu';
-              } else if (artSlugOrId.includes('start-surabaya')) {
-                matchedId = 'private-trip-bromo-start-surabaya';
-              } else if (
-                artSlugOrId.includes('open-trip-bromo-start-malang') ||
-                artSlugOrId.includes('private-trip-bromo-start') ||
-                artSlugOrId.includes('start-kota-malang')
-              ) {
-                matchedId = 'private-trip-bromo-start-kota-malang';
-              } else if (artSlugOrId.includes('pintu-masuk') || artSlugOrId.includes('harga-sewa-jeep')) {
-                matchedId = 'pintu-masuk-bromo-harga-jeep';
-              } else if (artSlugOrId.includes('kereta') || artSlugOrId.includes('train')) {
-                matchedId = 'naik-kereta-ke-bromo';
-              } else if (artSlugOrId.includes('kuda') || artSlugOrId.includes('horse')) {
-                matchedId = 'biaya-kuda-bromo';
-              } else if (artSlugOrId.includes('jeep') || artSlugOrId.includes('kapasitas')) {
-                matchedId = 'kapasitas-jeep-bromo';
-              } else if (artSlugOrId.includes('waktu') || artSlugOrId.includes('musim')) {
-                matchedId = 'waktu-terbaik-ke-bromo';
-              } else if (artSlugOrId.includes('barang') || artSlugOrId.includes('7-')) {
-                matchedId = 'barang-wajib-bawaan-ke-bromo';
-              }
-              setSelectedArticlePostId(matchedId);
-              setCurrentView('blogs');
-              window.history.pushState({}, '', `/journal/${artSlugOrId}`);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        </Suspense>
+        <JournalHomeSection
+          onOpenAllArticles={() => {
+            setCurrentView('blogs');
+            window.history.pushState({}, '', '/journal');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onSelectArticle={(artSlugOrId) => {
+            let matchedId = artSlugOrId;
+            if (
+              artSlugOrId.includes('balita-difabel-lansia') ||
+              artSlugOrId.includes('aman-ke-bromo') ||
+              artSlugOrId.includes('aman-nggak-ke-bromo')
+            ) {
+              matchedId = 'aman-ke-bromo-balita-difabel-lansia';
+            } else if (artSlugOrId.includes('toilet-di-bromo') || artSlugOrId.includes('toilet')) {
+              matchedId = 'toilet-di-bromo';
+            } else if (
+              artSlugOrId.includes('open-trip-bromo-start-kota-batu') ||
+              artSlugOrId.includes('open-trip-bromo-start-batu') ||
+              artSlugOrId.includes('open-trip-start-kota-batu')
+            ) {
+              matchedId = 'open-trip-bromo-start-kota-batu';
+            } else if (
+              artSlugOrId.includes('open-trip-bromo-start-kota-malang') ||
+              artSlugOrId.includes('open-trip-start-kota-malang')
+            ) {
+              matchedId = 'open-trip-bromo-start-kota-malang';
+            } else if (
+              artSlugOrId.includes('open-trip-bromo-start-surabaya') ||
+              artSlugOrId.includes('open-trip-bromo-start-kota-surabaya') ||
+              artSlugOrId.includes('open-trip-start-kota-surabaya')
+            ) {
+              matchedId = 'open-trip-bromo-start-surabaya';
+            } else if (artSlugOrId.includes('start-gubugklakah') || artSlugOrId.includes('gubugklakah-kab-malang')) {
+              matchedId = 'private-trip-bromo-start-gubugklakah';
+            } else if (artSlugOrId.includes('start-tosari') || artSlugOrId.includes('tosari-pasuruan')) {
+              matchedId = 'private-trip-bromo-start-tosari';
+            } else if (artSlugOrId.includes('start-sukapura') || artSlugOrId.includes('sukapura-probolinggo')) {
+              matchedId = 'private-trip-bromo-start-sukapura';
+            } else if (artSlugOrId.includes('start-batu') || artSlugOrId.includes('start-kota-batu')) {
+              matchedId = 'private-trip-bromo-start-batu';
+            } else if (artSlugOrId.includes('start-surabaya')) {
+              matchedId = 'private-trip-bromo-start-surabaya';
+            } else if (
+              artSlugOrId.includes('open-trip-bromo-start-malang') ||
+              artSlugOrId.includes('private-trip-bromo-start') ||
+              artSlugOrId.includes('start-kota-malang')
+            ) {
+              matchedId = 'private-trip-bromo-start-kota-malang';
+            } else if (artSlugOrId.includes('pintu-masuk') || artSlugOrId.includes('harga-sewa-jeep')) {
+              matchedId = 'pintu-masuk-bromo-harga-jeep';
+            } else if (artSlugOrId.includes('kereta') || artSlugOrId.includes('train')) {
+              matchedId = 'naik-kereta-ke-bromo';
+            } else if (artSlugOrId.includes('kuda') || artSlugOrId.includes('horse')) {
+              matchedId = 'biaya-kuda-bromo';
+            } else if (artSlugOrId.includes('jeep') || artSlugOrId.includes('kapasitas')) {
+              matchedId = 'kapasitas-jeep-bromo';
+            } else if (artSlugOrId.includes('waktu') || artSlugOrId.includes('musim')) {
+              matchedId = 'waktu-terbaik-ke-bromo';
+            } else if (artSlugOrId.includes('barang') || artSlugOrId.includes('7-')) {
+              matchedId = 'barang-wajib-bawaan-ke-bromo';
+            }
+            setSelectedArticlePostId(matchedId);
+            setCurrentView('blogs');
+            window.history.pushState({}, '', `/journal/${artSlugOrId}`);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
 
         {/* 11. Packing Checklist & High-Altitude Cold Tips */}
         <TipsAndPreparationSection />

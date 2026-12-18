@@ -140,13 +140,13 @@ export const generateBookingInvoicePDF = (
   y += 7;
   const isPrivatePkg = pkg.category === 'private_trip' || pkg.category === 'long_jeep';
   const isSurabayaVip = pkg.id === 'private-jeep-surabaya' || pkg.id === 'private-surabaya';
-  const photographerCount = isPrivatePkg
-    ? (typeof form.photographerCount === 'number' ? form.photographerCount : (form.includeDocumentation && !isSurabayaVip ? 1 : 0))
+  const photographerCount = isPrivatePkg && !isSurabayaVip
+    ? (typeof form.photographerCount === 'number' ? form.photographerCount : (form.includeDocumentation ? 1 : 0))
     : 0;
   const fallbackPhotographerRate = pkg.id === 'long-jeep'
     ? (form.isHighSeason || form.dayType === 'highseason' ? 350000 : form.dayType === 'weekend' ? 350000 : 200000)
     : (form.isHighSeason ? 600000 : 500000);
-  const docAmount = isPrivatePkg && photographerCount > 0
+  const docAmount = isPrivatePkg && !isSurabayaVip && photographerCount > 0
     ? (typeof form.documentationPrice === 'number' ? form.documentationPrice : photographerCount * fallbackPhotographerRate)
     : 0;
 
@@ -165,7 +165,7 @@ export const generateBookingInvoicePDF = (
   const rows = [
     {
       item: isPrivatePkg
-        ? (isSurabayaVip ? `${pkg.title} (Include 1 Foto/Video VIP)` : pkg.title)
+        ? (isSurabayaVip ? `${pkg.title} (Include Dokumentasi Foto & Video)` : pkg.title)
         : `${pkg.title} (${form.includeDocumentation ? 'Include Doc Foto/Video' : 'Tanpa Doc'})`,
       qty: `${form.paxCount} Pax`,
       subtotal: formatRupiah(baseTripSubtotal),
@@ -174,9 +174,7 @@ export const generateBookingInvoicePDF = (
 
   if (docAmount > 0 && photographerCount > 0) {
     rows.push({
-      item: isSurabayaVip
-        ? 'Add-on Fotografer Ekstra (Foto & Video DSLR/Mirrorless)'
-        : 'Add-on Dokumentasi Fotografer (Foto & Video DSLR/Mirrorless)',
+      item: 'Add-on Dokumentasi Fotografer (Foto & Video DSLR/Mirrorless)',
       qty: `${photographerCount} Fotografer`,
       subtotal: formatRupiah(docAmount),
     });
