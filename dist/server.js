@@ -57,6 +57,7 @@ app.get('/api/health', (req, res) => {
  * Private Server-Side Voucher Validation (SHA-256 Digests + Optional Env Override)
  */
 const VOUCHER_DIGEST_MAP = {
+  '2ef5fc2f01c702b22da2e7becc43bda77557779c8cef920caa29f759083777bb': 860000,
   '4a100a4d8afadc1398a08d6a454c41b90526d1a334f2ee9ed8a0c36763f634e4': 300000,
   '43c30d7ee09a5fefd26e7b257c669395143a6c40945c01a4d331e5f5f0f8c465': 200000,
   '875369ef975b45f853ed599942a90b8951c3fd9e2a03f200339ee4b8d4968744': 100000,
