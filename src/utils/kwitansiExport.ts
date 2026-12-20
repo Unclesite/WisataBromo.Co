@@ -3,6 +3,7 @@ import html2canvas from 'html2canvas';
 
 export type KwitansiStatus = 'LUNAS' | 'DP' | 'CICILAN';
 export type TripDateType = 'sunrise' | 'panorama';
+export type KwitansiAdminKey = 'achmad' | 'fila';
 
 export interface KwitansiItem {
   id: string;
@@ -30,11 +31,32 @@ export interface KwitansiData {
   customTerbilang: string;
   paymentMethod: string;
   notes: string;
+  adminKey: KwitansiAdminKey;
   issuerName: string;
   issuerTitle: string;
 }
 
-export const ELECTRONIC_SIGNATURE_PATH = '/assets/aistudio/SITE._20261221_014140_0000_9d82a3fd.png';
+export const ADMIN_SIGNATURES: Record<
+  KwitansiAdminKey,
+  { key: KwitansiAdminKey; label: string; defaultIssuerName: string; signaturePath: string }
+> = {
+  achmad: {
+    key: 'achmad',
+    label: 'Admin Achmad',
+    defaultIssuerName: 'Admin Achmad',
+    signaturePath: '/assets/aistudio/SITE._20261221_014140_0000_9d82a3fd.png',
+  },
+  fila: {
+    key: 'fila',
+    label: 'Admin Fila',
+    defaultIssuerName: 'Admin Fila',
+    signaturePath: '/assets/aistudio/SITE._20261221_023858_0000_fc366452.png',
+  },
+};
+
+export function getAdminSignaturePath(adminKey: KwitansiAdminKey): string {
+  return ADMIN_SIGNATURES[adminKey]?.signaturePath || ADMIN_SIGNATURES.achmad.signaturePath;
+}
 
 export const KWITANSI_OFFICIAL_ACCOUNTS = [
   'BANK BCA: 5200888415 a/n PT Global Travel Healing',
@@ -185,62 +207,217 @@ async function loadImageAsDataUrl(src: string): Promise<{ dataUrl: string; width
   }
 }
 
-function createStampDataUrl(status: KwitansiStatus, receiptDate: string): string | null {
+export function computeKwitansiSecurityCode(data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>): string {
+  const payload = [
+    'GTH-WB-SEAL-2026',
+    data.receiptNumber.trim().toUpperCase(),
+    data.receiptDate,
+    data.customerName.trim().toUpperCase(),
+    String(Math.round(Number(data.paidAmount) || 0)),
+    data.status,
+    data.adminKey.toUpperCase(),
+  ].join('|');
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < payload.length; i++) {
+    const ch = payload.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + ((i + 1) * 31);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = ((h1 >>> 0) % 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  const part2 = ((h2 >>> 0) % 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  return `WB-${part1}-${part2}`;
+}
+
+function drawArcText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  isBottom: boolean
+) {
+  const chars = Array.from(text);
+  if (chars.length === 0) return;
+  const step = chars.length > 1 ? (endAngle - startAngle) / (chars.length - 1) : 0;
+
+  chars.forEach((char, idx) => {
+    const angle = isBottom ? endAngle - idx * step : startAngle + idx * step;
+    ctx.save();
+    ctx.rotate(angle);
+    if (isBottom) {
+      ctx.translate(0, radius);
+      ctx.rotate(Math.PI);
+    } else {
+      ctx.translate(0, -radius);
+    }
+    ctx.fillText(char, 0, 0);
+    ctx.restore();
+  });
+}
+
+export function createSecurityStampDataUrl(
+  data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>
+): string | null {
   try {
+    if (typeof document === 'undefined') return null;
+    const size = 520;
+    const cx = size / 2;
+    const cy = size / 2;
     const canvas = document.createElement('canvas');
-    canvas.width = 480;
-    canvas.height = 240;
+    canvas.width = size;
+    canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
     const palette =
-      status === 'LUNAS'
-        ? { stroke: 'rgba(22, 163, 74, 0.88)', fill: 'rgba(22, 163, 74, 0.06)', title: 'LUNAS' }
-        : status === 'DP'
-        ? { stroke: 'rgba(217, 119, 6, 0.9)', fill: 'rgba(217, 119, 6, 0.07)', title: 'DP' }
-        : { stroke: 'rgba(2, 132, 199, 0.88)', fill: 'rgba(2, 132, 199, 0.06)', title: 'CICILAN' };
+      data.status === 'LUNAS'
+        ? {
+            ink: 'rgba(21, 128, 61, 0.88)',
+            soft: 'rgba(21, 128, 61, 0.22)',
+            tint: 'rgba(21, 128, 61, 0.05)',
+            bannerFill: 'rgba(255, 255, 255, 0.86)',
+            title: 'LUNAS',
+            subTitle: 'PEMBAYARAN SAH',
+          }
+        : data.status === 'DP'
+        ? {
+            ink: 'rgba(180, 83, 9, 0.90)',
+            soft: 'rgba(180, 83, 9, 0.22)',
+            tint: 'rgba(180, 83, 9, 0.055)',
+            bannerFill: 'rgba(255, 255, 255, 0.88)',
+            title: 'DP',
+            subTitle: 'UANG MUKA SAH',
+          }
+        : {
+            ink: 'rgba(3, 105, 161, 0.88)',
+            soft: 'rgba(3, 105, 161, 0.22)',
+            tint: 'rgba(3, 105, 161, 0.05)',
+            bannerFill: 'rgba(255, 255, 255, 0.88)',
+            title: 'CICILAN',
+            subTitle: 'PEMBAYARAN SAH',
+          };
+
+    const securityCode = computeKwitansiSecurityCode(data);
+    const adminTag = data.adminKey === 'fila' ? 'ADM: FILA' : 'ADM: ACHMAD';
 
     ctx.save();
-    ctx.translate(240, 120);
-    ctx.rotate((-11 * Math.PI) / 180);
+    ctx.translate(cx, cy);
+    ctx.rotate((-13 * Math.PI) / 180);
 
-    const w = 360;
-    const h = 136;
-    const x = -w / 2;
-    const y = -h / 2;
-
-    // Subtle tinted backdrop
-    ctx.fillStyle = palette.fill;
+    // Subtle circular tint
+    ctx.fillStyle = palette.tint;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
+    ctx.arc(0, 0, 212, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer double border
-    ctx.strokeStyle = palette.stroke;
-    ctx.lineWidth = 6;
+    // Anti-counterfeit Guilloché Rosette Security Pattern (fine harmonic spirograph wave)
+    ctx.strokeStyle = palette.soft;
+    ctx.lineWidth = 1.35;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
+    const steps = 720;
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      const r = 132 + 16 * Math.sin(18 * t) + 7 * Math.cos(36 * t);
+      const x = r * Math.cos(t);
+      const y = r * Math.sin(t);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Secondary inner harmonic wave
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      const r = 98 + 9 * Math.cos(12 * t);
+      const x = r * Math.cos(t);
+      const y = r * Math.sin(t);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Outer micro-serrated security gear ring (72 radial security ticks)
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const innerR = i % 3 === 0 ? 202 : 206;
+      const outerR = 216;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+      ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+
+    // Double outer & inner official seal rings
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 200, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(x + 9, y + 9, w - 18, h - 18, 8);
+    ctx.arc(0, 0, 190, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Main Stamp Text
-    ctx.fillStyle = palette.stroke;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 148, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Curved perimeter text
+    ctx.fillStyle = palette.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 54px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillText(palette.title, 0, -10);
+    ctx.font = '800 19px "Plus Jakarta Sans", Arial, sans-serif';
+    drawArcText(ctx, '★ PT GLOBAL TRAVEL HEALING ★', 169, -Math.PI * 0.43, Math.PI * 0.43, false);
 
-    // Subtitle line
-    ctx.font = '700 15px "Plus Jakarta Sans", Arial, sans-serif';
-    const subLabel =
-      status === 'DP'
-        ? `UANG MUKA · ${formatTanggalIndonesia(receiptDate).toUpperCase()}`
-        : `WISATABROMO.CO · ${formatTanggalIndonesia(receiptDate).toUpperCase()}`;
-    ctx.fillText(subLabel, 0, 34);
+    ctx.font = '800 17px "Plus Jakarta Sans", Arial, sans-serif';
+    drawArcText(ctx, '• WISATABROMO.CO • VERIFIED •', 169, Math.PI * 0.56, Math.PI * 1.44, true);
+
+    // Date & Admin Verification inside upper/lower inner seal
+    ctx.font = '800 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(formatTanggalIndonesia(data.receiptDate).toUpperCase(), 0, -78);
+
+    ctx.font = '800 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(adminTag, 0, 68);
+    ctx.font = '900 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(securityCode, 0, 90);
+
+    // Central Official Status Ribbon Banner
+    const bw = 372;
+    const bh = 96;
+    ctx.fillStyle = palette.bannerFill;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2 - 4, bw, bh, 12);
+    ctx.fill();
+
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2 - 4, bw, bh, 12);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2 + 7, -bh / 2 + 3, bw - 14, bh - 14, 7);
+    ctx.stroke();
+
+    // Main Status Text
+    ctx.fillStyle = palette.ink;
+    ctx.font = data.status === 'CICILAN' ? '900 44px "Plus Jakarta Sans", Arial, sans-serif' : '900 54px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(palette.title, 0, -14);
+
+    ctx.font = '800 15px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(palette.subTitle, 0, 22);
 
     ctx.restore();
     return canvas.toDataURL('image/png');
@@ -251,8 +428,7 @@ function createStampDataUrl(status: KwitansiStatus, receiptDate: string): string
 
 export async function downloadKwitansiPDF(
   data: KwitansiData,
-  whiteLogoSrc?: string,
-  signatureSrc: string = ELECTRONIC_SIGNATURE_PATH
+  whiteLogoSrc?: string
 ): Promise<void> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -268,6 +444,7 @@ export async function downloadKwitansiPDF(
   const totals = computeKwitansiTotals(data);
   const terbilangText = data.customTerbilang.trim() || terbilangRupiah(totals.paidAmount);
   const tripDateLabel = data.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
+  const signatureSrc = getAdminSignaturePath(data.adminKey);
 
   // Header Banner (Dark Navy Kop with White Logo)
   doc.setFillColor(7, 26, 43); // #071A2B
@@ -285,9 +462,11 @@ export async function downloadKwitansiPDF(
     const targetW = Math.min(48, (loadedLogo.width / loadedLogo.height) * targetH);
     doc.addImage(loadedLogo.dataUrl, 'PNG', margin, 6.5, targetW, targetH);
     doc.setTextColor(226, 232, 240);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text('PT Global Travel Healing', margin, 26.8);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text('PT Global Travel Healing · Operator Resmi TNBTS Jawa Timur', margin, 26.8);
     doc.setTextColor(184, 198, 212);
     doc.text('WhatsApp: +62 812 2229 0318  |  Email: cs@wisatabromo.co  |  wisatabromo.co', margin, 32.5);
   } else {
@@ -298,7 +477,7 @@ export async function downloadKwitansiPDF(
     doc.setTextColor(203, 213, 225);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    doc.text('PT Global Travel Healing · Operator Resmi TNBTS Jawa Timur', margin, 24);
+    doc.text('PT Global Travel Healing', margin, 24);
     doc.text('WhatsApp: +62 812 2229 0318  |  Email: cs@wisatabromo.co  |  wisatabromo.co', margin, 30.5);
   }
 
@@ -563,8 +742,8 @@ export async function downloadKwitansiPDF(
     { align: 'right' }
   );
 
-  // Notes, Stamp & Electronic Signature Row
-  y = Math.max(y + 45, sumY + 10);
+  // Notes & Electronic Signature + Overlapping Anti-Counterfeit Stamp Row
+  y = Math.max(y + 46, sumY + 10);
   if (y > pageHeight - 54) {
     doc.addPage();
     y = 20;
@@ -581,17 +760,11 @@ export async function downloadKwitansiPDF(
   const noteText =
     data.notes.trim() ||
     'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).';
-  const noteLines = doc.splitTextToSize(noteText, contentWidth * 0.44);
+  const noteLines = doc.splitTextToSize(noteText, contentWidth * 0.52);
   doc.text(noteLines, margin, y + 5.2);
 
-  // Tilted Rubber Stamp (LUNAS / DP / CICILAN) placed between notes and signature
-  const stampDataUrl = createStampDataUrl(data.status, data.receiptDate);
-  if (stampDataUrl) {
-    doc.addImage(stampDataUrl, 'PNG', margin + contentWidth * 0.45, y + 2, 44, 22);
-  }
-
-  // Signature Block on right with Electronic Signature PNG
-  const sigCenterX = pageWidth - margin - 27;
+  // Signature Block on right with Electronic Signature PNG + Overlapping Anti-Counterfeit Stamp
+  const sigCenterX = pageWidth - margin - 28;
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -602,7 +775,7 @@ export async function downloadKwitansiPDF(
 
   if (loadedSignature && loadedSignature.width > 0 && loadedSignature.height > 0) {
     const maxW = 42;
-    const maxH = 18;
+    const maxH = 20;
     const ratio = loadedSignature.width / loadedSignature.height;
     let drawW = maxW;
     let drawH = drawW / ratio;
@@ -613,24 +786,33 @@ export async function downloadKwitansiPDF(
     doc.addImage(
       loadedSignature.dataUrl,
       'PNG',
-      sigCenterX - drawW / 2,
-      y + 7.5 + (maxH - drawH) / 2,
+      sigCenterX - drawW / 2 + 4,
+      y + 7 + (maxH - drawH) / 2,
       drawW,
       drawH
     );
   }
 
+  // Anti-counterfeit circular security stamp overlapping left edge of electronic signature
+  const stampDataUrl = createSecurityStampDataUrl({
+    ...data,
+    paidAmount: totals.paidAmount,
+  });
+  if (stampDataUrl) {
+    doc.addImage(stampDataUrl, 'PNG', sigCenterX - 34, y + 1.5, 30, 30);
+  }
+
   doc.setDrawColor(148, 163, 184);
-  doc.line(sigCenterX - 25, y + 28, sigCenterX + 25, y + 28);
+  doc.line(sigCenterX - 25, y + 29, sigCenterX + 25, y + 29);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text(data.issuerName.trim() || 'Admin WisataBromo.co', sigCenterX, y + 33, { align: 'center' });
+  doc.text(data.issuerName.trim() || ADMIN_SIGNATURES[data.adminKey].defaultIssuerName, sigCenterX, y + 34, { align: 'center' });
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(data.issuerTitle.trim() || 'PT Global Travel Healing', sigCenterX, y + 37.5, { align: 'center' });
+  doc.text(data.issuerTitle.trim() || 'PT Global Travel Healing', sigCenterX, y + 38.5, { align: 'center' });
 
   // Syarat & Ketentuan Penting Box
   let termsY = y + 43;

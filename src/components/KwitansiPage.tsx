@@ -26,18 +26,21 @@ import { TOUR_PACKAGES } from '../data/packagesData';
 import { PICNIC_PACKAGES, PICNIC_LOCATIONS } from '../data/picnicData';
 import { checkIsHighSeason, getOpenTripSurabayaSchedule } from '../utils/highSeasonCalendar';
 import {
-  ELECTRONIC_SIGNATURE_PATH,
+  ADMIN_SIGNATURES,
   KWITANSI_OFFICIAL_ACCOUNTS,
   KWITANSI_TERMS,
+  KwitansiAdminKey,
   KwitansiData,
   KwitansiItem,
   KwitansiStatus,
   TripDateType,
   computeKwitansiTotals,
+  createSecurityStampDataUrl,
   downloadKwitansiPDF,
   downloadKwitansiPNG,
   formatRupiah,
   formatTanggalIndonesia,
+  getAdminSignaturePath,
   terbilangRupiah,
 } from '../utils/kwitansiExport';
 
@@ -437,7 +440,8 @@ function createInitialData(calc: CalculatorState): KwitansiData {
     customTerbilang: '',
     paymentMethod: PAYMENT_PRESETS[0].value,
     notes: 'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).',
-    issuerName: 'Admin WisataBromo.co',
+    adminKey: 'achmad',
+    issuerName: ADMIN_SIGNATURES.achmad.defaultIssuerName,
     issuerTitle: 'PT Global Travel Healing',
   };
 }
@@ -467,6 +471,31 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const isPicnicMainSelected = calcState.selectedPackageKey.startsWith('picnic:');
   const isPrivateSurabaya = calcState.selectedPackageKey === 'private-jeep-surabaya';
   const highSeasonInfo = useMemo(() => checkIsHighSeason(formData.tripDate), [formData.tripDate]);
+
+  const activeSignaturePath = useMemo(
+    () => getAdminSignaturePath(formData.adminKey),
+    [formData.adminKey]
+  );
+
+  const securityStampDataUrl = useMemo(
+    () =>
+      createSecurityStampDataUrl({
+        receiptNumber: formData.receiptNumber,
+        receiptDate: formData.receiptDate,
+        customerName: formData.customerName,
+        paidAmount: totals.paidAmount,
+        status: formData.status,
+        adminKey: formData.adminKey,
+      }),
+    [
+      formData.receiptNumber,
+      formData.receiptDate,
+      formData.customerName,
+      totals.paidAmount,
+      formData.status,
+      formData.adminKey,
+    ]
+  );
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -670,7 +699,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsExportingPdf(true);
     setExportFeedback(null);
     try {
-      await downloadKwitansiPDF(formData, whiteLogoImg || '/wisatabromo-footer-logo.png', ELECTRONIC_SIGNATURE_PATH);
+      await downloadKwitansiPDF(formData, whiteLogoImg || '/wisatabromo-footer-logo.png');
       setExportFeedback({ type: 'success', text: 'Kwitansi PDF berhasil diunduh.' });
     } catch {
       setExportFeedback({ type: 'error', text: 'Gagal membuat file PDF. Silakan coba lagi.' });
@@ -788,13 +817,6 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       : formData.status === 'DP'
       ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: 'DP / UANG MUKA' }
       : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: 'CICILAN' };
-
-  const stampVisualStyle =
-    formData.status === 'LUNAS'
-      ? { color: '#16A34A', borderColor: '#16A34A', backgroundColor: 'rgba(22, 163, 74, 0.06)', title: 'LUNAS', sub: 'WISATABROMO.CO' }
-      : formData.status === 'DP'
-      ? { color: '#D97706', borderColor: '#D97706', backgroundColor: 'rgba(217, 119, 6, 0.07)', title: 'DP', sub: 'UANG MUKA' }
-      : { color: '#0284C7', borderColor: '#0284C7', backgroundColor: 'rgba(2, 132, 199, 0.06)', title: 'CICILAN', sub: 'WISATABROMO.CO' };
 
   const tripDateDisplayLabel = formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
 
@@ -1685,6 +1707,38 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 />
               </div>
 
+              {/* Admin Selector (Achmad / Fila) with automatic signature switch */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Pilih Admin &amp; Tanda Tangan Elektronik
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['achmad', 'fila'] as KwitansiAdminKey[]).map((key) => {
+                    const active = formData.adminKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            adminKey: key,
+                            issuerName: ADMIN_SIGNATURES[key].defaultIssuerName,
+                          }))
+                        }
+                        className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                            : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {ADMIN_SIGNATURES[key].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1693,7 +1747,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   <input
                     type="text"
                     value={formData.issuerName}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, issuerName: e.target.value }))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const lower = val.toLowerCase();
+                      setFormData((prev) => ({
+                        ...prev,
+                        issuerName: val,
+                        adminKey: lower.includes('fila')
+                          ? 'fila'
+                          : lower.includes('achmad') || lower.includes('ahmad')
+                          ? 'achmad'
+                          : prev.adminKey,
+                      }));
+                    }}
                     className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                   />
                 </div>
@@ -1794,8 +1860,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       alt="WisataBromo.co"
                       style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block', marginBottom: '8px' }}
                     />
-                    <div style={{ fontSize: '11px', color: '#E2E8F0', lineHeight: 1.5 }}>
-                      PT Global Travel Healing · Operator Resmi TNBTS Jawa Timur
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#E2E8F0', lineHeight: 1.5 }}>
+                      PT Global Travel Healing
                     </div>
                     <div style={{ fontSize: '11px', color: '#94A3B8', lineHeight: 1.5 }}>
                       WA: +62 812 2229 0318 · cs@wisatabromo.co · wisatabromo.co
@@ -2100,19 +2166,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   </div>
 
-                  {/* Notes, Official Rubber Stamp (LUNAS / DP) & Electronic Signature */}
+                  {/* Notes & Electronic Signature + Overlapping Anti-Counterfeit Security Stamp */}
                   <div
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '16px',
+                      alignItems: 'flex-start',
+                      gap: '20px',
                       paddingTop: '18px',
                       borderTop: '1px solid #E2E8F0',
                     }}
                   >
                     {/* Notes */}
-                    <div style={{ width: '40%', alignSelf: 'flex-start' }}>
+                    <div style={{ width: '53%' }}>
                       <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '6px' }}>
                         CATATAN / KETERANGAN
                       </div>
@@ -2122,65 +2188,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       </div>
                     </div>
 
-                    {/* Official Tilted Rubber Stamp LUNAS / DP */}
-                    <div style={{ width: '25%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                      <div
-                        style={{
-                          transform: 'rotate(-11deg)',
-                          border: `3px solid ${stampVisualStyle.borderColor}`,
-                          borderRadius: '10px',
-                          padding: '4px',
-                          backgroundColor: stampVisualStyle.backgroundColor,
-                          opacity: 0.92,
-                        }}
-                      >
-                        <div
-                          style={{
-                            border: `1px solid ${stampVisualStyle.borderColor}`,
-                            borderRadius: '6px',
-                            padding: '7px 14px',
-                            textAlign: 'center',
-                            minWidth: '128px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: '20px',
-                              fontWeight: 900,
-                              letterSpacing: '0.1em',
-                              color: stampVisualStyle.color,
-                              lineHeight: 1.05,
-                            }}
-                          >
-                            {stampVisualStyle.title}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: '8.5px',
-                              fontWeight: 800,
-                              letterSpacing: '0.08em',
-                              color: stampVisualStyle.color,
-                              marginTop: '4px',
-                            }}
-                          >
-                            {stampVisualStyle.sub}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: '8px',
-                              fontWeight: 700,
-                              color: stampVisualStyle.color,
-                              marginTop: '1px',
-                            }}
-                          >
-                            {formatTanggalIndonesia(formData.receiptDate)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Electronic Signature Block */}
-                    <div style={{ width: '32%', textAlign: 'center' }}>
+                    {/* Electronic Signature Block with Overlapping Security Stamp */}
+                    <div style={{ width: '43%', textAlign: 'center', position: 'relative' }}>
                       <div style={{ fontSize: '11.5px', color: '#475569' }}>
                         Malang, {formatTanggalIndonesia(formData.receiptDate)}
                       </div>
@@ -2190,30 +2199,51 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
                       <div
                         style={{
-                          height: '66px',
+                          position: 'relative',
+                          height: '78px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           margin: '4px 0',
                         }}
                       >
+                        {securityStampDataUrl && (
+                          <img
+                            src={securityStampDataUrl}
+                            alt={`Stempel Resmi ${formData.status}`}
+                            style={{
+                              position: 'absolute',
+                              left: '8px',
+                              top: '-16px',
+                              width: '108px',
+                              height: '108px',
+                              objectFit: 'contain',
+                              pointerEvents: 'none',
+                              zIndex: 2,
+                              opacity: 0.92,
+                            }}
+                          />
+                        )}
                         <img
-                          src={ELECTRONIC_SIGNATURE_PATH}
-                          alt="Tanda Tangan Elektronik"
+                          src={activeSignaturePath}
+                          alt={`Tanda Tangan Elektronik ${formData.issuerName}`}
                           style={{
-                            maxHeight: '60px',
-                            maxWidth: '160px',
+                            maxHeight: '68px',
+                            maxWidth: '165px',
                             width: 'auto',
                             height: 'auto',
                             objectFit: 'contain',
                             display: 'block',
+                            position: 'relative',
+                            zIndex: 1,
+                            marginLeft: '22px',
                           }}
                         />
                       </div>
 
-                      <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px' }}>
+                      <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px', position: 'relative', zIndex: 3 }}>
                         <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
-                          {formData.issuerName.trim() || 'Admin WisataBromo.co'}
+                          {formData.issuerName.trim() || ADMIN_SIGNATURES[formData.adminKey].defaultIssuerName}
                         </div>
                         <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
                           {formData.issuerTitle.trim() || 'PT Global Travel Healing'}
