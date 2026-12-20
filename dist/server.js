@@ -143,6 +143,67 @@ app.post('/api/vouchers/validate', (req, res) => {
 });
 
 /**
+ * Endpoint: POST /api/auth/kwitansi-login
+ * Server-side password verification for the Kwitansi (Payment Receipt) page
+ */
+const KWITANSI_SCRYPT_SALT = 'wb_kwt_v1_727b8f664e043fda';
+const KWITANSI_SCRYPT_HASH_HEX = '05a4a64a05499745cdb4456a685fa2381ac4a0bbe455e306bad89dcef27ee5c3';
+const kwitansiAttemptMap = new Map();
+
+const verifyKwitansiPassword = (candidate) => {
+  const envOverride = process.env.KWITANSI_PASSWORD;
+  if (typeof envOverride === 'string' && envOverride.length > 0) {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(envOverride).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const derived = crypto.scryptSync(candidate, KWITANSI_SCRYPT_SALT, 32);
+  const expected = Buffer.from(KWITANSI_SCRYPT_HASH_HEX, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+};
+
+app.post('/api/auth/kwitansi-login', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const tracker = kwitansiAttemptMap.get(clientIp);
+  if (tracker && tracker.resetAt > now && tracker.count >= 10) {
+    return res.status(429).json({
+      authenticated: false,
+      message: 'Terlalu banyak percobaan login gagal. Silakan coba lagi dalam 15 menit.'
+    });
+  }
+
+  const rawPassword = req.body?.password;
+  if (typeof rawPassword !== 'string' || !rawPassword || rawPassword.length > 128) {
+    return res.status(400).json({
+      authenticated: false,
+      message: 'Masukkan password terlebih dahulu.'
+    });
+  }
+
+  const isMatch = verifyKwitansiPassword(rawPassword.trim());
+  if (!isMatch) {
+    if (!tracker || tracker.resetAt <= now) {
+      kwitansiAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      tracker.count += 1;
+    }
+    return res.status(401).json({
+      authenticated: false,
+      message: 'Password salah. Akses halaman kwitansi ditolak.'
+    });
+  }
+
+  kwitansiAttemptMap.delete(clientIp);
+  const sessionToken = crypto.randomBytes(24).toString('hex');
+  return res.status(200).json({
+    authenticated: true,
+    token: sessionToken
+  });
+});
+
+/**
  * Endpoint: POST /api/auth/admin-login
  * Direct server-side authentication for WisataBromo.co Admin
  */

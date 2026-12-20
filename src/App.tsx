@@ -74,14 +74,20 @@ const AdminLoginModal = lazyWithRetry(() =>
 const AdminLayout = lazyWithRetry(() =>
   import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
 );
+const KwitansiPage = lazyWithRetry(() =>
+  import('./components/KwitansiPage').then((m) => ({ default: m.KwitansiPage }))
+);
 
-type AppView = 'home' | 'package-detail' | 'about' | 'blogs' | 'picnic' | 'admin';
+type AppView = 'home' | 'package-detail' | 'about' | 'blogs' | 'picnic' | 'admin' | 'kwitansi';
 
 const parseInitialRoute = (): { view: AppView; pkg: TourPackage | null; adminLogin: boolean; articleId?: string } => {
   if (typeof window === 'undefined') return { view: 'home', pkg: null, adminLogin: false };
   const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
   const hash = window.location.hash.toLowerCase();
 
+  if (pathname === '/kwitansi' || pathname === '/receipt' || hash === '#kwitansi' || hash === '#receipt') {
+    return { view: 'kwitansi', pkg: null, adminLogin: false };
+  }
   if (pathname === '/admin' || hash === '#admin') {
     const storedAdmin = getStoredAdminSession();
     return storedAdmin ? { view: 'admin', pkg: null, adminLogin: false } : { view: 'home', pkg: null, adminLogin: true };
@@ -275,7 +281,10 @@ export default function App() {
       const pathname = window.location.pathname.toLowerCase().replace(/\/$/, '');
       const hash = window.location.hash.toLowerCase();
 
-      if (pathname === '/admin' || hash === '#admin') {
+      if (pathname === '/kwitansi' || pathname === '/receipt' || hash === '#kwitansi' || hash === '#receipt') {
+        setCurrentView('kwitansi');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (pathname === '/admin' || hash === '#admin') {
         const storedAdmin = getStoredAdminSession();
         if (storedAdmin) {
           setAdminUser(storedAdmin);
@@ -478,6 +487,20 @@ export default function App() {
   };
 
   const isAnyModalOpen = isBookingModalOpen || isPicnicBookingOpen || isLiveStatusModalOpen || !!detailModalPackage || isAdminLoginOpen;
+
+  // Render Kwitansi View (Password-Protected Receipt Generator)
+  if (currentView === 'kwitansi') {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+        <KwitansiPage
+          onBackToHome={() => {
+            setCurrentView('home');
+            window.history.pushState({}, '', '/');
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Render Admin View
   if (currentView === 'admin' && adminUser) {

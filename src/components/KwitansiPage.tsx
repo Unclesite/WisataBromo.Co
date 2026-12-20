@@ -1,0 +1,2276 @@
+import React, { useState, useRef, useMemo } from 'react';
+import {
+  Lock,
+  Eye,
+  EyeOff,
+  FileDown,
+  ImageDown,
+  Plus,
+  Trash2,
+  RotateCcw,
+  ArrowLeft,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  Calculator,
+  Sun,
+  Mountain,
+  Camera,
+  Plane,
+  UtensilsCrossed,
+} from 'lucide-react';
+import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
+import whiteLogoImg from '../assets/images/wisatabromo-footer-logo.png';
+import { TOUR_PACKAGES } from '../data/packagesData';
+import { PICNIC_PACKAGES, PICNIC_LOCATIONS } from '../data/picnicData';
+import { checkIsHighSeason, getOpenTripSurabayaSchedule } from '../utils/highSeasonCalendar';
+import {
+  ELECTRONIC_SIGNATURE_PATH,
+  KWITANSI_OFFICIAL_ACCOUNTS,
+  KWITANSI_TERMS,
+  KwitansiData,
+  KwitansiItem,
+  KwitansiStatus,
+  TripDateType,
+  computeKwitansiTotals,
+  downloadKwitansiPDF,
+  downloadKwitansiPNG,
+  formatRupiah,
+  formatTanggalIndonesia,
+  terbilangRupiah,
+} from '../utils/kwitansiExport';
+
+interface KwitansiPageProps {
+  onBackToHome: () => void;
+}
+
+interface CalculatorState {
+  selectedPackageKey: string; // tour id OR 'picnic:<picnicId>'
+  customPackageTitle: string;
+  paxCount: number;
+  wnaCount: number;
+  isHighSeason: boolean;
+  openTripStartCity: 'malang' | 'batu';
+  openTripIncludeDoc: boolean;
+  longJeepPickupExtra: 'none' | 'malang' | 'batu';
+  picnicLocationId: string;
+  // Add-ons: 1. Drone, 2. Fotografer Foto Video, 3. Piknik
+  addonDroneEnabled: boolean;
+  addonDroneQty: number;
+  addonPhotographerEnabled: boolean;
+  addonPhotographerQty: number;
+  addonPicnicEnabled: boolean;
+  addonPicnicPackageId: string;
+  addonPicnicPax: number;
+}
+
+const TOUR_SELECT_OPTIONS = TOUR_PACKAGES.filter((p) => p.id !== 'bromo-picnic-savana');
+
+const PAYMENT_PRESETS = [
+  {
+    id: 'bca',
+    label: 'TF Bank BCA',
+    value: 'Transfer Bank BCA (5200888415 a/n PT Global Travel Healing)',
+  },
+  {
+    id: 'ewallet',
+    label: 'E-Wallet',
+    value: 'E-Wallet DANA / OVO (08113212318 a/n Achmad J)',
+  },
+  {
+    id: 'cash',
+    label: 'Cash / Tunai',
+    value: 'Cash / Tunai',
+  },
+] as const;
+
+function generateReceiptNumber(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const suffix = String(Math.floor(1000 + Math.random() * 9000));
+  return `KWT-WB-${y}${m}${d}-${suffix}`;
+}
+
+function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTomorrowIso(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const y = tomorrow.getFullYear();
+  const m = String(tomorrow.getMonth() + 1).padStart(2, '0');
+  const d = String(tomorrow.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseNumericInput(raw: string): number {
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (!digits) return 0;
+  const parsed = Number(digits);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getDefaultPackageTitle(packageKey: string): string {
+  if (packageKey.startsWith('picnic:')) {
+    const pid = packageKey.replace('picnic:', '');
+    const pPkg = PICNIC_PACKAGES.find((p) => p.id === pid);
+    return pPkg ? `Bromo Picnic Experience — ${pPkg.name}` : 'Bromo Picnic Experience';
+  }
+  const tPkg = TOUR_SELECT_OPTIONS.find((p) => p.id === packageKey);
+  return tPkg ? tPkg.title : 'Paket Wisata Bromo';
+}
+
+function getDayTypeFromDate(dateStr: string, isHighSeason: boolean): 'weekday' | 'weekend' | 'highseason' {
+  if (isHighSeason) return 'highseason';
+  if (!dateStr) return 'weekday';
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return 'weekday';
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  const dow = d.getDay();
+  return dow === 0 || dow === 6 ? 'weekend' : 'weekday';
+}
+
+function buildCalculatedItems(
+  calc: CalculatorState,
+  tripDate: string,
+  tripDateType: TripDateType,
+  existingCustomItems: KwitansiItem[] = []
+): KwitansiItem[] {
+  const items: KwitansiItem[] = [];
+  const pax = Math.max(1, Number(calc.paxCount) || 1);
+  const isPicnicMain = calc.selectedPackageKey.startsWith('picnic:');
+  const titleBase = calc.customPackageTitle.trim() || getDefaultPackageTitle(calc.selectedPackageKey);
+  const modeSuffix = tripDateType === 'panorama' ? 'Panorama' : 'Sunrise';
+  const dayType = getDayTypeFromDate(tripDate, calc.isHighSeason);
+
+  if (isPicnicMain) {
+    const pid = calc.selectedPackageKey.replace('picnic:', '');
+    const picnicPkg = PICNIC_PACKAGES.find((p) => p.id === pid) || PICNIC_PACKAGES[0];
+    items.push({
+      id: 'calc-package',
+      description: `${titleBase} (${pax} Pax)`,
+      qty: pax,
+      unitPrice: picnicPkg.pricePerPax,
+      source: 'package',
+    });
+
+    const loc = PICNIC_LOCATIONS.find((l) => l.id === calc.picnicLocationId);
+    const locFee = loc?.transportFee ?? 0;
+    if (loc && locFee > 0) {
+      items.push({
+        id: 'calc-picnic-location',
+        description: `Biaya Spot Lokasi Piknik — ${loc.name}`,
+        qty: 1,
+        unitPrice: locFee,
+        source: 'location',
+      });
+    }
+  } else {
+    const pkg = TOUR_SELECT_OPTIONS.find((p) => p.id === calc.selectedPackageKey) || TOUR_SELECT_OPTIONS[0];
+    const pkgId = pkg.id;
+
+    if (pkgId === 'open-trip-malang') {
+      const isBatu = calc.openTripStartCity === 'batu';
+      let unitPrice = 275000;
+      if (calc.isHighSeason) {
+        unitPrice = isBatu
+          ? calc.openTripIncludeDoc ? 425000 : 375000
+          : calc.openTripIncludeDoc ? 375000 : 325000;
+      } else {
+        unitPrice = isBatu
+          ? calc.openTripIncludeDoc ? 375000 : 325000
+          : calc.openTripIncludeDoc ? 325000 : 275000;
+      }
+      const docNote = calc.openTripIncludeDoc ? ' + Dokumentasi' : '';
+      const cityNote = isBatu ? 'Start Batu' : 'Start Malang';
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} (${cityNote}${docNote})`,
+        qty: pax,
+        unitPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'open-trip-surabaya') {
+      const sbySchedule = getOpenTripSurabayaSchedule(tripDate, calc.isHighSeason);
+      const unitPrice = sbySchedule.isSaturday
+        ? (calc.isHighSeason ? 450000 : 400000)
+        : (calc.isHighSeason ? 800000 : 750000);
+      const routeNote = sbySchedule.isSaturday ? 'Weekend via Tosari' : 'Harian via Malang';
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} (${routeNote}, Include Doc)`,
+        qty: pax,
+        unitPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-wonokitri') {
+      const jeepCount = Math.ceil(pax / 6) || 1;
+      const singleJeepPrice = calc.isHighSeason ? 1250000 : 950000;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${jeepCount} Jeep)`,
+        qty: jeepCount,
+        unitPrice: singleJeepPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-sukapura') {
+      const jeepCount = Math.ceil(pax / 6) || 1;
+      const singleJeepPrice = calc.isHighSeason ? 1300000 : 1000000;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${jeepCount} Jeep)`,
+        qty: jeepCount,
+        unitPrice: singleJeepPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-tumpang') {
+      const jeepCount = Math.ceil(pax / 6) || 1;
+      const singleJeepPrice = calc.isHighSeason ? 1700000 : 1400000;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${jeepCount} Jeep)`,
+        qty: jeepCount,
+        unitPrice: singleJeepPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-malang') {
+      const jeepCount = Math.ceil(pax / 6) || 1;
+      const singleJeepPrice = calc.isHighSeason ? 2000000 : 1700000;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${jeepCount} Jeep)`,
+        qty: jeepCount,
+        unitPrice: singleJeepPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-batu') {
+      const jeepCount = Math.ceil(pax / 6) || 1;
+      const singleJeepPrice = calc.isHighSeason ? 2100000 : 1800000;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${jeepCount} Jeep)`,
+        qty: jeepCount,
+        unitPrice: singleJeepPrice,
+        source: 'package',
+      });
+    } else if (pkgId === 'private-jeep-surabaya') {
+      let perPax = 570000;
+      if (pax <= 2) perPax = 1550000;
+      else if (pax === 3) perPax = 1100000;
+      else if (pax === 4) perPax = 800000;
+      else if (pax === 5) perPax = 680000;
+      else if (pax === 6) perPax = 570000;
+      else if (pax === 7) perPax = 700000;
+      else if (pax === 8) perPax = 650000;
+      else if (pax <= 10) perPax = 600000;
+      else if (pax <= 12) perPax = 470000;
+      else if (pax <= 14) perPax = 480000;
+      else if (pax <= 16) perPax = 450000;
+      else if (pax <= 18) perPax = 400000;
+      else perPax = 370000;
+
+      if (calc.isHighSeason) {
+        perPax = Math.round(perPax * 1.2);
+      }
+
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (Include Foto & Video)`,
+        qty: pax,
+        unitPrice: perPax,
+        source: 'package',
+      });
+    } else if (pkgId === 'long-jeep') {
+      const unitCount = Math.ceil(pax / 9) || 1;
+      let singleUnitPrice = 1900000;
+      if (calc.isHighSeason) {
+        singleUnitPrice = 2650000;
+      } else if (dayType === 'weekend') {
+        singleUnitPrice = 2150000;
+      }
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} — ${modeSuffix} (${pax} Pax, ${unitCount} Unit)`,
+        qty: unitCount,
+        unitPrice: singleUnitPrice,
+        source: 'package',
+      });
+
+      if (calc.longJeepPickupExtra !== 'none') {
+        const shuttleCars = Math.ceil(pax / 6) || 1;
+        const unitFee =
+          calc.longJeepPickupExtra === 'malang'
+            ? (calc.isHighSeason ? 400000 : 300000)
+            : (calc.isHighSeason ? 500000 : 400000);
+        items.push({
+          id: 'calc-pickup',
+          description: `Shuttle Penjemputan ${calc.longJeepPickupExtra === 'malang' ? 'Kota Malang' : 'Kota Batu'} (${shuttleCars} Mobil)`,
+          qty: shuttleCars,
+          unitPrice: unitFee,
+          source: 'pickup',
+        });
+      }
+    } else if (pkgId === 'sewa-trail-sukapura') {
+      const unitPrice = calc.isHighSeason ? 350000 : pkg.price;
+      items.push({
+        id: 'calc-package',
+        description: `${titleBase} (${pax} Unit Motor)`,
+        qty: pax,
+        unitPrice,
+        source: 'package',
+      });
+    } else {
+      items.push({
+        id: 'calc-package',
+        description: titleBase,
+        qty: pax,
+        unitPrice: pkg.price,
+        source: 'package',
+      });
+    }
+
+    // WNA Surcharge
+    if (calc.wnaCount > 0 && pkgId !== 'sewa-trail-sukapura') {
+      items.push({
+        id: 'calc-wna',
+        description: 'Surcharge Tiket Masuk WNA (TNBTS)',
+        qty: calc.wnaCount,
+        unitPrice: pkg.wnaChargePerPax || 255000,
+        source: 'wna',
+      });
+    }
+  }
+
+  // Add-on 1: Drone
+  if (calc.addonDroneEnabled && calc.addonDroneQty > 0) {
+    items.push({
+      id: 'addon-drone',
+      description: 'Add-on Drone Pilot & Aerial Video',
+      qty: calc.addonDroneQty,
+      unitPrice: 1500000,
+      source: 'drone',
+    });
+  }
+
+  // Add-on 2: Fotografer Foto Video
+  if (calc.addonPhotographerEnabled && calc.addonPhotographerQty > 0) {
+    const isLongJeep = calc.selectedPackageKey === 'long-jeep';
+    const photoRate = isLongJeep
+      ? (calc.isHighSeason || dayType === 'weekend' ? 350000 : 200000)
+      : (calc.isHighSeason ? 600000 : 500000);
+    items.push({
+      id: 'addon-photographer',
+      description: 'Add-on Fotografer (Foto & Video DSLR/Mirrorless)',
+      qty: calc.addonPhotographerQty,
+      unitPrice: photoRate,
+      source: 'photographer',
+    });
+  }
+
+  // Add-on 3: Piknik
+  if (calc.addonPicnicEnabled && calc.addonPicnicPax > 0) {
+    const picnicAddonPkg = PICNIC_PACKAGES.find((p) => p.id === calc.addonPicnicPackageId) || PICNIC_PACKAGES[0];
+    items.push({
+      id: 'addon-picnic',
+      description: `Add-on Piknik Bromo — ${picnicAddonPkg.name} (${calc.addonPicnicPax} Pax)`,
+      qty: calc.addonPicnicPax,
+      unitPrice: picnicAddonPkg.pricePerPax,
+      source: 'picnic',
+    });
+  }
+
+  // Preserve custom manually added rows
+  return [...items, ...existingCustomItems];
+}
+
+function createInitialCalculator(): CalculatorState {
+  const defaultPkgKey = 'private-jeep-malang';
+  const tomorrow = getTomorrowIso();
+  const hs = checkIsHighSeason(tomorrow);
+  return {
+    selectedPackageKey: defaultPkgKey,
+    customPackageTitle: getDefaultPackageTitle(defaultPkgKey),
+    paxCount: 4,
+    wnaCount: 0,
+    isHighSeason: hs.isHighSeason,
+    openTripStartCity: 'malang',
+    openTripIncludeDoc: true,
+    longJeepPickupExtra: 'none',
+    picnicLocationId: 'view-bromo',
+    addonDroneEnabled: false,
+    addonDroneQty: 1,
+    addonPhotographerEnabled: false,
+    addonPhotographerQty: 1,
+    addonPicnicEnabled: false,
+    addonPicnicPackageId: 'paket-3',
+    addonPicnicPax: 4,
+  };
+}
+
+function createInitialData(calc: CalculatorState): KwitansiData {
+  const tripDate = getTomorrowIso();
+  const items = buildCalculatedItems(calc, tripDate, 'sunrise');
+  const subtotal = items.reduce((s, i) => s + i.qty * i.unitPrice, 0);
+  return {
+    receiptNumber: generateReceiptNumber(),
+    receiptDate: getTodayIso(),
+    status: 'LUNAS',
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
+    tripDateType: 'sunrise',
+    tripDate,
+    pickupLocation: 'Kota Malang',
+    items,
+    discount: 0,
+    useManualTotal: false,
+    manualTotal: subtotal,
+    paidAmount: subtotal,
+    customTerbilang: '',
+    paymentMethod: PAYMENT_PRESETS[0].value,
+    notes: 'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).',
+    issuerName: 'Admin WisataBromo.co',
+    issuerTitle: 'PT Global Travel Healing',
+  };
+}
+
+export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
+  // Auth state kept strictly in memory (never localStorage / sessionStorage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Calculator + Receipt editor state
+  const [calcState, setCalcState] = useState<CalculatorState>(() => createInitialCalculator());
+  const [formData, setFormData] = useState<KwitansiData>(() => createInitialData(createInitialCalculator()));
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingPng, setIsExportingPng] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const receiptRef = useRef<HTMLDivElement | null>(null);
+
+  const totals = useMemo(() => computeKwitansiTotals(formData), [formData]);
+  const displayTerbilang = useMemo(() => {
+    return formData.customTerbilang.trim() || terbilangRupiah(totals.paidAmount);
+  }, [formData.customTerbilang, totals.paidAmount]);
+
+  const isPicnicMainSelected = calcState.selectedPackageKey.startsWith('picnic:');
+  const isPrivateSurabaya = calcState.selectedPackageKey === 'private-jeep-surabaya';
+  const highSeasonInfo = useMemo(() => checkIsHighSeason(formData.tripDate), [formData.tripDate]);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordInput.trim()) {
+      setAuthError('Masukkan password untuk mengakses halaman kwitansi.');
+      return;
+    }
+
+    setIsAuthenticating(true);
+    setAuthError(null);
+    try {
+      const response = await fetch('/api/auth/kwitansi-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.authenticated || !result.token) {
+        setAuthError(result.message || 'Password salah. Akses ditolak.');
+        return;
+      }
+
+      setAuthToken(result.token);
+      setPasswordInput('');
+      setAuthError(null);
+    } catch {
+      setAuthError('Gagal terhubung ke server verifikasi. Coba lagi.');
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleLockPage = () => {
+    setAuthToken(null);
+    setPasswordInput('');
+    setAuthError(null);
+  };
+
+  const syncPaidByStatus = (next: KwitansiData): KwitansiData => {
+    const nextTotals = computeKwitansiTotals(next);
+    if (next.status === 'LUNAS') {
+      return { ...next, paidAmount: nextTotals.grandTotal };
+    }
+    if (next.status === 'DP') {
+      return { ...next, paidAmount: Math.round(nextTotals.grandTotal * 0.3) };
+    }
+    return next;
+  };
+
+  const applyCalculatorUpdate = (
+    updater: (prev: CalculatorState) => CalculatorState,
+    overrideTripDate?: string,
+    overrideTripDateType?: TripDateType,
+    overridePickup?: string
+  ) => {
+    setCalcState((prevCalc) => {
+      const nextCalc = updater(prevCalc);
+      setFormData((prevForm) => {
+        const targetDate = overrideTripDate ?? prevForm.tripDate;
+        const targetDateType = overrideTripDateType ?? prevForm.tripDateType;
+        const customRows = prevForm.items.filter((i) => i.source === 'custom');
+        const nextItems = buildCalculatedItems(nextCalc, targetDate, targetDateType, customRows);
+        const nextForm: KwitansiData = {
+          ...prevForm,
+          tripDate: targetDate,
+          tripDateType: targetDateType,
+          pickupLocation: overridePickup !== undefined ? overridePickup : prevForm.pickupLocation,
+          items: nextItems,
+        };
+        return syncPaidByStatus(nextForm);
+      });
+      return nextCalc;
+    });
+  };
+
+  const handleSelectPackage = (newKey: string) => {
+    const defaultTitle = getDefaultPackageTitle(newKey);
+    let suggestedPickup: string | undefined = undefined;
+    if (newKey.startsWith('picnic:')) {
+      suggestedPickup = 'Savana / Kaldera Gunung Bromo';
+    } else {
+      const found = TOUR_SELECT_OPTIONS.find((p) => p.id === newKey);
+      if (found) suggestedPickup = found.startLocationName;
+    }
+
+    applyCalculatorUpdate(
+      (prev) => ({
+        ...prev,
+        selectedPackageKey: newKey,
+        customPackageTitle: defaultTitle,
+        paxCount: newKey.startsWith('picnic:') ? Math.max(4, prev.paxCount) : Math.max(1, prev.paxCount),
+        addonPicnicEnabled: newKey.startsWith('picnic:') ? false : prev.addonPicnicEnabled,
+        addonPhotographerEnabled: newKey === 'private-jeep-surabaya' ? false : prev.addonPhotographerEnabled,
+      }),
+      undefined,
+      undefined,
+      suggestedPickup
+    );
+  };
+
+  const handleEditPackageTitleOnly = (newTitle: string) => {
+    setCalcState((prev) => ({ ...prev, customPackageTitle: newTitle }));
+    setFormData((prev) => {
+      const modeSuffix = prev.tripDateType === 'panorama' ? 'Panorama' : 'Sunrise';
+      const updatedItems = prev.items.map((item) => {
+        if (item.source !== 'package') return item;
+        const cleanTitle = newTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey);
+        // Replace only the package title prefix while keeping unitPrice & qty untouched
+        const parenIdx = item.description.indexOf(' (');
+        const dashIdx = item.description.indexOf(` — ${modeSuffix}`);
+        if (dashIdx !== -1) {
+          return { ...item, description: `${cleanTitle}${item.description.slice(dashIdx)}` };
+        }
+        if (parenIdx !== -1) {
+          return { ...item, description: `${cleanTitle}${item.description.slice(parenIdx)}` };
+        }
+        return { ...item, description: cleanTitle };
+      });
+      return { ...prev, items: updatedItems };
+    });
+  };
+
+  const handleTripDateChange = (newDate: string) => {
+    const hs = checkIsHighSeason(newDate);
+    applyCalculatorUpdate((prev) => ({ ...prev, isHighSeason: hs.isHighSeason }), newDate, undefined);
+  };
+
+  const handleTripDateTypeChange = (newType: TripDateType) => {
+    applyCalculatorUpdate((prev) => prev, undefined, newType);
+  };
+
+  const handleStatusChange = (status: KwitansiStatus) => {
+    setFormData((prev) => {
+      const nextTotals = computeKwitansiTotals(prev);
+      let nextPaid = prev.paidAmount;
+      if (status === 'LUNAS') {
+        nextPaid = nextTotals.grandTotal;
+      } else if (status === 'DP') {
+        nextPaid = Math.round(nextTotals.grandTotal * 0.3);
+      }
+      return { ...prev, status, paidAmount: nextPaid };
+    });
+  };
+
+  const handleItemChange = (id: string, field: 'description' | 'qty' | 'unitPrice', value: string | number) => {
+    setFormData((prev) => {
+      const updatedItems = prev.items.map((item) => {
+        if (item.id !== id) return item;
+        if (field === 'description') {
+          return { ...item, description: String(value) };
+        }
+        const num = typeof value === 'number' ? value : parseNumericInput(value);
+        return { ...item, [field]: num };
+      });
+      const next = { ...prev, items: updatedItems };
+      if (next.status === 'LUNAS') {
+        return { ...next, paidAmount: computeKwitansiTotals(next).grandTotal };
+      }
+      return next;
+    });
+  };
+
+  const handleAddCustomItem = () => {
+    const newItem: KwitansiItem = {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      description: '',
+      qty: 1,
+      unitPrice: 0,
+      source: 'custom',
+    };
+    setFormData((prev) => {
+      const next = { ...prev, items: [...prev.items, newItem] };
+      if (next.status === 'LUNAS') {
+        return { ...next, paidAmount: computeKwitansiTotals(next).grandTotal };
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveItem = (id: string) => {
+    setFormData((prev) => {
+      if (prev.items.length <= 1) return prev;
+      const filtered = prev.items.filter((item) => item.id !== id);
+      const next = { ...prev, items: filtered };
+      if (next.status === 'LUNAS') {
+        return { ...next, paidAmount: computeKwitansiTotals(next).grandTotal };
+      }
+      return next;
+    });
+  };
+
+  const handleResetForm = () => {
+    const freshCalc = createInitialCalculator();
+    setCalcState(freshCalc);
+    setFormData(createInitialData(freshCalc));
+    setExportFeedback(null);
+  };
+
+  const handleDownloadPdf = async () => {
+    setIsExportingPdf(true);
+    setExportFeedback(null);
+    try {
+      await downloadKwitansiPDF(formData, whiteLogoImg || '/wisatabromo-footer-logo.png', ELECTRONIC_SIGNATURE_PATH);
+      setExportFeedback({ type: 'success', text: 'Kwitansi PDF berhasil diunduh.' });
+    } catch {
+      setExportFeedback({ type: 'error', text: 'Gagal membuat file PDF. Silakan coba lagi.' });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    if (!receiptRef.current) return;
+    setIsExportingPng(true);
+    setExportFeedback(null);
+    try {
+      await downloadKwitansiPNG(receiptRef.current, formData.receiptNumber);
+      setExportFeedback({ type: 'success', text: 'Kwitansi PNG berhasil diunduh.' });
+    } catch {
+      setExportFeedback({ type: 'error', text: 'Gagal membuat file PNG. Silakan coba lagi.' });
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
+  // Locked Screen (Password Gate)
+  if (!authToken) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col justify-between px-4 py-8">
+        <div className="max-w-md w-full mx-auto my-auto">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-7 sm:p-8 shadow-sm">
+            <div className="flex items-center justify-between mb-6 pb-5 border-b border-neutral-100">
+              <img
+                src={topLogoImg || '/wisatabromo-top-logo.png'}
+                alt="WisataBromo.co"
+                className="h-9 w-auto object-contain"
+              />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <Lock className="w-3.5 h-3.5 text-[#0996F5]" />
+                Akses Terbatas
+              </span>
+            </div>
+
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">
+              Halaman Kwitansi Resmi
+            </h1>
+            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+              Masukkan password otorisasi untuk membuat dan mengunduh tanda terima pembayaran PDF atau PNG.
+            </p>
+
+            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="kwitansi-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Password Akses
+                </label>
+                <div className="relative">
+                  <input
+                    id="kwitansi-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={passwordInput}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="Masukkan password kwitansi"
+                    autoFocus
+                    autoComplete="current-password"
+                    className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isAuthenticating}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{isAuthenticating ? 'Memverifikasi...' : 'Buka Halaman Kwitansi'}</span>
+              </button>
+            </form>
+
+            <div className="mt-6 pt-5 border-t border-neutral-100 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0996F5] transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Kembali ke Beranda</span>
+              </button>
+              <span className="text-[11px] text-slate-400">PT Global Travel Healing</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const statusBadgeStyle =
+    formData.status === 'LUNAS'
+      ? { backgroundColor: '#DCFCE7', color: '#166534', borderColor: '#BBF7D0', label: 'LUNAS' }
+      : formData.status === 'DP'
+      ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: 'DP / UANG MUKA' }
+      : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: 'CICILAN' };
+
+  const stampVisualStyle =
+    formData.status === 'LUNAS'
+      ? { color: '#16A34A', borderColor: '#16A34A', backgroundColor: 'rgba(22, 163, 74, 0.06)', title: 'LUNAS', sub: 'WISATABROMO.CO' }
+      : formData.status === 'DP'
+      ? { color: '#D97706', borderColor: '#D97706', backgroundColor: 'rgba(217, 119, 6, 0.07)', title: 'DP', sub: 'UANG MUKA' }
+      : { color: '#0284C7', borderColor: '#0284C7', backgroundColor: 'rgba(2, 132, 199, 0.06)', title: 'CICILAN', sub: 'WISATABROMO.CO' };
+
+  const tripDateDisplayLabel = formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col">
+      {/* Top Workspace Header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-neutral-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Beranda</span>
+            </button>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="text-slate-400 hidden sm:inline">WisataBromo.co</span>
+              <span className="text-slate-300 hidden sm:inline">/</span>
+              <span className="font-bold text-slate-900 truncate">Kwitansi Resmi</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleResetForm}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Reset formulir kwitansi"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPng}
+              disabled={isExportingPng}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ImageDown className="w-4 h-4 text-[#0996F5]" />
+              <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isExportingPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLockPage}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Kunci halaman kwitansi"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Kunci</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+        {exportFeedback && (
+          <div
+            className={`mb-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+              exportFeedback.type === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
+            {exportFeedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{exportFeedback.text}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* LEFT: Structured Receipt Editor + Calculator */}
+          <section className="lg:col-span-5 xl:col-span-5 space-y-5">
+            {/* Block 1: Identitas & Stempel Status */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-bold text-slate-900">1. Identitas & Stempel Kwitansi</h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData((prev) => ({ ...prev, receiptNumber: generateReceiptNumber() }))
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0996F5] hover:underline cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Buat Nomor Baru</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Nomor Kwitansi
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.receiptNumber}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, receiptNumber: e.target.value }))}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-mono text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Tanggal Kwitansi
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.receiptDate}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, receiptDate: e.target.value }))}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Status & Stempel Kwitansi
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { value: 'LUNAS', label: 'Stempel LUNAS' },
+                      { value: 'DP', label: 'Stempel DP' },
+                      { value: 'CICILAN', label: 'Cicilan' },
+                    ] as const
+                  ).map((option) => {
+                    const active = formData.status === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => handleStatusChange(option.value)}
+                        className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? option.value === 'LUNAS'
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : option.value === 'DP'
+                              ? 'bg-amber-600 text-white border-amber-600'
+                              : 'bg-[#071A2B] text-white border-[#071A2B]'
+                            : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Block 2: Kalkulator Paket, Jadwal Sunrise/Panorama & Add-on */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Calculator className="w-4 h-4 text-[#0996F5]" />
+                  <h2 className="text-sm font-bold text-slate-900">2. Pilih Paket & Kalkulator Otomatis</h2>
+                </div>
+              </div>
+
+              {/* Package Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Pilih Paket Wisata / Piknik
+                </label>
+                <select
+                  value={calcState.selectedPackageKey}
+                  onChange={(e) => handleSelectPackage(e.target.value)}
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                >
+                  <optgroup label="Paket Tour & Jeep Bromo">
+                    {TOUR_SELECT_OPTIONS.map((pkg) => (
+                      <option key={pkg.id} value={pkg.id}>
+                        {pkg.title} — {formatRupiah(pkg.price)}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Paket Bromo Picnic Experience">
+                    {PICNIC_PACKAGES.map((pPkg) => (
+                      <option key={`picnic:${pPkg.id}`} value={`picnic:${pPkg.id}`}>
+                        Bromo Picnic — {pPkg.name} ({formatRupiah(pPkg.pricePerPax)}/pax)
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+
+              {/* Edit Package Title Only */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Edit Judul Paket di Kwitansi (Khusus Judul Paket)
+                </label>
+                <input
+                  type="text"
+                  value={calcState.customPackageTitle}
+                  onChange={(e) => handleEditPackageTitleOnly(e.target.value)}
+                  placeholder="Edit judul paket jika ingin disesuaikan..."
+                  className="w-full rounded-lg border border-neutral-300 bg-neutral-50/60 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+              </div>
+
+              {/* Tanggal Sunrise / Panorama Selector */}
+              <div className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Pilih Jenis Tanggal
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleTripDateTypeChange('sunrise')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        formData.tripDateType === 'sunrise'
+                          ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                          : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                      }`}
+                    >
+                      <Sun className="w-3.5 h-3.5" />
+                      <span>Tanggal Sunrise</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTripDateTypeChange('panorama')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        formData.tripDateType === 'panorama'
+                          ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                          : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                      }`}
+                    >
+                      <Mountain className="w-3.5 h-3.5" />
+                      <span>Tanggal Panorama</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      {tripDateDisplayLabel}
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.tripDate}
+                      onChange={(e) => handleTripDateChange(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Tarif High Season
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={calcState.isHighSeason}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({ ...prev, isHighSeason: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded accent-[#0996F5]"
+                    />
+                  </label>
+                </div>
+
+                {highSeasonInfo.isHighSeason && (
+                  <div className="text-[11px] font-medium text-amber-800">
+                    Tanggal terdeteksi High Season ({highSeasonInfo.seasonName || 'Periode Liburan'}). Tarif otomatis disesuaikan.
+                  </div>
+                )}
+              </div>
+
+              {/* Pax, WNA & Package-specific options */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {calcState.selectedPackageKey === 'sewa-trail-sukapura' ? 'Jumlah Motor' : 'Jumlah Peserta (Pax)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={calcState.paxCount}
+                    onChange={(e) => {
+                      const nextPax = Math.max(1, Number(e.target.value) || 1);
+                      applyCalculatorUpdate((prev) => ({
+                        ...prev,
+                        paxCount: nextPax,
+                        wnaCount: Math.min(prev.wnaCount, nextPax),
+                      }));
+                    }}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+                {!isPicnicMainSelected && calcState.selectedPackageKey !== 'sewa-trail-sukapura' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Peserta WNA (+255rb/org)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={calcState.paxCount}
+                      value={calcState.wnaCount}
+                      onChange={(e) => {
+                        const nextWna = Math.max(0, Math.min(calcState.paxCount, Number(e.target.value) || 0));
+                        applyCalculatorUpdate((prev) => ({ ...prev, wnaCount: nextWna }));
+                      }}
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Conditional options: Open Trip Malang/Batu */}
+              {calcState.selectedPackageKey === 'open-trip-malang' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Area Penjemputan</label>
+                    <select
+                      value={calcState.openTripStartCity}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({
+                          ...prev,
+                          openTripStartCity: e.target.value as 'malang' | 'batu',
+                        }))
+                      }
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      <option value="malang">Start Kota Malang</option>
+                      <option value="batu">Start Kota Batu (+50rb/org)</option>
+                    </select>
+                  </div>
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 self-end cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-700">Include Foto DSLR</span>
+                    <input
+                      type="checkbox"
+                      checked={calcState.openTripIncludeDoc}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({ ...prev, openTripIncludeDoc: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded accent-[#0996F5]"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Conditional options: Long Jeep pickup */}
+              {calcState.selectedPackageKey === 'long-jeep' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Opsi Penjemputan Long Jeep</label>
+                  <select
+                    value={calcState.longJeepPickupExtra}
+                    onChange={(e) =>
+                      applyCalculatorUpdate((prev) => ({
+                        ...prev,
+                        longJeepPickupExtra: e.target.value as 'none' | 'malang' | 'batu',
+                      }))
+                    }
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="none">Start Basecamp Gubugklakah (Rp 0)</option>
+                    <option value="malang">Tambah Jemput Kota Malang (+300rb/mobil)</option>
+                    <option value="batu">Tambah Jemput Kota Batu (+400rb/mobil)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Conditional options: Main Picnic Spot Location */}
+              {isPicnicMainSelected && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Spot Lokasi Piknik</label>
+                  <select
+                    value={calcState.picnicLocationId}
+                    onChange={(e) =>
+                      applyCalculatorUpdate((prev) => ({ ...prev, picnicLocationId: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {PICNIC_LOCATIONS.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name} (+{formatRupiah(loc.transportFee ?? 0)})
+                      </option>
+                    ))}
+                    <option value="none">Tanpa Biaya Tambahan Lokasi (Rp 0)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* 3 Dedicated Add-ons: 1. Drone, 2. Fotografer Foto Video, 3. Piknik */}
+              <div className="pt-2 border-t border-neutral-100 space-y-2.5">
+                <div className="text-xs font-bold text-slate-800">
+                  Add-on Tambahan (Harga Bisa Diedit di Kolom Rincian)
+                </div>
+
+                {/* Add-on 1: Drone */}
+                <div className="rounded-lg border border-neutral-200 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calcState.addonDroneEnabled}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({
+                          ...prev,
+                          addonDroneEnabled: e.target.checked,
+                          addonDroneQty: Math.max(1, prev.addonDroneQty),
+                        }))
+                      }
+                      className="h-4 w-4 rounded accent-[#0996F5]"
+                    />
+                    <Plane className="w-4 h-4 text-[#0996F5]" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">1. Drone</div>
+                      <div className="text-[11px] text-slate-500">Default Rp 1.500.000 / unit</div>
+                    </div>
+                  </label>
+                  {calcState.addonDroneEnabled && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">Qty:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={calcState.addonDroneQty}
+                        onChange={(e) =>
+                          applyCalculatorUpdate((prev) => ({
+                            ...prev,
+                            addonDroneQty: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-16 rounded-md border border-neutral-300 px-2 py-1 text-xs font-mono tabular-nums text-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Add-on 2: Fotografer Foto Video */}
+                <div className="rounded-lg border border-neutral-200 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calcState.addonPhotographerEnabled}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({
+                          ...prev,
+                          addonPhotographerEnabled: e.target.checked,
+                          addonPhotographerQty: Math.max(1, prev.addonPhotographerQty),
+                        }))
+                      }
+                      className="h-4 w-4 rounded accent-[#0996F5]"
+                    />
+                    <Camera className="w-4 h-4 text-[#0996F5]" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">2. Fotografer Foto Video</div>
+                      <div className="text-[11px] text-slate-500">
+                        {isPrivateSurabaya
+                          ? 'Paket Surabaya sudah include (centang jika tambah fotografer ekstra)'
+                          : 'Default Rp 500.000 (High Season Rp 600.000)'}
+                      </div>
+                    </div>
+                  </label>
+                  {calcState.addonPhotographerEnabled && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">Qty:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={calcState.addonPhotographerQty}
+                        onChange={(e) =>
+                          applyCalculatorUpdate((prev) => ({
+                            ...prev,
+                            addonPhotographerQty: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-16 rounded-md border border-neutral-300 px-2 py-1 text-xs font-mono tabular-nums text-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Add-on 3: Piknik */}
+                <div className="rounded-lg border border-neutral-200 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calcState.addonPicnicEnabled}
+                      onChange={(e) =>
+                        applyCalculatorUpdate((prev) => ({
+                          ...prev,
+                          addonPicnicEnabled: e.target.checked,
+                          addonPicnicPax: Math.max(1, prev.paxCount),
+                        }))
+                      }
+                      className="h-4 w-4 rounded accent-[#0996F5]"
+                    />
+                    <UtensilsCrossed className="w-4 h-4 text-[#0996F5]" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">3. Piknik</div>
+                      <div className="text-[11px] text-slate-500">Tambahkan set menu Bromo Picnic Experience</div>
+                    </div>
+                  </label>
+                  {calcState.addonPicnicEnabled && (
+                    <div className="grid grid-cols-12 gap-2 pt-1">
+                      <div className="col-span-8">
+                        <select
+                          value={calcState.addonPicnicPackageId}
+                          onChange={(e) =>
+                            applyCalculatorUpdate((prev) => ({
+                              ...prev,
+                              addonPicnicPackageId: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        >
+                          {PICNIC_PACKAGES.map((pPkg) => (
+                            <option key={pPkg.id} value={pPkg.id}>
+                              {pPkg.name} ({formatRupiah(pPkg.pricePerPax)}/pax)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-4 flex items-center gap-1">
+                        <span className="text-[11px] text-slate-500">Pax:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={calcState.addonPicnicPax}
+                          onChange={(e) =>
+                            applyCalculatorUpdate((prev) => ({
+                              ...prev,
+                              addonPicnicPax: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs font-mono tabular-nums text-slate-900"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Block 3: Data Pelanggan */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-5">
+              <h2 className="text-sm font-bold text-slate-900 mb-4">3. Data Pelanggan & Titik Start</h2>
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Sudah Terima Dari (Nama Pelanggan / Instansi)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.customerName}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, customerName: e.target.value }))}
+                    placeholder="Contoh: Bpk. Budi Santoso / PT Maju Bersama"
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      No. WhatsApp (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.customerPhone}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, customerPhone: e.target.value }))}
+                      placeholder="0812-xxxx-xxxx"
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Email (Opsional)
+                    </label>
+                    <input
+                      type="email"
+                      value={formData.customerEmail}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, customerEmail: e.target.value }))}
+                      placeholder="pelanggan@email.com"
+                      className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Titik Start / Penjemputan
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.pickupLocation}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, pickupLocation: e.target.value }))}
+                    placeholder="Kota Malang / Surabaya"
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Block 4: Editable Item & Manual Price Table */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-5">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">4. Rincian Item & Edit Harga Manual</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Semua nominal hasil kalkulator tetap bisa diubah manual kapan saja.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddCustomItem}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Baris</span>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {formData.items.map((item, idx) => {
+                  const rowTotal = (Number(item.qty) || 0) * (Number(item.unitPrice) || 0);
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-3 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Item #{idx + 1}
+                        </span>
+                        {formData.items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(item.id)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Deskripsi Item
+                        </label>
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) => handleItemChange(item.id, 'description', e.target.value)}
+                          placeholder="Deskripsi paket atau layanan"
+                          className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-12 gap-2.5 items-end">
+                        <div className="col-span-3">
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Qty
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={item.qty}
+                            onChange={(e) =>
+                              handleItemChange(item.id, 'qty', Math.max(0, Number(e.target.value) || 0))
+                            }
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                          />
+                        </div>
+                        <div className="col-span-5">
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Harga Satuan (Rp)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={item.unitPrice === 0 ? '' : item.unitPrice.toLocaleString('id-ID')}
+                            onChange={(e) => handleItemChange(item.id, 'unitPrice', e.target.value)}
+                            placeholder="0"
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                          />
+                        </div>
+                        <div className="col-span-4 text-right">
+                          <div className="text-[11px] font-semibold text-slate-500 mb-1">Subtotal</div>
+                          <div className="py-2 text-sm font-mono font-bold tabular-nums text-slate-900">
+                            {formatRupiah(rowTotal)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Block 5: Metode Pembayaran, Diskon & Nominal Diterima */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+              <h2 className="text-sm font-bold text-slate-900">5. Pembayaran, Diskon & Pengesahan</h2>
+
+              {/* Payment Method Presets (BCA, E-Wallet, Cash) + Editable Field */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Pilih Metode Pembayaran (Bisa Diedit Setelah Dipilih)
+                </label>
+                <div className="grid grid-cols-3 gap-2 mb-2.5">
+                  {PAYMENT_PRESETS.map((preset) => {
+                    const isSelected = formData.paymentMethod === preset.value;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({ ...prev, paymentMethod: preset.value }))
+                        }
+                        className={`px-2.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                            : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="text"
+                  value={formData.paymentMethod}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, paymentMethod: e.target.value }))}
+                  placeholder="Edit teks metode pembayaran..."
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Diskon / Potongan Voucher (Rp)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formData.discount === 0 ? '' : formData.discount.toLocaleString('id-ID')}
+                  onChange={(e) => {
+                    const val = parseNumericInput(e.target.value);
+                    setFormData((prev) => syncPaidByStatus({ ...prev, discount: val }));
+                  }}
+                  placeholder="0"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+              </div>
+
+              {/* Manual Grand Total Override + Paid Amount */}
+              <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 space-y-3">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Edit Total Tagihan Secara Manual
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={formData.useManualTotal}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormData((prev) => {
+                        const currentTotals = computeKwitansiTotals(prev);
+                        const next = {
+                          ...prev,
+                          useManualTotal: checked,
+                          manualTotal: checked ? currentTotals.grandTotal : prev.manualTotal,
+                        };
+                        return syncPaidByStatus(next);
+                      });
+                    }}
+                    className="h-4 w-4 rounded border-neutral-300 accent-[#0996F5]"
+                  />
+                </label>
+
+                {formData.useManualTotal && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Total Tagihan Custom (Rp)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formData.manualTotal === 0 ? '' : formData.manualTotal.toLocaleString('id-ID')}
+                      onChange={(e) => {
+                        const val = parseNumericInput(e.target.value);
+                        setFormData((prev) => syncPaidByStatus({ ...prev, manualTotal: val }));
+                      }}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Nominal Diterima Sekarang (Rp)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            status: 'DP',
+                            paidAmount: Math.round(totals.grandTotal * 0.3),
+                          }))
+                        }
+                        className="px-2 py-0.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        30% DP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            status: 'DP',
+                            paidAmount: Math.round(totals.grandTotal * 0.5),
+                          }))
+                        }
+                        className="px-2 py-0.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        50%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            status: 'LUNAS',
+                            paidAmount: totals.grandTotal,
+                          }))
+                        }
+                        className="px-2 py-0.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        100% Lunas
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formData.paidAmount === 0 ? '' : formData.paidAmount.toLocaleString('id-ID')}
+                    onChange={(e) => {
+                      const val = parseNumericInput(e.target.value);
+                      setFormData((prev) => ({ ...prev, paidAmount: val }));
+                    }}
+                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base font-mono font-bold tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                  <div className="mt-2 flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Sisa Pembayaran:</span>
+                    <span
+                      className={`font-mono font-bold tabular-nums ${
+                        totals.remainingAmount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : 'Rp 0 (Lunas)'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Terbilang (Otomatis, kosongkan untuk ikut nominal diterima)
+                </label>
+                <input
+                  type="text"
+                  value={formData.customTerbilang}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, customTerbilang: e.target.value }))}
+                  placeholder={terbilangRupiah(totals.paidAmount)}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Nama Penerima / Admin
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.issuerName}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, issuerName: e.target.value }))}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Jabatan / Perusahaan
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.issuerTitle}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, issuerTitle: e.target.value }))}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Catatan Kwitansi
+                </label>
+                <textarea
+                  rows={2}
+                  value={formData.notes}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, notes: e.target.value }))}
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* RIGHT: Live Official Receipt Preview + Export Bar */}
+          <section className="lg:col-span-7 xl:col-span-7 lg:sticky lg:top-22">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Pratinjau Kwitansi Resmi</h2>
+                <p className="text-xs text-slate-500">
+                  Lengkap dengan kop logo putih, stempel {formData.status}, dan tanda tangan elektronik.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPng}
+                  disabled={isExportingPng}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 cursor-pointer"
+                >
+                  <ImageDown className="w-4 h-4 text-[#0996F5]" />
+                  <span>{isExportingPng ? 'Menyiapkan PNG...' : 'Simpan PNG'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={isExportingPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>{isExportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Frame for narrow screens so receipt keeps formal aspect ratio */}
+            <div className="overflow-x-auto pb-2">
+              {/*
+                IMPORTANT: Everything inside receiptRef uses explicit hex/rgba inline styles
+                (zero Tailwind v4 oklch/oklab dependencies) so html2canvas PNG export renders
+                cleanly and identically across all browsers.
+              */}
+              <div
+                ref={receiptRef}
+                style={{
+                  minWidth: '680px',
+                  backgroundColor: '#FFFFFF',
+                  color: '#0F172A',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '12px',
+                  overflow: 'hidden',
+                  fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                  boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+                }}
+              >
+                {/* Receipt Header (Dark Navy Kop + High-Contrast White Logo) */}
+                <div
+                  style={{
+                    backgroundColor: '#071A2B',
+                    color: '#FFFFFF',
+                    padding: '24px 28px 22px 28px',
+                    borderBottom: '4px solid #0996F5',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '16px',
+                  }}
+                >
+                  <div>
+                    <img
+                      src={whiteLogoImg || '/wisatabromo-footer-logo.png'}
+                      alt="WisataBromo.co"
+                      style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block', marginBottom: '8px' }}
+                    />
+                    <div style={{ fontSize: '11px', color: '#E2E8F0', lineHeight: 1.5 }}>
+                      PT Global Travel Healing · Operator Resmi TNBTS Jawa Timur
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#94A3B8', lineHeight: 1.5 }}>
+                      WA: +62 812 2229 0318 · cs@wisatabromo.co · wisatabromo.co
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '0.06em', color: '#FFFFFF', lineHeight: 1.1 }}>
+                      KWITANSI
+                    </div>
+                    <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.12em', color: '#7DD3FC', marginTop: '4px' }}>
+                      TANDA TERIMA PEMBAYARAN
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#FFFFFF',
+                        marginTop: '8px',
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                      }}
+                    >
+                      No. {formData.receiptNumber || '-'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Receipt Body */}
+                <div style={{ padding: '24px 28px 26px 28px', backgroundColor: '#FFFFFF' }}>
+                  {/* Customer & Date Strip */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: '20px',
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '8px',
+                      padding: '16px 18px',
+                      marginBottom: '16px',
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
+                        SUDAH TERIMA DARI
+                      </div>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginBottom: '4px' }}>
+                        {formData.customerName.trim() || 'Nama Pelanggan / Instansi'}
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
+                        {[
+                          formData.customerPhone.trim() ? `WA: ${formData.customerPhone.trim()}` : '',
+                          formData.customerEmail.trim() ? formData.customerEmail.trim() : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Pelanggan WisataBromo.co'}
+                      </div>
+                      {(formData.tripDate || formData.pickupLocation.trim()) && (
+                        <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', lineHeight: 1.5, fontWeight: 600 }}>
+                          {[
+                            formData.tripDate ? `${tripDateDisplayLabel}: ${formatTanggalIndonesia(formData.tripDate)}` : '',
+                            formData.pickupLocation.trim() ? `Start: ${formData.pickupLocation.trim()}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
+                        TANGGAL KWITANSI
+                      </div>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginBottom: '10px' }}>
+                        {formatTanggalIndonesia(formData.receiptDate)}
+                      </div>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          padding: '5px 12px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          letterSpacing: '0.06em',
+                          backgroundColor: statusBadgeStyle.backgroundColor,
+                          color: statusBadgeStyle.color,
+                          border: `1px solid ${statusBadgeStyle.borderColor}`,
+                        }}
+                      >
+                        {statusBadgeStyle.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Terbilang Box */}
+                  <div
+                    style={{
+                      backgroundColor: '#EFF6FF',
+                      border: '1px solid #BFDBFE',
+                      borderRadius: '8px',
+                      padding: '12px 16px',
+                      marginBottom: '20px',
+                    }}
+                  >
+                    <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#1E40AF', marginBottom: '4px' }}>
+                      UANG SEJUMLAH (TERBILANG)
+                    </div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 700, fontStyle: 'italic', color: '#0F172A', lineHeight: 1.45 }}>
+                      "{displayTerbilang}"
+                    </div>
+                  </div>
+
+                  {/* Itemized Table */}
+                  <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#334155', marginBottom: '8px' }}>
+                    UNTUK PEMBAYARAN / RINCIAN ITEM
+                  </div>
+                  <table
+                    style={{
+                      width: '100%',
+                      borderCollapse: 'collapse',
+                      marginBottom: '20px',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px', width: '36px' }}>NO</th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px' }}>DESKRIPSI PAKET / LAYANAN</th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '54px' }}>QTY</th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '130px' }}>HARGA SATUAN</th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '135px' }}>SUBTOTAL</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {formData.items.map((item, idx) => {
+                        const rowSub = (Number(item.qty) || 0) * (Number(item.unitPrice) || 0);
+                        return (
+                          <tr
+                            key={item.id}
+                            style={{
+                              backgroundColor: idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF',
+                              borderBottom: '1px solid #E2E8F0',
+                            }}
+                          >
+                            <td style={{ padding: '10px 10px', color: '#64748B', verticalAlign: 'top' }}>{idx + 1}</td>
+                            <td style={{ padding: '10px 10px', color: '#0F172A', fontWeight: 600, verticalAlign: 'top', lineHeight: 1.45 }}>
+                              {item.description.trim() || '-'}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 10px',
+                                textAlign: 'right',
+                                color: '#334155',
+                                verticalAlign: 'top',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              }}
+                            >
+                              {item.qty}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 10px',
+                                textAlign: 'right',
+                                color: '#334155',
+                                verticalAlign: 'top',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              }}
+                            >
+                              {formatRupiah(item.unitPrice)}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 10px',
+                                textAlign: 'right',
+                                color: '#0F172A',
+                                fontWeight: 700,
+                                verticalAlign: 'top',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              }}
+                            >
+                              {formatRupiah(rowSub)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* Bottom Split: Payment Method + Totals */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: '20px',
+                      marginBottom: '22px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '48%',
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '8px',
+                        padding: '14px 16px',
+                      }}
+                    >
+                      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
+                        METODE PEMBAYARAN
+                      </div>
+                      <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A', paddingBottom: '10px', borderBottom: '1px solid #E2E8F0', lineHeight: 1.45 }}>
+                        {formData.paymentMethod.trim() || 'Transfer Bank BCA'}
+                      </div>
+                      <div style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', color: '#1E40AF', marginTop: '10px', marginBottom: '6px' }}>
+                        REKENING PEMBAYARAN RESMI WISATABROMO.CO:
+                      </div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A', lineHeight: 1.55 }}>
+                        • {KWITANSI_OFFICIAL_ACCOUNTS[0]}
+                      </div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', lineHeight: 1.55, marginTop: '2px' }}>
+                        • {KWITANSI_OFFICIAL_ACCOUNTS[1]}
+                      </div>
+                    </div>
+
+                    <div style={{ width: '48%' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', padding: '5px 4px', color: '#475569' }}>
+                        <span>Subtotal Item</span>
+                        <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: '#0F172A', fontWeight: 600 }}>
+                          {formatRupiah(totals.itemsSubtotal)}
+                        </span>
+                      </div>
+
+                      {totals.safeDiscount > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', padding: '5px 4px', color: '#16A34A' }}>
+                          <span>Diskon / Potongan</span>
+                          <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 700 }}>
+                            -{formatRupiah(totals.safeDiscount)}
+                          </span>
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          padding: '8px 4px',
+                          marginTop: '4px',
+                          borderTop: '1px solid #E2E8F0',
+                          color: '#0F172A',
+                        }}
+                      >
+                        <span>Total Tagihan</span>
+                        <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+                          {formatRupiah(totals.grandTotal)}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          backgroundColor: '#071A2B',
+                          color: '#FFFFFF',
+                          borderRadius: '8px',
+                          padding: '11px 14px',
+                          marginTop: '6px',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', color: '#CBD5E1' }}>
+                          DITERIMA SEKARANG
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '15px',
+                            fontWeight: 800,
+                            color: '#FFFFFF',
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                          }}
+                        >
+                          {formatRupiah(totals.paidAmount)}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                          padding: '8px 4px 2px 4px',
+                          color: totals.remainingAmount > 0 ? '#B45309' : '#166534',
+                        }}
+                      >
+                        <span>Sisa Pembayaran</span>
+                        <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+                          {totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : 'Rp 0 (Lunas)'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Notes, Official Rubber Stamp (LUNAS / DP) & Electronic Signature */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '16px',
+                      paddingTop: '18px',
+                      borderTop: '1px solid #E2E8F0',
+                    }}
+                  >
+                    {/* Notes */}
+                    <div style={{ width: '40%', alignSelf: 'flex-start' }}>
+                      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '6px' }}>
+                        CATATAN / KETERANGAN
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.6 }}>
+                        {formData.notes.trim() ||
+                          'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).'}
+                      </div>
+                    </div>
+
+                    {/* Official Tilted Rubber Stamp LUNAS / DP */}
+                    <div style={{ width: '25%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                      <div
+                        style={{
+                          transform: 'rotate(-11deg)',
+                          border: `3px solid ${stampVisualStyle.borderColor}`,
+                          borderRadius: '10px',
+                          padding: '4px',
+                          backgroundColor: stampVisualStyle.backgroundColor,
+                          opacity: 0.92,
+                        }}
+                      >
+                        <div
+                          style={{
+                            border: `1px solid ${stampVisualStyle.borderColor}`,
+                            borderRadius: '6px',
+                            padding: '7px 14px',
+                            textAlign: 'center',
+                            minWidth: '128px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: '20px',
+                              fontWeight: 900,
+                              letterSpacing: '0.1em',
+                              color: stampVisualStyle.color,
+                              lineHeight: 1.05,
+                            }}
+                          >
+                            {stampVisualStyle.title}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '8.5px',
+                              fontWeight: 800,
+                              letterSpacing: '0.08em',
+                              color: stampVisualStyle.color,
+                              marginTop: '4px',
+                            }}
+                          >
+                            {stampVisualStyle.sub}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '8px',
+                              fontWeight: 700,
+                              color: stampVisualStyle.color,
+                              marginTop: '1px',
+                            }}
+                          >
+                            {formatTanggalIndonesia(formData.receiptDate)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Electronic Signature Block */}
+                    <div style={{ width: '32%', textAlign: 'center' }}>
+                      <div style={{ fontSize: '11.5px', color: '#475569' }}>
+                        Malang, {formatTanggalIndonesia(formData.receiptDate)}
+                      </div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                        Penerima Pembayaran,
+                      </div>
+
+                      <div
+                        style={{
+                          height: '66px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          margin: '4px 0',
+                        }}
+                      >
+                        <img
+                          src={ELECTRONIC_SIGNATURE_PATH}
+                          alt="Tanda Tangan Elektronik"
+                          style={{
+                            maxHeight: '60px',
+                            maxWidth: '160px',
+                            width: 'auto',
+                            height: 'auto',
+                            objectFit: 'contain',
+                            display: 'block',
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ borderTop: '1px solid #94A3B8', paddingTop: '6px' }}>
+                        <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                          {formData.issuerName.trim() || 'Admin WisataBromo.co'}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                          {formData.issuerTitle.trim() || 'PT Global Travel Healing'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Syarat & Ketentuan Penting */}
+                  <div
+                    style={{
+                      marginTop: '20px',
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '8px',
+                      padding: '14px 16px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 800,
+                        letterSpacing: '0.06em',
+                        color: '#0F172A',
+                        marginBottom: '8px',
+                      }}
+                    >
+                      SYARAT &amp; KETENTUAN PENTING:
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: '#334155', lineHeight: 1.55 }}>
+                      {KWITANSI_TERMS.map((term, index) => (
+                        <div key={index} style={{ marginBottom: index === KWITANSI_TERMS.length - 1 ? '0px' : '4px' }}>
+                          {term}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Receipt Footer Strip */}
+                <div
+                  style={{
+                    backgroundColor: '#F8FAFC',
+                    borderTop: '1px solid #E2E8F0',
+                    padding: '10px 28px',
+                    textAlign: 'center',
+                    fontSize: '10.5px',
+                    color: '#64748B',
+                  }}
+                >
+                  WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+};

@@ -205,6 +205,20 @@ export const Footer: React.FC = () => {
               <ExternalLink className="w-2.5 h-2.5" />
             </a>
             <span aria-hidden="true">·</span>
+            <a
+              href="/kwitansi"
+              onClick={(e) => {
+                e.preventDefault();
+                if (window.location.pathname !== '/kwitansi') {
+                  window.history.pushState({}, '', '/kwitansi');
+                }
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="hover:text-[#FFF700] text-[#B8C6D4] flex items-center gap-1 font-semibold"
+            >
+              <span>Kwitansi</span>
+            </a>
+            <span aria-hidden="true">·</span>
             <a href="#admin" className="hover:text-[#FFF700] text-[#B8C6D4] flex items-center gap-1 font-semibold">
               <span>{t('footer.adminPortal', 'Admin Portal')}</span>
             </a>
