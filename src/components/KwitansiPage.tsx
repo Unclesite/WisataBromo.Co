@@ -66,6 +66,7 @@ interface CalculatorState {
   addonPicnicEnabled: boolean;
   addonPicnicPackageId: string;
   addonPicnicPax: number;
+  addonPicnicLocationId: string;
 }
 
 const TOUR_SELECT_OPTIONS = TOUR_PACKAGES.filter((p) => p.id !== 'bromo-picnic-savana');
@@ -168,9 +169,10 @@ function buildCalculatedItems(
     const loc = PICNIC_LOCATIONS.find((l) => l.id === calc.picnicLocationId);
     const locFee = loc?.transportFee ?? 0;
     if (loc && locFee > 0) {
+      const locDisplay = loc.id === 'widodaren' ? 'View Widodaren' : loc.name;
       items.push({
         id: 'calc-picnic-location',
-        description: `Biaya Spot Lokasi Piknik — ${loc.name}`,
+        description: `Biaya Spot Lokasi Piknik — ${locDisplay}`,
         qty: 1,
         unitPrice: locFee,
         source: 'location',
@@ -388,6 +390,19 @@ function buildCalculatedItems(
       unitPrice: picnicAddonPkg.pricePerPax,
       source: 'picnic',
     });
+
+    const addonLoc = PICNIC_LOCATIONS.find((l) => l.id === calc.addonPicnicLocationId);
+    const addonLocFee = addonLoc?.transportFee ?? 0;
+    if (addonLoc && addonLocFee > 0) {
+      const addonLocDisplay = addonLoc.id === 'widodaren' ? 'View Widodaren' : addonLoc.name;
+      items.push({
+        id: 'addon-picnic-location',
+        description: `Spot Lokasi Piknik — ${addonLocDisplay}`,
+        qty: 1,
+        unitPrice: addonLocFee,
+        source: 'location',
+      });
+    }
   }
 
   // Preserve custom manually added rows
@@ -415,6 +430,7 @@ function createInitialCalculator(): CalculatorState {
     addonPicnicEnabled: false,
     addonPicnicPackageId: 'paket-3',
     addonPicnicPax: 4,
+    addonPicnicLocationId: 'view-bromo',
   };
 }
 
@@ -1258,7 +1274,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   >
                     {PICNIC_LOCATIONS.map((loc) => (
                       <option key={loc.id} value={loc.id}>
-                        {loc.name} (+{formatRupiah(loc.transportFee ?? 0)})
+                        {loc.id === 'widodaren' ? 'View Widodaren' : loc.name} (+{formatRupiah(loc.transportFee ?? 0)})
                       </option>
                     ))}
                     <option value="none">Tanpa Biaya Tambahan Lokasi (Rp 0)</option>
@@ -1380,40 +1396,86 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   </label>
                   {calcState.addonPicnicEnabled && (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-                      <div className="sm:col-span-8">
-                        <select
-                          value={calcState.addonPicnicPackageId}
-                          onChange={(e) =>
-                            applyCalculatorUpdate((prev) => ({
-                              ...prev,
-                              addonPicnicPackageId: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
-                        >
-                          {PICNIC_PACKAGES.map((pPkg) => (
-                            <option key={pPkg.id} value={pPkg.id}>
-                              {pPkg.name} ({formatRupiah(pPkg.pricePerPax)}/pax)
-                            </option>
-                          ))}
-                        </select>
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-8">
+                          <select
+                            value={calcState.addonPicnicPackageId}
+                            onChange={(e) =>
+                              applyCalculatorUpdate((prev) => ({
+                                ...prev,
+                                addonPicnicPackageId: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                          >
+                            {PICNIC_PACKAGES.map((pPkg) => (
+                              <option key={pPkg.id} value={pPkg.id}>
+                                {pPkg.name} ({formatRupiah(pPkg.pricePerPax)}/pax)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-4 flex items-center gap-1.5">
+                          <span className="text-[11px] text-slate-500 shrink-0">Pax:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={calcState.addonPicnicPax}
+                            onChange={(e) =>
+                              applyCalculatorUpdate((prev) => ({
+                                ...prev,
+                                addonPicnicPax: Math.max(1, Number(e.target.value) || 1),
+                              }))
+                            }
+                            className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900"
+                          />
+                        </div>
                       </div>
-                      <div className="sm:col-span-4 flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-500 shrink-0">Pax:</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={100}
-                          value={calcState.addonPicnicPax}
-                          onChange={(e) =>
-                            applyCalculatorUpdate((prev) => ({
-                              ...prev,
-                              addonPicnicPax: Math.max(1, Number(e.target.value) || 1),
-                            }))
-                          }
-                          className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900"
-                        />
+
+                      {/* Spot Lokasi / View Piknik (View Bromo 150rb / View Widodaren 200rb) */}
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
+                          Pilih Spot View Piknik
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: 'view-bromo', title: 'View Bromo', price: '+150rb' },
+                              { id: 'widodaren', title: 'View Widodaren', price: '+200rb' },
+                              { id: 'none', title: 'Tanpa View', price: 'Rp 0' },
+                            ] as const
+                          ).map((spot) => {
+                            const active = calcState.addonPicnicLocationId === spot.id;
+                            return (
+                              <button
+                                key={spot.id}
+                                type="button"
+                                onClick={() =>
+                                  applyCalculatorUpdate((prev) => ({
+                                    ...prev,
+                                    addonPicnicLocationId: spot.id,
+                                  }))
+                                }
+                                className={`px-2 py-2 rounded-lg border text-center transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                                    : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                                }`}
+                              >
+                                <div className="text-[11px] font-bold leading-tight">{spot.title}</div>
+                                <div
+                                  className={`text-[10px] font-mono mt-0.5 ${
+                                    active ? 'text-sky-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {spot.price}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   )}
