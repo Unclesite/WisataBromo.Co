@@ -207,9 +207,11 @@ async function loadImageAsDataUrl(src: string): Promise<{ dataUrl: string; width
   }
 }
 
-export function computeKwitansiSecurityCode(data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>): string {
+function hashReceiptPayload(
+  data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>
+) {
   const payload = [
-    'GTH-WB-SEAL-2026',
+    'GTH-WB-SEAL-V2-2026',
     data.receiptNumber.trim().toUpperCase(),
     data.receiptDate,
     data.customerName.trim().toUpperCase(),
@@ -220,16 +222,48 @@ export function computeKwitansiSecurityCode(data: Pick<KwitansiData, 'receiptNum
 
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
+  let h3 = 0x243f6a88;
   for (let i = 0; i < payload.length; i++) {
     const ch = payload.charCodeAt(i);
     h1 ^= ch;
     h1 = Math.imul(h1, 0x01000193);
-    h2 ^= ch + ((i + 1) * 31);
+    h2 ^= ch + (i + 1) * 31;
     h2 = Math.imul(h2, 0x85ebca6b);
+    h3 ^= (ch << 3) ^ (i * 17);
+    h3 = Math.imul(h3, 0xc2b2ae35);
   }
-  const part1 = ((h1 >>> 0) % 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  const part2 = ((h2 >>> 0) % 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  return `WB-${part1}-${part2}`;
+  const u1 = h1 >>> 0;
+  const u2 = h2 >>> 0;
+  const u3 = h3 >>> 0;
+
+  const part1 = (u1 % 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  const part2 = (u2 % 0xffff).toString(16).toUpperCase().padStart(4, '0');
+
+  // Generate 55 deterministic bits for the 5x11 micro security matrix
+  const bits: number[] = [];
+  let seed = u1 ^ u2 ^ u3;
+  for (let i = 0; i < 55; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    bits.push((seed >>> 28) & 1);
+  }
+
+  // Deterministic slight organic stamp tilt between -15.5 deg and -9.5 deg
+  const tiltDeg = -15.5 + ((u3 % 600) / 100);
+
+  return {
+    code: `WB-${part1}-${part2}`,
+    bits,
+    u1,
+    u2,
+    u3,
+    tiltDeg,
+  };
+}
+
+export function computeKwitansiSecurityCode(
+  data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>
+): string {
+  return hashReceiptPayload(data).code;
 }
 
 function drawArcText(
@@ -259,12 +293,82 @@ function drawArcText(
   });
 }
 
+function drawFullCircleMicroText(
+  ctx: CanvasRenderingContext2D,
+  phrase: string,
+  radius: number
+) {
+  const repeated = `${phrase}${phrase}${phrase}`;
+  const chars = Array.from(repeated);
+  const step = (Math.PI * 2) / chars.length;
+  chars.forEach((ch, idx) => {
+    const angle = idx * step;
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.translate(0, -radius);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+  });
+}
+
+function drawBromoCalderaEmblem(
+  ctx: CanvasRenderingContext2D,
+  primaryInk: string,
+  accentInk: string
+) {
+  ctx.save();
+  ctx.translate(0, -112);
+
+  // Subtle sunrise rays behind Mount Bromo peaks
+  ctx.strokeStyle = accentInk;
+  ctx.lineWidth = 1.6;
+  for (let i = -4; i <= 4; i++) {
+    const angle = -Math.PI / 2 + i * 0.24;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(angle) * 16, Math.sin(angle) * 16 + 8);
+    ctx.lineTo(Math.cos(angle) * 32, Math.sin(angle) * 32 + 8);
+    ctx.stroke();
+  }
+
+  // Rising sun arc
+  ctx.strokeStyle = primaryInk;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 8, 12, Math.PI * 1.08, Math.PI * 1.92);
+  ctx.stroke();
+
+  // Dual-peak silhouette: Mount Batok + Mount Bromo caldera + Semeru ridge
+  ctx.strokeStyle = primaryInk;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-48, 18);
+  ctx.lineTo(-27, -2); // Batok peak
+  ctx.lineTo(-14, 9);
+  ctx.lineTo(-3, -6); // Bromo crater left rim
+  ctx.lineTo(6, -4); // Crater depression
+  ctx.lineTo(13, -10); // Semeru distant peak
+  ctx.lineTo(28, 7);
+  ctx.lineTo(48, 18);
+  ctx.stroke();
+
+  // Base contour line
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-54, 22);
+  ctx.lineTo(54, 22);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 export function createSecurityStampDataUrl(
   data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>
 ): string | null {
   try {
     if (typeof document === 'undefined') return null;
-    const size = 520;
+    const size = 640;
     const cx = size / 2;
     const cy = size / 2;
     const canvas = document.createElement('canvas');
@@ -273,55 +377,66 @@ export function createSecurityStampDataUrl(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
+    const hash = hashReceiptPayload(data);
+
+    // Dual-tone security ink system: corporate navy seal + status semantic ink
+    const navyInk = 'rgba(7, 26, 43, 0.86)';
+    const navySoft = 'rgba(7, 26, 43, 0.24)';
+
     const palette =
       data.status === 'LUNAS'
         ? {
-            ink: 'rgba(21, 128, 61, 0.88)',
-            soft: 'rgba(21, 128, 61, 0.22)',
-            tint: 'rgba(21, 128, 61, 0.05)',
-            bannerFill: 'rgba(255, 255, 255, 0.86)',
+            ink: 'rgba(15, 118, 82, 0.92)',
+            soft: 'rgba(15, 118, 82, 0.26)',
+            faint: 'rgba(15, 118, 82, 0.065)',
+            ribbonFill: 'rgba(255, 255, 255, 0.68)',
             title: 'LUNAS',
             subTitle: 'PEMBAYARAN SAH',
           }
         : data.status === 'DP'
         ? {
-            ink: 'rgba(180, 83, 9, 0.90)',
-            soft: 'rgba(180, 83, 9, 0.22)',
-            tint: 'rgba(180, 83, 9, 0.055)',
-            bannerFill: 'rgba(255, 255, 255, 0.88)',
+            ink: 'rgba(180, 83, 9, 0.93)',
+            soft: 'rgba(180, 83, 9, 0.27)',
+            faint: 'rgba(180, 83, 9, 0.07)',
+            ribbonFill: 'rgba(255, 255, 255, 0.70)',
             title: 'DP',
             subTitle: 'UANG MUKA SAH',
           }
         : {
-            ink: 'rgba(3, 105, 161, 0.88)',
-            soft: 'rgba(3, 105, 161, 0.22)',
-            tint: 'rgba(3, 105, 161, 0.05)',
-            bannerFill: 'rgba(255, 255, 255, 0.88)',
+            ink: 'rgba(3, 105, 161, 0.92)',
+            soft: 'rgba(3, 105, 161, 0.26)',
+            faint: 'rgba(3, 105, 161, 0.065)',
+            ribbonFill: 'rgba(255, 255, 255, 0.68)',
             title: 'CICILAN',
             subTitle: 'PEMBAYARAN SAH',
           };
 
-    const securityCode = computeKwitansiSecurityCode(data);
     const adminTag = data.adminKey === 'fila' ? 'ADM: FILA' : 'ADM: ACHMAD';
+    const receiptShort = (data.receiptNumber || '').trim().slice(-6).toUpperCase() || '0000';
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate((-13 * Math.PI) / 180);
+    ctx.rotate((hash.tiltDeg * Math.PI) / 180);
 
-    // Subtle circular tint
-    ctx.fillStyle = palette.tint;
+    // 1. Subtle radial tint
+    const grad = ctx.createRadialGradient(0, 0, 30, 0, 0, 275);
+    grad.addColorStop(0, palette.faint);
+    grad.addColorStop(0.75, 'rgba(7, 26, 43, 0.03)');
+    grad.addColorStop(1, 'rgba(7, 26, 43, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, 212, 0, Math.PI * 2);
+    ctx.arc(0, 0, 275, 0, Math.PI * 2);
     ctx.fill();
 
-    // Anti-counterfeit Guilloché Rosette Security Pattern (fine harmonic spirograph wave)
+    // 2. Triple-Layer Banknote Guilloché Lattice (virtually impossible to redraw by hand)
+    const steps = 960;
+    // Outer rosette curve A
     ctx.strokeStyle = palette.soft;
-    ctx.lineWidth = 1.35;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    const steps = 720;
     for (let i = 0; i <= steps; i++) {
       const t = (i / steps) * Math.PI * 2;
-      const r = 132 + 16 * Math.sin(18 * t) + 7 * Math.cos(36 * t);
+      const r = 162 + 19 * Math.sin(24 * t) + 7 * Math.cos(48 * t);
       const x = r * Math.cos(t);
       const y = r * Math.sin(t);
       if (i === 0) ctx.moveTo(x, y);
@@ -330,11 +445,13 @@ export function createSecurityStampDataUrl(
     ctx.closePath();
     ctx.stroke();
 
-    // Secondary inner harmonic wave
+    // Counter-phase rosette curve B (creates interlocking braided weave)
+    ctx.strokeStyle = navySoft;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     for (let i = 0; i <= steps; i++) {
       const t = (i / steps) * Math.PI * 2;
-      const r = 98 + 9 * Math.cos(12 * t);
+      const r = 162 + 19 * Math.sin(24 * t + Math.PI / 24) - 6 * Math.cos(36 * t);
       const x = r * Math.cos(t);
       const y = r * Math.sin(t);
       if (i === 0) ctx.moveTo(x, y);
@@ -343,83 +460,224 @@ export function createSecurityStampDataUrl(
     ctx.closePath();
     ctx.stroke();
 
-    // Outer micro-serrated security gear ring (72 radial security ticks)
-    ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 2.2;
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * Math.PI * 2;
-      const innerR = i % 3 === 0 ? 202 : 206;
-      const outerR = 216;
+    // Inner fine harmonic wave C
+    ctx.strokeStyle = palette.soft;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      const r = 122 + 10 * Math.cos(18 * t) + 4 * Math.sin(36 * t);
+      const x = r * Math.cos(t);
+      const y = r * Math.sin(t);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Anti-scan fine radial sunburst hairlines in inner seal
+    ctx.strokeStyle = 'rgba(7, 26, 43, 0.08)';
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 58, Math.sin(a) * 58);
+      ctx.lineTo(Math.cos(a) * 182, Math.sin(a) * 182);
+      ctx.stroke();
+    }
+
+    // 3. 96-Tooth Security Gear Rim with Hash-Seeded Verification Notches
+    const notchA = hash.u1 % 96;
+    const notchB = (notchA + 31) % 96;
+    const notchC = (notchA + 63) % 96;
+    for (let i = 0; i < 96; i++) {
+      // Intentional deterministic security micro-gaps bound to receipt hash
+      if (i === notchA || i === notchB || i === notchC) continue;
+      const a = (i / 96) * Math.PI * 2;
+      const isMajor = i % 4 === 0;
+      const innerR = isMajor ? 255 : 261;
+      const outerR = isMajor ? 275 : 271;
+      ctx.strokeStyle = isMajor ? navyInk : palette.ink;
+      ctx.lineWidth = isMajor ? 2.5 : 1.7;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
       ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
       ctx.stroke();
     }
 
-    // Double outer & inner official seal rings
+    // 4. Outer Corporate Double Frame (Dual-Tone Navy + Status Ink)
+    ctx.strokeStyle = navyInk;
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 250, 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 200, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 190, 0, Math.PI * 2);
-    ctx.stroke();
-
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(0, 0, 148, 0, Math.PI * 2);
+    ctx.arc(0, 0, 240, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Curved perimeter text
-    ctx.fillStyle = palette.ink;
+    // 5. 360-degree Micro-Print Anti-Counterfeit Channel
+    ctx.fillStyle = navyInk;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '800 19px "Plus Jakarta Sans", Arial, sans-serif';
-    drawArcText(ctx, '★ PT GLOBAL TRAVEL HEALING ★', 169, -Math.PI * 0.43, Math.PI * 0.43, false);
+    ctx.font = '800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    drawFullCircleMicroText(ctx, 'WISATABROMO.CO•PTGLOBALTRAVELHEALING•ASLI•', 231);
 
-    ctx.font = '800 17px "Plus Jakarta Sans", Arial, sans-serif';
-    drawArcText(ctx, '• WISATABROMO.CO • VERIFIED •', 169, Math.PI * 0.56, Math.PI * 1.44, true);
-
-    // Date & Admin Verification inside upper/lower inner seal
-    ctx.font = '800 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(formatTanggalIndonesia(data.receiptDate).toUpperCase(), 0, -78);
-
-    ctx.font = '800 14px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(adminTag, 0, 68);
-    ctx.font = '900 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(securityCode, 0, 90);
-
-    // Central Official Status Ribbon Banner
-    const bw = 372;
-    const bh = 96;
-    ctx.fillStyle = palette.bannerFill;
+    // Middle & Inner Structural Seal Rings
+    ctx.strokeStyle = navyInk;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(-bw / 2, -bh / 2 - 4, bw, bh, 12);
-    ctx.fill();
+    ctx.arc(0, 0, 222, 0, Math.PI * 2);
+    ctx.stroke();
 
     ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(-bw / 2, -bh / 2 - 4, bw, bh, 12);
+    ctx.arc(0, 0, 184, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = navySoft;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(-bw / 2 + 7, -bh / 2 + 3, bw - 14, bh - 14, 7);
+    ctx.arc(0, 0, 177, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.setLineDash([]);
 
-    // Main Status Text
+    // 6. Curved Official Corporate Ring Typography
+    ctx.fillStyle = navyInk;
+    ctx.font = '800 20px "Plus Jakarta Sans", Arial, sans-serif';
+    drawArcText(ctx, '★ PT GLOBAL TRAVEL HEALING ★', 203, -Math.PI * 0.44, Math.PI * 0.44, false);
+
     ctx.fillStyle = palette.ink;
-    ctx.font = data.status === 'CICILAN' ? '900 44px "Plus Jakarta Sans", Arial, sans-serif' : '900 54px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.font = '800 18.5px "Plus Jakarta Sans", Arial, sans-serif';
+    drawArcText(ctx, '• WISATABROMO.CO • OFFICIAL SEAL •', 203, Math.PI * 0.56, Math.PI * 1.44, true);
+
+    // 7. Upper Inner Dome: Custom Engraved Mount Bromo Caldera Emblem + Receipt Date
+    drawBromoCalderaEmblem(ctx, navyInk, palette.ink);
+
+    ctx.fillStyle = navyInk;
+    ctx.font = '800 15.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(formatTanggalIndonesia(data.receiptDate).toUpperCase(), 0, -76);
+
+    // 8. Lower Inner Dome: Admin Code + Deterministic 5x11 2D Security Matrix + Unique Hash Serial
+    ctx.fillStyle = navyInk;
+    ctx.font = '800 14.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(`${adminTag} · #${receiptShort}`, 0, 74);
+
+    // 5x11 Deterministic Binary Verification Matrix (unique cryptographic fingerprint)
+    const cols = 11;
+    const rows = 5;
+    const cell = 6.2;
+    const gap = 2.2;
+    const matrixW = cols * cell + (cols - 1) * gap;
+    const startX = -matrixW / 2;
+    const startY = 88;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const bit = hash.bits[r * cols + c];
+        const isCornerFinder =
+          (r === 0 && (c === 0 || c === cols - 1)) ||
+          (r === rows - 1 && (c === 0 || c === cols - 1));
+        if (bit === 1 || isCornerFinder) {
+          ctx.fillStyle = isCornerFinder ? navyInk : palette.ink;
+          ctx.fillRect(
+            startX + c * (cell + gap),
+            startY + r * (cell + gap),
+            cell,
+            cell
+          );
+        }
+      }
+    }
+
+    ctx.fillStyle = palette.ink;
+    ctx.font = '900 15.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(hash.code, 0, 144);
+
+    // 9. Translucent Double-Framed Notched Central Status Ribbon (lets signature bleed through naturally)
+    const bw = 460;
+    const bh = 114;
+    const bx = -bw / 2;
+    const by = -bh / 2 - 4;
+    const chamfer = 16;
+
+    const drawChamferedRect = (x: number, y: number, w: number, h: number, cut: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + cut, y);
+      ctx.lineTo(x + w - cut, y);
+      ctx.lineTo(x + w, y + cut);
+      ctx.lineTo(x + w, y + h - cut);
+      ctx.lineTo(x + w - cut, y + h);
+      ctx.lineTo(x + cut, y + h);
+      ctx.lineTo(x, y + h - cut);
+      ctx.lineTo(x, y + cut);
+      ctx.closePath();
+    };
+
+    ctx.fillStyle = palette.ribbonFill;
+    drawChamferedRect(bx, by, bw, bh, chamfer);
+    ctx.fill();
+
+    // Outer ribbon frame (Status ink)
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 6;
+    drawChamferedRect(bx, by, bw, bh, chamfer);
+    ctx.stroke();
+
+    // Inner pinstripe frame (Corporate Navy dual-tone)
+    ctx.strokeStyle = navyInk;
+    ctx.lineWidth = 2;
+    drawChamferedRect(bx + 9, by + 9, bw - 18, bh - 18, chamfer - 4);
+    ctx.stroke();
+
+    // Left & Right Security Diamond Anchors inside ribbon
+    const drawDiamond = (dx: number, dy: number, r: number) => {
+      ctx.fillStyle = navyInk;
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - r);
+      ctx.lineTo(dx + r, dy);
+      ctx.lineTo(dx, dy + r);
+      ctx.lineTo(dx - r, dy);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawDiamond(bx + 32, by + bh / 2, 7.5);
+    drawDiamond(bx + bw - 32, by + bh / 2, 7.5);
+
+    // Main Status Typography
+    ctx.fillStyle = palette.ink;
+    ctx.font =
+      data.status === 'CICILAN'
+        ? '900 52px "Plus Jakarta Sans", Arial, sans-serif'
+        : '900 64px "Plus Jakarta Sans", Arial, sans-serif';
     ctx.fillText(palette.title, 0, -14);
 
-    ctx.font = '800 15px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillText(palette.subTitle, 0, 22);
+    ctx.fillStyle = navyInk;
+    ctx.font = '800 16.5px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(`◆  ${palette.subTitle}  ◆`, 0, 29);
 
     ctx.restore();
+
+    // 10. Subtle Deterministic Wet-Ink Micro-Grain Pass (authentic stamped texture, zero flicker)
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    let speckSeed = (hash.u1 ^ 0x5f3759df) >>> 0;
+    for (let i = 0; i < 420; i++) {
+      speckSeed = (Math.imul(speckSeed, 1664525) + 1013904223) >>> 0;
+      const sx = (speckSeed % size);
+      speckSeed = (Math.imul(speckSeed, 1664525) + 1013904223) >>> 0;
+      const sy = (speckSeed % size);
+      const radius = 0.6 + ((speckSeed >>> 28) % 3) * 0.45;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
     return canvas.toDataURL('image/png');
   } catch {
     return null;
@@ -799,7 +1057,7 @@ export async function downloadKwitansiPDF(
     paidAmount: totals.paidAmount,
   });
   if (stampDataUrl) {
-    doc.addImage(stampDataUrl, 'PNG', sigCenterX - 34, y + 1.5, 30, 30);
+    doc.addImage(stampDataUrl, 'PNG', sigCenterX - 35, y + 0.5, 34, 34);
   }
 
   doc.setDrawColor(148, 163, 184);
@@ -868,11 +1126,29 @@ export async function downloadKwitansiPNG(element: HTMLElement, receiptNumber: s
     allowTaint: false,
     backgroundColor: '#ffffff',
     logging: false,
-    onclone: (clonedDoc) => {
+    windowWidth: 900,
+    onclone: (clonedDoc, clonedElement) => {
       // Remove Tailwind v4 stylesheets containing oklch/oklab rules inside cloned document
       // so html2canvas renders strictly from our inline hex styles on the receipt node.
       const styleTags = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
       styleTags.forEach((tag) => tag.remove());
+
+      // Strip responsive mobile preview scaling so downloaded PNG is always crisp full 680px width
+      const scaler = clonedDoc.querySelector('[data-kwitansi-preview-scaler="true"]') as HTMLElement | null;
+      if (scaler) {
+        scaler.style.transform = 'none';
+        scaler.style.width = '680px';
+      }
+      const frame = clonedDoc.querySelector('[data-kwitansi-preview-frame="true"]') as HTMLElement | null;
+      if (frame) {
+        frame.style.height = 'auto';
+        frame.style.overflow = 'visible';
+        frame.style.width = '680px';
+      }
+      if (clonedElement) {
+        clonedElement.style.width = '680px';
+        clonedElement.style.minWidth = '680px';
+      }
     },
   });
 

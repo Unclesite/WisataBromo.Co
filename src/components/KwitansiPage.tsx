@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Lock,
   Eye,
@@ -462,6 +462,53 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [exportFeedback, setExportFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const receiptRef = useRef<HTMLDivElement | null>(null);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [receiptNaturalHeight, setReceiptNaturalHeight] = useState(0);
+
+  // Ensure light full-bleed background & zero horizontal overflow on mobile while on /kwitansi
+  useEffect(() => {
+    const prevBodyBg = document.body.style.backgroundColor;
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevHtmlOverflowX = document.documentElement.style.overflowX;
+    document.body.style.backgroundColor = '#F8FAFC';
+    document.documentElement.style.backgroundColor = '#F8FAFC';
+    document.documentElement.style.overflowX = 'hidden';
+    return () => {
+      document.body.style.backgroundColor = prevBodyBg;
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.documentElement.style.overflowX = prevHtmlOverflowX;
+    };
+  }, []);
+
+  // Dynamically scale the 680px receipt preview to fit narrow mobile screens cleanly
+  useEffect(() => {
+    if (!authToken) return;
+    const container = previewContainerRef.current;
+    const sheet = receiptRef.current;
+    if (!container || !sheet) return;
+
+    const updateMetrics = () => {
+      const availableW = container.clientWidth;
+      if (availableW > 0) {
+        setPreviewScale(Math.min(1, availableW / 680));
+      }
+      const h = sheet.offsetHeight;
+      if (h > 0) {
+        setReceiptNaturalHeight(h);
+      }
+    };
+
+    updateMetrics();
+    const ro = new ResizeObserver(updateMetrics);
+    ro.observe(container);
+    ro.observe(sheet);
+    window.addEventListener('resize', updateMetrics);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateMetrics);
+    };
+  }, [authToken]);
 
   const totals = useMemo(() => computeKwitansiTotals(formData), [formData]);
   const displayTerbilang = useMemo(() => {
@@ -725,9 +772,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   // Locked Screen (Password Gate)
   if (!authToken) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col justify-between px-4 py-8">
+      <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col justify-between px-4 py-8">
         <div className="max-w-md w-full mx-auto my-auto">
-          <div className="bg-white border border-neutral-200 rounded-2xl p-7 sm:p-8 shadow-sm">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 shadow-sm">
             <div className="flex items-center justify-between mb-6 pb-5 border-b border-neutral-100">
               <img
                 src={topLogoImg || '/wisatabromo-top-logo.png'}
@@ -821,41 +868,43 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const tripDateDisplayLabel = formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col">
-      {/* Top Workspace Header */}
-      <header className="sticky top-0 z-30 bg-white border-b border-neutral-200">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col">
+      {/* Top Workspace Header — Compact & Zero-Overflow on Mobile */}
+      <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-neutral-200">
+        <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBackToHome}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-neutral-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Kembali ke Beranda"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1.5 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-neutral-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Beranda</span>
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline">WisataBromo.co</span>
+              <span className="text-slate-400 hidden sm:inline whitespace-nowrap">WisataBromo.co</span>
               <span className="text-slate-300 hidden sm:inline">/</span>
               <span className="font-bold text-slate-900 truncate">Kwitansi Resmi</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleResetForm}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Reset formulir kwitansi"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
               title="Reset formulir kwitansi"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Reset</span>
+              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden lg:inline">Reset</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadPng}
               disabled={isExportingPng}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ImageDown className="w-4 h-4 text-[#0996F5]" />
               <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
@@ -864,7 +913,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               type="button"
               onClick={handleDownloadPdf}
               disabled={isExportingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileDown className="w-4 h-4" />
               <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
@@ -872,10 +921,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             <button
               type="button"
               onClick={handleLockPage}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Kunci halaman kwitansi"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
               title="Kunci halaman kwitansi"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Kunci</span>
             </button>
           </div>
@@ -883,10 +933,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       </header>
 
       {/* Main Split Workspace */}
-      <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+      <main className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 pt-4 sm:py-6 pb-24 md:pb-8 flex-1 min-w-0">
         {exportFeedback && (
           <div
-            className={`mb-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+            className={`mb-4 sm:mb-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm font-medium ${
               exportFeedback.type === 'success'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                 : 'border-red-200 bg-red-50 text-red-700'
@@ -901,19 +951,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* LEFT: Structured Receipt Editor + Calculator */}
-          <section className="lg:col-span-5 xl:col-span-5 space-y-5">
+          <section className="lg:col-span-5 xl:col-span-5 space-y-4 sm:space-y-5 min-w-0">
             {/* Block 1: Identitas & Stempel Status */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-5">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-bold text-slate-900">1. Identitas & Stempel Kwitansi</h2>
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-sm font-bold text-slate-900">1. Identitas &amp; Stempel Kwitansi</h2>
                 <button
                   type="button"
                   onClick={() =>
                     setFormData((prev) => ({ ...prev, receiptNumber: generateReceiptNumber() }))
                   }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0996F5] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0996F5] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>Buat Nomor Baru</span>
@@ -982,11 +1032,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
 
             {/* Block 2: Kalkulator Paket, Jadwal Sunrise/Panorama & Add-on */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Calculator className="w-4 h-4 text-[#0996F5]" />
-                  <h2 className="text-sm font-bold text-slate-900">2. Pilih Paket & Kalkulator Otomatis</h2>
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calculator className="w-4 h-4 text-[#0996F5] shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-900">2. Pilih Paket &amp; Kalkulator Otomatis</h2>
                 </div>
               </div>
 
@@ -1032,34 +1082,34 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </div>
 
               {/* Tanggal Sunrise / Panorama Selector */}
-              <div className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-700">
+              <div className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-3 sm:p-3.5 space-y-3">
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700">
                     Pilih Jenis Tanggal
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => handleTripDateTypeChange('sunrise')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
                         formData.tripDateType === 'sunrise'
                           ? 'bg-[#071A2B] text-white border-[#071A2B]'
                           : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
                       }`}
                     >
-                      <Sun className="w-3.5 h-3.5" />
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
                       <span>Tanggal Sunrise</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleTripDateTypeChange('panorama')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
                         formData.tripDateType === 'panorama'
                           ? 'bg-[#071A2B] text-white border-[#071A2B]'
                           : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
                       }`}
                     >
-                      <Mountain className="w-3.5 h-3.5" />
+                      <Mountain className="w-3.5 h-3.5 shrink-0" />
                       <span>Tanggal Panorama</span>
                     </button>
                   </div>
@@ -1330,8 +1380,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   </label>
                   {calcState.addonPicnicEnabled && (
-                    <div className="grid grid-cols-12 gap-2 pt-1">
-                      <div className="col-span-8">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                      <div className="sm:col-span-8">
                         <select
                           value={calcState.addonPicnicPackageId}
                           onChange={(e) =>
@@ -1340,7 +1390,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                               addonPicnicPackageId: e.target.value,
                             }))
                           }
-                          className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
                         >
                           {PICNIC_PACKAGES.map((pPkg) => (
                             <option key={pPkg.id} value={pPkg.id}>
@@ -1349,8 +1399,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           ))}
                         </select>
                       </div>
-                      <div className="col-span-4 flex items-center gap-1">
-                        <span className="text-[11px] text-slate-500">Pax:</span>
+                      <div className="sm:col-span-4 flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500 shrink-0">Pax:</span>
                         <input
                           type="number"
                           min={1}
@@ -1362,7 +1412,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                               addonPicnicPax: Math.max(1, Number(e.target.value) || 1),
                             }))
                           }
-                          className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs font-mono tabular-nums text-slate-900"
+                          className="w-full rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900"
                         />
                       </div>
                     </div>
@@ -1372,8 +1422,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
 
             {/* Block 3: Data Pelanggan */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-5">
-              <h2 className="text-sm font-bold text-slate-900 mb-4">3. Data Pelanggan & Titik Start</h2>
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
+              <h2 className="text-sm font-bold text-slate-900 mb-4">3. Data Pelanggan &amp; Titik Start</h2>
               <div className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1429,10 +1479,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
 
             {/* Block 4: Editable Item & Manual Price Table */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-5">
-              <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">4. Rincian Item & Edit Harga Manual</h2>
+                  <h2 className="text-sm font-bold text-slate-900">4. Rincian Item &amp; Edit Harga Manual</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Semua nominal hasil kalkulator tetap bisa diubah manual kapan saja.
                   </p>
@@ -1484,8 +1534,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         />
                       </div>
 
-                      <div className="grid grid-cols-12 gap-2.5 items-end">
-                        <div className="col-span-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                        <div className="col-span-1 sm:col-span-3">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Qty
                           </label>
@@ -1499,7 +1549,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                             className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                           />
                         </div>
-                        <div className="col-span-5">
+                        <div className="col-span-1 sm:col-span-5">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Harga Satuan (Rp)
                           </label>
@@ -1512,9 +1562,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                             className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                           />
                         </div>
-                        <div className="col-span-4 text-right">
-                          <div className="text-[11px] font-semibold text-slate-500 mb-1">Subtotal</div>
-                          <div className="py-2 text-sm font-mono font-bold tabular-nums text-slate-900">
+                        <div className="col-span-2 sm:col-span-4 flex items-center justify-between sm:block sm:text-right pt-2 sm:pt-0 border-t border-neutral-200/80 sm:border-t-0">
+                          <div className="text-[11px] font-semibold text-slate-500 sm:mb-1">Subtotal</div>
+                          <div className="sm:py-2 text-sm font-mono font-bold tabular-nums text-slate-900">
                             {formatRupiah(rowTotal)}
                           </div>
                         </div>
@@ -1526,8 +1576,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
 
             {/* Block 5: Metode Pembayaran, Diskon & Nominal Diterima */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-              <h2 className="text-sm font-bold text-slate-900">5. Pembayaran, Diskon & Pengesahan</h2>
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-4">
+              <h2 className="text-sm font-bold text-slate-900">5. Pembayaran, Diskon &amp; Pengesahan</h2>
 
               {/* Payment Method Presets (BCA, E-Wallet, Cash) + Editable Field */}
               <div>
@@ -1625,7 +1675,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 )}
 
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                     <label className="text-xs font-semibold text-slate-700">
                       Nominal Diterima Sekarang (Rp)
                     </label>
@@ -1791,15 +1841,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           </section>
 
           {/* RIGHT: Live Official Receipt Preview + Export Bar */}
-          <section className="lg:col-span-7 xl:col-span-7 lg:sticky lg:top-22">
+          <section className="lg:col-span-7 xl:col-span-7 lg:sticky lg:top-22 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-900">Pratinjau Kwitansi Resmi</h2>
                 <p className="text-xs text-slate-500">
-                  Lengkap dengan kop logo putih, stempel {formData.status}, dan tanda tangan elektronik.
+                  Lengkap dengan kop logo putih, stempel keamanan {formData.status}, dan tanda tangan elektronik.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="hidden md:flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={handleDownloadPng}
@@ -1821,26 +1871,45 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </div>
             </div>
 
-            {/* Scrollable Frame for narrow screens so receipt keeps formal aspect ratio */}
-            <div className="overflow-x-auto pb-2">
-              {/*
-                IMPORTANT: Everything inside receiptRef uses explicit hex/rgba inline styles
-                (zero Tailwind v4 oklch/oklab dependencies) so html2canvas PNG export renders
-                cleanly and identically across all browsers.
-              */}
+            {/* Responsive Auto-Scaled Frame: Fits 100% full-width on Mobile with Zero Overflow */}
+            <div
+              ref={previewContainerRef}
+              data-kwitansi-preview-frame="true"
+              className="w-full overflow-hidden rounded-xl"
+              style={{
+                height:
+                  previewScale < 1 && receiptNaturalHeight > 0
+                    ? `${Math.ceil(receiptNaturalHeight * previewScale)}px`
+                    : 'auto',
+              }}
+            >
               <div
-                ref={receiptRef}
+                data-kwitansi-preview-scaler="true"
                 style={{
-                  minWidth: '680px',
-                  backgroundColor: '#FFFFFF',
-                  color: '#0F172A',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  overflow: 'hidden',
-                  fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-                  boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+                  width: previewScale < 1 ? '680px' : '100%',
+                  transform: previewScale < 1 ? `scale(${previewScale})` : 'none',
+                  transformOrigin: 'top left',
                 }}
               >
+                {/*
+                  IMPORTANT: Everything inside receiptRef uses explicit hex/rgba inline styles
+                  (zero Tailwind v4 oklch/oklab dependencies) so html2canvas PNG export renders
+                  cleanly and identically across all browsers.
+                */}
+                <div
+                  ref={receiptRef}
+                  style={{
+                    width: previewScale < 1 ? '680px' : '100%',
+                    minWidth: '680px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#0F172A',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                    boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+                  }}
+                >
                 {/* Receipt Header (Dark Navy Kop + High-Contrast White Logo) */}
                 <div
                   style={{
@@ -2213,14 +2282,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                             alt={`Stempel Resmi ${formData.status}`}
                             style={{
                               position: 'absolute',
-                              left: '8px',
-                              top: '-16px',
-                              width: '108px',
-                              height: '108px',
+                              left: '2px',
+                              top: '-22px',
+                              width: '120px',
+                              height: '120px',
                               objectFit: 'contain',
                               pointerEvents: 'none',
                               zIndex: 2,
-                              opacity: 0.92,
+                              opacity: 0.94,
                             }}
                           />
                         )}
@@ -2296,11 +2365,36 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 >
                   WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318
                 </div>
+                </div>
               </div>
             </div>
           </section>
         </div>
       </main>
+
+      {/* Mobile Sticky Bottom Action Bar (Thumb Zone) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={handleDownloadPng}
+            disabled={isExportingPng}
+            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-neutral-300 bg-white active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-slate-900 whitespace-nowrap transition-transform cursor-pointer"
+          >
+            <ImageDown className="w-4 h-4 text-[#0996F5] shrink-0" />
+            <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExportingPdf}
+            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#071A2B] active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-white whitespace-nowrap transition-transform cursor-pointer"
+          >
+            <FileDown className="w-4 h-4 shrink-0" />
+            <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 };
