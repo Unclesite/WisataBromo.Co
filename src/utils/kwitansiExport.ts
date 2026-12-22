@@ -4,6 +4,7 @@ import html2canvas from 'html2canvas';
 export type KwitansiStatus = 'LUNAS' | 'DP' | 'CICILAN';
 export type TripDateType = 'sunrise' | 'panorama';
 export type KwitansiAdminKey = 'achmad' | 'fila';
+export type KwitansiLang = 'id' | 'en' | 'zh';
 
 export interface KwitansiItem {
   id: string;
@@ -14,6 +15,7 @@ export interface KwitansiItem {
 }
 
 export interface KwitansiData {
+  language: KwitansiLang;
   receiptNumber: string;
   receiptDate: string; // YYYY-MM-DD
   status: KwitansiStatus;
@@ -35,6 +37,16 @@ export interface KwitansiData {
   issuerName: string;
   issuerTitle: string;
 }
+
+export const KWITANSI_LANGUAGE_OPTIONS: Array<{
+  code: KwitansiLang;
+  shortLabel: string;
+  label: string;
+}> = [
+  { code: 'id', shortLabel: 'ID', label: 'Indonesia' },
+  { code: 'en', shortLabel: 'EN', label: 'English' },
+  { code: 'zh', shortLabel: '中文', label: '中文' },
+];
 
 export const ADMIN_SIGNATURES: Record<
   KwitansiAdminKey,
@@ -58,18 +70,282 @@ export function getAdminSignaturePath(adminKey: KwitansiAdminKey): string {
   return ADMIN_SIGNATURES[adminKey]?.signaturePath || ADMIN_SIGNATURES.achmad.signaturePath;
 }
 
-export const KWITANSI_OFFICIAL_ACCOUNTS = [
-  'BANK BCA: 5200888415 a/n PT Global Travel Healing',
-  'E-WALLET DANA & OVO: 08113212318 a/n Achmad J',
-] as const;
+export const KWITANSI_PAYMENT_PRESETS: Record<
+  KwitansiLang,
+  Array<{ id: 'bca' | 'ewallet' | 'cash'; label: string; value: string }>
+> = {
+  id: [
+    {
+      id: 'bca',
+      label: 'TF Bank BCA',
+      value: 'Transfer Bank BCA (5200888415 a/n PT Global Travel Healing)',
+    },
+    {
+      id: 'ewallet',
+      label: 'E-Wallet',
+      value: 'E-Wallet DANA / OVO (08113212318 a/n Achmad J)',
+    },
+    {
+      id: 'cash',
+      label: 'Cash / Tunai',
+      value: 'Cash / Tunai',
+    },
+  ],
+  en: [
+    {
+      id: 'bca',
+      label: 'TF Bank BCA',
+      value: 'Bank Transfer BCA (5200888415 — PT Global Travel Healing)',
+    },
+    {
+      id: 'ewallet',
+      label: 'E-Wallet',
+      value: 'E-Wallet DANA / OVO (08113212318 — Achmad J)',
+    },
+    {
+      id: 'cash',
+      label: 'Cash / Tunai',
+      value: 'Cash Payment',
+    },
+  ],
+  zh: [
+    {
+      id: 'bca',
+      label: 'TF Bank BCA',
+      value: 'BCA 银行转账（5200888415 — PT Global Travel Healing）',
+    },
+    {
+      id: 'ewallet',
+      label: 'E-Wallet',
+      value: '电子钱包 DANA / OVO（08113212318 — Achmad J）',
+    },
+    {
+      id: 'cash',
+      label: 'Cash / Tunai',
+      value: '现金支付（Cash）',
+    },
+  ],
+};
 
-export const KWITANSI_TERMS = [
-  '1. DP di bayar saat pendaftaran.',
-  '2. Apabila terjadi pembatalan dari peserta maka DP dinyatakan hangus, Apabila terjadi pembatalan dari wisatabromo.co karena cuaca atau bencana alam atau kondisi lain dalam bentuk apapun maka DP di kembalikan 100%.',
-  '3. Ketentuan Sisa Pembayaran: Untuk keberangkatan Start Surabaya wajib dilunasi maksimal H-1 sebelum keberangkatan. Untuk Start Malang dan Basecamp Jeep (Tosari, Sukapura, Gubugklakah) pelunasan dapat dilakukan pada hari H saat penjemputan (khusus di luar periode High Season), sedangkan pada periode High Season wajib lunas maksimal H-2 sebelum keberangkatan.',
-  '4. Kwitansi ini adalah bukti pemesanan resmi yang dikonfirmasi oleh sistem WisataBromo.co.',
-  '5. Mohon persiapkan pakaian hangat (jaket tebal, sarung tangan, syal, masker) karena suhu fajar Bromo mencapai 2°C – 10°C.',
-] as const;
+export interface KwitansiLabels {
+  docTitle: string;
+  docSubtitle: string;
+  noPrefix: string;
+  filePrefix: string;
+  receivedFrom: string;
+  customerFallback: string;
+  guestFallback: string;
+  receiptDateLabel: string;
+  sunriseDateLabel: string;
+  panoramaDateLabel: string;
+  pickupPrefix: string;
+  statusBadge: Record<KwitansiStatus, string>;
+  stampText: Record<KwitansiStatus, { title: string; subTitle: string }>;
+  amountInWordsLabel: string;
+  itemsSectionTitle: string;
+  colNo: string;
+  colDesc: string;
+  colQty: string;
+  colUnitPrice: string;
+  colSubtotal: string;
+  paymentMethodLabel: string;
+  paymentFallback: string;
+  officialAccountsHeading: string;
+  officialAccounts: readonly [string, string];
+  subtotalLabel: string;
+  discountLabel: string;
+  grandTotalLabel: string;
+  amountReceivedLabel: string;
+  remainingBalanceLabel: string;
+  paidZeroLabel: string;
+  notesLabel: string;
+  defaultNote: string;
+  cityPrefix: string;
+  receiverRole: string;
+  termsHeading: string;
+  terms: readonly string[];
+  footerLine: string;
+}
+
+export const KWITANSI_LABELS: Record<KwitansiLang, KwitansiLabels> = {
+  id: {
+    docTitle: 'KWITANSI',
+    docSubtitle: 'TANDA TERIMA PEMBAYARAN',
+    noPrefix: 'No. ',
+    filePrefix: 'Kwitansi',
+    receivedFrom: 'SUDAH TERIMA DARI',
+    customerFallback: 'Nama Pelanggan / Instansi',
+    guestFallback: 'Pelanggan WisataBromo.co',
+    receiptDateLabel: 'TANGGAL KWITANSI',
+    sunriseDateLabel: 'Tanggal Sunrise',
+    panoramaDateLabel: 'Tanggal Panorama',
+    pickupPrefix: 'Start',
+    statusBadge: {
+      LUNAS: 'LUNAS',
+      DP: 'DP / UANG MUKA',
+      CICILAN: 'CICILAN',
+    },
+    stampText: {
+      LUNAS: { title: 'LUNAS', subTitle: 'PEMBAYARAN SAH' },
+      DP: { title: 'DP', subTitle: 'UANG MUKA SAH' },
+      CICILAN: { title: 'CICILAN', subTitle: 'PEMBAYARAN SAH' },
+    },
+    amountInWordsLabel: 'UANG SEJUMLAH (TERBILANG)',
+    itemsSectionTitle: 'UNTUK PEMBAYARAN / RINCIAN ITEM',
+    colNo: 'NO',
+    colDesc: 'DESKRIPSI PAKET / LAYANAN',
+    colQty: 'QTY',
+    colUnitPrice: 'HARGA SATUAN',
+    colSubtotal: 'SUBTOTAL',
+    paymentMethodLabel: 'METODE PEMBAYARAN',
+    paymentFallback: 'Transfer Bank BCA',
+    officialAccountsHeading: 'REKENING PEMBAYARAN RESMI WISATABROMO.CO:',
+    officialAccounts: [
+      'BANK BCA: 5200888415 a/n PT Global Travel Healing',
+      'E-WALLET DANA & OVO: 08113212318 a/n Achmad J',
+    ],
+    subtotalLabel: 'Subtotal Item',
+    discountLabel: 'Diskon / Potongan',
+    grandTotalLabel: 'Total Tagihan',
+    amountReceivedLabel: 'DITERIMA SEKARANG',
+    remainingBalanceLabel: 'Sisa Pembayaran',
+    paidZeroLabel: 'Rp 0 (Lunas)',
+    notesLabel: 'CATATAN / KETERANGAN',
+    defaultNote:
+      'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).',
+    cityPrefix: 'Malang, ',
+    receiverRole: 'Penerima Pembayaran,',
+    termsHeading: 'SYARAT & KETENTUAN PENTING:',
+    terms: [
+      '1. DP di bayar saat pendaftaran.',
+      '2. Apabila terjadi pembatalan dari peserta maka DP dinyatakan hangus, Apabila terjadi pembatalan dari wisatabromo.co karena cuaca atau bencana alam atau kondisi lain dalam bentuk apapun maka DP di kembalikan 100%.',
+      '3. Ketentuan Sisa Pembayaran: Untuk keberangkatan Start Surabaya wajib dilunasi maksimal H-1 sebelum keberangkatan. Untuk Start Malang dan Basecamp Jeep (Tosari, Sukapura, Gubugklakah) pelunasan dapat dilakukan pada hari H saat penjemputan (khusus di luar periode High Season), sedangkan pada periode High Season wajib lunas maksimal H-2 sebelum keberangkatan.',
+      '4. Kwitansi ini adalah bukti pemesanan resmi yang dikonfirmasi oleh sistem WisataBromo.co.',
+      '5. Mohon persiapkan pakaian hangat (jaket tebal, sarung tangan, syal, masker) karena suhu fajar Bromo mencapai 2°C – 10°C.',
+    ],
+    footerLine:
+      'WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318',
+  },
+  en: {
+    docTitle: 'RECEIPT',
+    docSubtitle: 'OFFICIAL PAYMENT CONFIRMATION',
+    noPrefix: 'No. ',
+    filePrefix: 'Receipt-EN',
+    receivedFrom: 'RECEIVED FROM',
+    customerFallback: 'Customer / Company Name',
+    guestFallback: 'WisataBromo.co Guest',
+    receiptDateLabel: 'RECEIPT DATE',
+    sunriseDateLabel: 'Sunrise Date',
+    panoramaDateLabel: 'Panorama Date',
+    pickupPrefix: 'Pickup',
+    statusBadge: {
+      LUNAS: 'PAID IN FULL',
+      DP: 'DEPOSIT (DP)',
+      CICILAN: 'INSTALLMENT',
+    },
+    stampText: {
+      LUNAS: { title: 'PAID', subTitle: 'VERIFIED PAYMENT' },
+      DP: { title: 'DEPOSIT', subTitle: 'VERIFIED DP' },
+      CICILAN: { title: 'PARTIAL', subTitle: 'INSTALLMENT PAID' },
+    },
+    amountInWordsLabel: 'AMOUNT IN WORDS',
+    itemsSectionTitle: 'PAYMENT FOR / ITEMIZED DETAILS',
+    colNo: 'NO',
+    colDesc: 'PACKAGE / SERVICE DESCRIPTION',
+    colQty: 'QTY',
+    colUnitPrice: 'UNIT PRICE',
+    colSubtotal: 'SUBTOTAL',
+    paymentMethodLabel: 'PAYMENT METHOD',
+    paymentFallback: 'Bank Transfer BCA',
+    officialAccountsHeading: 'OFFICIAL PAYMENT ACCOUNTS (WISATABROMO.CO):',
+    officialAccounts: [
+      'BANK BCA: 5200888415 — PT Global Travel Healing',
+      'E-WALLET DANA & OVO: 08113212318 — Achmad J',
+    ],
+    subtotalLabel: 'Items Subtotal',
+    discountLabel: 'Discount / Voucher',
+    grandTotalLabel: 'Total Amount',
+    amountReceivedLabel: 'AMOUNT RECEIVED',
+    remainingBalanceLabel: 'Balance Due',
+    paidZeroLabel: 'Rp 0 (Paid in Full)',
+    notesLabel: 'NOTES / REMARKS',
+    defaultNote:
+      'This receipt serves as an official and valid proof of payment issued by WisataBromo.co (PT Global Travel Healing).',
+    cityPrefix: 'Malang, ',
+    receiverRole: 'Received By,',
+    termsHeading: 'IMPORTANT TERMS & CONDITIONS:',
+    terms: [
+      '1. Down Payment (DP) is required upon registration/booking.',
+      '2. In the event of cancellation by the participant, the DP is non-refundable. If cancellation is made by WisataBromo.co due to severe weather, natural disasters, or any unforeseen operational conditions, the DP will be refunded 100%.',
+      '3. Remaining Balance Policy: For Surabaya departures, full payment must be settled no later than 1 day before departure (D-1). For Malang City and Jeep Basecamp departures (Tosari, Sukapura, Gubugklakah), balance settlement can be made on the departure day upon pickup (outside High Season), whereas during High Season full payment is required no later than 2 days prior (D-2).',
+      '4. This receipt is an official booking confirmation verified by the WisataBromo.co system.',
+      '5. Please prepare warm clothing (thick jacket, gloves, scarf, mask) as Bromo dawn temperatures range from 2°C to 10°C.',
+    ],
+    footerLine:
+      'WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318',
+  },
+  zh: {
+    docTitle: '正式收据',
+    docSubtitle: 'OFFICIAL PAYMENT RECEIPT · 付款凭证',
+    noPrefix: '编号：',
+    filePrefix: 'Receipt-ZH',
+    receivedFrom: '付款人 / 客户名称',
+    customerFallback: '客户姓名 / 公司名称',
+    guestFallback: 'WisataBromo.co 贵宾',
+    receiptDateLabel: '收据日期',
+    sunriseDateLabel: '日出行程日期',
+    panoramaDateLabel: '全景行程日期',
+    pickupPrefix: '出发地点',
+    statusBadge: {
+      LUNAS: '已全额付清',
+      DP: '已付定金 (DP)',
+      CICILAN: '分期付款',
+    },
+    stampText: {
+      LUNAS: { title: '已付清', subTitle: '官方认证收据' },
+      DP: { title: '已付定金', subTitle: '官方定金凭证' },
+      CICILAN: { title: '分期已付', subTitle: '官方认证收据' },
+    },
+    amountInWordsLabel: '实收金额大写（印尼盾 IDR）',
+    itemsSectionTitle: '付款明细 / 行程服务项目',
+    colNo: '序号',
+    colDesc: '行程套餐 / 服务描述',
+    colQty: '数量',
+    colUnitPrice: '单价',
+    colSubtotal: '小计',
+    paymentMethodLabel: '付款方式',
+    paymentFallback: 'BCA 银行转账',
+    officialAccountsHeading: 'WISATABROMO.CO 官方收款账户：',
+    officialAccounts: [
+      'BCA 银行：5200888415（户名：PT Global Travel Healing）',
+      '电子钱包 DANA & OVO：08113212318（户名：Achmad J）',
+    ],
+    subtotalLabel: '项目小计',
+    discountLabel: '优惠 / 折扣',
+    grandTotalLabel: '应付总额',
+    amountReceivedLabel: '本次实收金额',
+    remainingBalanceLabel: '待付尾款',
+    paidZeroLabel: 'Rp 0（已付清）',
+    notesLabel: '备注 / 说明',
+    defaultNote:
+      '本收据为 WisataBromo.co（PT Global Travel Healing）出具的官方有效付款凭证。',
+    cityPrefix: '玛琅（Malang），',
+    receiverRole: '收款方确认签章：',
+    termsHeading: '重要条款与须知：',
+    terms: [
+      '1. 报名预订时需支付定金（DP）。',
+      '2. 若因游客个人原因取消行程，定金不予退还；若因天气、自然灾害或其他不可抗力因素由 WisataBromo.co 取消行程，定金将 100% 全额退还。',
+      '3. 尾款支付规定：泗水（Surabaya）出发的行程须最迟于出发前1天（H-1）结清尾款；玛琅（Malang）及吉普车大本营（Tosari、Sukapura、Gubugklakah）出发的行程在非旺季期间可于出发当日接送时支付尾款，旺季（High Season）期间须最迟于出发前2天（H-2）全额结清。',
+      '4. 本收据为 WisataBromo.co 系统官方确认的正规预订凭证。',
+      '5. 布罗莫火山清晨气温低至 2°C – 10°C，请务必自备保暖衣物（厚外套、手套、围巾、口罩）。',
+    ],
+    footerLine:
+      'WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · 客服热线 +62 812 2229 0318',
+  },
+};
+
+export const KWITANSI_OFFICIAL_ACCOUNTS = KWITANSI_LABELS.id.officialAccounts;
+export const KWITANSI_TERMS = KWITANSI_LABELS.id.terms;
 
 export function formatRupiah(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -81,20 +357,37 @@ export function formatRupiah(amount: number): string {
 }
 
 export function formatTanggalIndonesia(dateStr: string): string {
+  return formatReceiptDate(dateStr, 'id');
+}
+
+export function formatReceiptDate(dateStr: string, lang: KwitansiLang = 'id'): string {
   if (!dateStr) return '-';
   const parts = dateStr.split('-');
   if (parts.length !== 3) return dateStr;
   const year = Number(parts[0]);
   const monthIndex = Number(parts[1]) - 1;
   const day = Number(parts[2]);
-  const months = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
-  ];
   if (!Number.isFinite(year) || monthIndex < 0 || monthIndex > 11 || !Number.isFinite(day)) {
     return dateStr;
   }
-  return `${day} ${months[monthIndex]} ${year}`;
+
+  if (lang === 'zh') {
+    return `${year}年${monthIndex + 1}月${day}日`;
+  }
+
+  if (lang === 'en') {
+    const enMonths = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    return `${enMonths[monthIndex]} ${day}, ${year}`;
+  }
+
+  const idMonths = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  ];
+  return `${day} ${idMonths[monthIndex]} ${year}`;
 }
 
 function terbilangCore(n: number): string {
@@ -143,6 +436,102 @@ export function terbilangRupiah(amount: number): string {
   return `${terbilangCore(safe).replace(/\s+/g, ' ').trim()} Rupiah`;
 }
 
+function englishWordsCore(n: number): string {
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+    'Seventeen', 'Eighteen', 'Nineteen',
+  ];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const val = Math.floor(Math.abs(n));
+  if (val < 20) return ones[val];
+  if (val < 100) {
+    const rest = val % 10;
+    return `${tens[Math.floor(val / 10)]}${rest ? ` ${ones[rest]}` : ''}`;
+  }
+  if (val < 1000) {
+    const rest = val % 100;
+    return `${ones[Math.floor(val / 100)]} Hundred${rest ? ` ${englishWordsCore(rest)}` : ''}`;
+  }
+  if (val < 1_000_000) {
+    const rest = val % 1000;
+    return `${englishWordsCore(Math.floor(val / 1000))} Thousand${rest ? ` ${englishWordsCore(rest)}` : ''}`;
+  }
+  if (val < 1_000_000_000) {
+    const rest = val % 1_000_000;
+    return `${englishWordsCore(Math.floor(val / 1_000_000))} Million${rest ? ` ${englishWordsCore(rest)}` : ''}`;
+  }
+  if (val < 1_000_000_000_000) {
+    const rest = val % 1_000_000_000;
+    return `${englishWordsCore(Math.floor(val / 1_000_000_000))} Billion${rest ? ` ${englishWordsCore(rest)}` : ''}`;
+  }
+  const rest = val % 1_000_000_000_000;
+  return `${englishWordsCore(Math.floor(val / 1_000_000_000_000))} Trillion${rest ? ` ${englishWordsCore(rest)}` : ''}`;
+}
+
+function chineseSectionCore(n: number): string {
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const units = ['', '十', '百', '千'];
+  let result = '';
+  let zeroFlag = false;
+  let num = n;
+  let pos = 0;
+  while (num > 0) {
+    const d = num % 10;
+    if (d === 0) {
+      if (result && !zeroFlag) {
+        zeroFlag = true;
+        result = `零${result}`;
+      }
+    } else {
+      zeroFlag = false;
+      result = `${digits[d]}${units[pos]}${result}`;
+    }
+    num = Math.floor(num / 10);
+    pos++;
+  }
+  return result.replace(/^一十/, '十');
+}
+
+function chineseNumberCore(n: number): string {
+  if (n === 0) return '零';
+  const bigUnits = ['', '万', '亿', '兆'];
+  let num = Math.floor(Math.abs(n));
+  let sectionIdx = 0;
+  let result = '';
+  let needZero = false;
+
+  while (num > 0) {
+    const section = num % 10000;
+    if (section > 0) {
+      let secStr = chineseSectionCore(section);
+      if (needZero && !secStr.endsWith('零')) {
+        result = `零${result}`;
+      }
+      result = `${secStr}${bigUnits[sectionIdx]}${result}`;
+      needZero = section < 1000;
+    } else if (result) {
+      needZero = true;
+    }
+    num = Math.floor(num / 10000);
+    sectionIdx++;
+  }
+  return result.replace(/零+/g, '零').replace(/零$/, '');
+}
+
+export function formatAmountInWords(amount: number, lang: KwitansiLang = 'id'): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  if (lang === 'en') {
+    if (safe === 0) return 'Zero Indonesian Rupiah';
+    return `${englishWordsCore(safe).replace(/\s+/g, ' ').trim()} Indonesian Rupiah`;
+  }
+  if (lang === 'zh') {
+    if (safe === 0) return '零印尼盾';
+    return `印尼盾${chineseNumberCore(safe)}整`;
+  }
+  return terbilangRupiah(safe);
+}
+
 export function computeKwitansiTotals(data: KwitansiData) {
   const itemsSubtotal = data.items.reduce((sum, item) => {
     const qty = Math.max(0, Number(item.qty) || 0);
@@ -166,12 +555,13 @@ export function computeKwitansiTotals(data: KwitansiData) {
   };
 }
 
-function getSafeFilename(receiptNumber: string, ext: 'pdf' | 'png'): string {
+function getSafeFilename(receiptNumber: string, ext: 'pdf' | 'png', lang: KwitansiLang = 'id'): string {
   const clean = (receiptNumber || 'KWITANSI')
     .trim()
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'KWITANSI';
-  return `Kwitansi-${clean}.${ext}`;
+  const prefix = KWITANSI_LABELS[lang]?.filePrefix || 'Kwitansi';
+  return `${prefix}-${clean}.${ext}`;
 }
 
 async function loadImageAsDataUrl(src: string): Promise<{ dataUrl: string; width: number; height: number } | null> {
@@ -364,7 +754,9 @@ function drawBromoCalderaEmblem(
 }
 
 export function createSecurityStampDataUrl(
-  data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'>
+  data: Pick<KwitansiData, 'receiptNumber' | 'receiptDate' | 'customerName' | 'paidAmount' | 'status' | 'adminKey'> & {
+    language?: KwitansiLang;
+  }
 ): string | null {
   try {
     if (typeof document === 'undefined') return null;
@@ -377,6 +769,8 @@ export function createSecurityStampDataUrl(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
+    const lang: KwitansiLang = data.language || 'id';
+    const stampCopy = KWITANSI_LABELS[lang].stampText[data.status];
     const hash = hashReceiptPayload(data);
 
     // Dual-tone security ink system: corporate navy seal + status semantic ink
@@ -390,8 +784,8 @@ export function createSecurityStampDataUrl(
             soft: 'rgba(15, 118, 82, 0.26)',
             faint: 'rgba(15, 118, 82, 0.065)',
             ribbonFill: 'rgba(255, 255, 255, 0.68)',
-            title: 'LUNAS',
-            subTitle: 'PEMBAYARAN SAH',
+            title: stampCopy.title,
+            subTitle: stampCopy.subTitle,
           }
         : data.status === 'DP'
         ? {
@@ -399,16 +793,16 @@ export function createSecurityStampDataUrl(
             soft: 'rgba(180, 83, 9, 0.27)',
             faint: 'rgba(180, 83, 9, 0.07)',
             ribbonFill: 'rgba(255, 255, 255, 0.70)',
-            title: 'DP',
-            subTitle: 'UANG MUKA SAH',
+            title: stampCopy.title,
+            subTitle: stampCopy.subTitle,
           }
         : {
             ink: 'rgba(3, 105, 161, 0.92)',
             soft: 'rgba(3, 105, 161, 0.26)',
             faint: 'rgba(3, 105, 161, 0.065)',
             ribbonFill: 'rgba(255, 255, 255, 0.68)',
-            title: 'CICILAN',
-            subTitle: 'PEMBAYARAN SAH',
+            title: stampCopy.title,
+            subTitle: stampCopy.subTitle,
           };
 
     const adminTag = data.adminKey === 'fila' ? 'ADM: FILA' : 'ADM: ACHMAD';
@@ -560,7 +954,7 @@ export function createSecurityStampDataUrl(
 
     ctx.fillStyle = navyInk;
     ctx.font = '800 15.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(formatTanggalIndonesia(data.receiptDate).toUpperCase(), 0, -76);
+    ctx.fillText(formatReceiptDate(data.receiptDate, lang).toUpperCase(), 0, -76);
 
     // 8. Lower Inner Dome: Admin Code + Deterministic 5x11 2D Security Matrix + Unique Hash Serial
     ctx.fillStyle = navyInk;
@@ -649,14 +1043,19 @@ export function createSecurityStampDataUrl(
 
     // Main Status Typography
     ctx.fillStyle = palette.ink;
-    ctx.font =
-      data.status === 'CICILAN'
-        ? '900 52px "Plus Jakarta Sans", Arial, sans-serif'
-        : '900 64px "Plus Jakarta Sans", Arial, sans-serif';
+    const titleFontSize =
+      lang === 'zh'
+        ? palette.title.length >= 4
+          ? 48
+          : 54
+        : palette.title.length >= 7
+        ? 48
+        : 62;
+    ctx.font = `900 ${titleFontSize}px "Plus Jakarta Sans", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", Arial, sans-serif`;
     ctx.fillText(palette.title, 0, -14);
 
     ctx.fillStyle = navyInk;
-    ctx.font = '800 16.5px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.font = '800 16.5px "Plus Jakarta Sans", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", Arial, sans-serif';
     ctx.fillText(`◆  ${palette.subTitle}  ◆`, 0, 29);
 
     ctx.restore();
@@ -684,10 +1083,132 @@ export function createSecurityStampDataUrl(
   }
 }
 
+function containsNonLatinScript(data: KwitansiData): boolean {
+  const cjkRegex = /[\u3000-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+  if (data.language === 'zh') return true;
+  const combined = [
+    data.customerName,
+    data.pickupLocation,
+    data.paymentMethod,
+    data.notes,
+    data.customTerbilang,
+    data.issuerName,
+    data.issuerTitle,
+    ...data.items.map((i) => i.description),
+  ].join(' ');
+  return cjkRegex.test(combined);
+}
+
+async function captureReceiptCanvas(element: HTMLElement): Promise<HTMLCanvasElement> {
+  return html2canvas(element, {
+    scale: 2.5,
+    useCORS: true,
+    allowTaint: false,
+    backgroundColor: '#ffffff',
+    logging: false,
+    windowWidth: 900,
+    onclone: (clonedDoc, clonedElement) => {
+      // Remove Tailwind v4 stylesheets containing oklch/oklab rules inside cloned document
+      // so html2canvas renders strictly from our inline hex styles on the receipt node.
+      const styleTags = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
+      styleTags.forEach((tag) => tag.remove());
+
+      // Strip responsive mobile preview scaling so downloaded file is always crisp full 680px width
+      const scaler = clonedDoc.querySelector('[data-kwitansi-preview-scaler="true"]') as HTMLElement | null;
+      if (scaler) {
+        scaler.style.transform = 'none';
+        scaler.style.width = '680px';
+      }
+      const frame = clonedDoc.querySelector('[data-kwitansi-preview-frame="true"]') as HTMLElement | null;
+      if (frame) {
+        frame.style.height = 'auto';
+        frame.style.overflow = 'visible';
+        frame.style.width = '680px';
+      }
+      if (clonedElement) {
+        clonedElement.style.width = '680px';
+        clonedElement.style.minWidth = '680px';
+      }
+    },
+  });
+}
+
+async function downloadCanvasAsA4Pdf(
+  element: HTMLElement,
+  receiptNumber: string,
+  lang: KwitansiLang
+): Promise<void> {
+  const canvas = await captureReceiptCanvas(element);
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 8;
+  const marginY = 8;
+  const maxW = pageWidth - marginX * 2;
+  const maxH = pageHeight - marginY * 2;
+
+  const imgData = canvas.toDataURL('image/png', 1.0);
+  const aspectRatio = canvas.height / canvas.width;
+  let drawW = maxW;
+  let drawH = drawW * aspectRatio;
+
+  if (drawH <= maxH) {
+    doc.addImage(imgData, 'PNG', marginX, marginY, drawW, drawH, undefined, 'FAST');
+  } else {
+    // Fit cleanly on a single crisp A4 page if within 1.18x height; otherwise slice cleanly across pages
+    if (drawH <= maxH * 1.18) {
+      drawH = maxH;
+      drawW = drawH / aspectRatio;
+      const offsetX = (pageWidth - drawW) / 2;
+      doc.addImage(imgData, 'PNG', offsetX, marginY, drawW, drawH, undefined, 'FAST');
+    } else {
+      const pageCanvasH = Math.floor((maxH / drawW) * canvas.width);
+      let renderedY = 0;
+      let pageIndex = 0;
+      while (renderedY < canvas.height) {
+        if (pageIndex > 0) doc.addPage();
+        const sliceH = Math.min(pageCanvasH, canvas.height - renderedY);
+        const sliceCanvas = document.createElement('canvas');
+        sliceCanvas.width = canvas.width;
+        sliceCanvas.height = sliceH;
+        const sCtx = sliceCanvas.getContext('2d');
+        if (sCtx) {
+          sCtx.fillStyle = '#ffffff';
+          sCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+          sCtx.drawImage(canvas, 0, renderedY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+          const sliceImg = sliceCanvas.toDataURL('image/png', 1.0);
+          const sliceDrawH = (sliceH / canvas.width) * drawW;
+          doc.addImage(sliceImg, 'PNG', marginX, marginY, drawW, sliceDrawH, undefined, 'FAST');
+        }
+        renderedY += sliceH;
+        pageIndex++;
+      }
+    }
+  }
+
+  doc.save(getSafeFilename(receiptNumber, 'pdf', lang));
+}
+
 export async function downloadKwitansiPDF(
   data: KwitansiData,
-  whiteLogoSrc?: string
+  whiteLogoSrc?: string,
+  receiptElement?: HTMLElement | null
 ): Promise<void> {
+  const lang: KwitansiLang = data.language || 'id';
+
+  // For Chinese (or any receipt containing CJK characters), render high-DPI canvas to A4 PDF
+  // because jsPDF's built-in Helvetica font only supports Latin characters.
+  if (containsNonLatinScript(data) && receiptElement) {
+    await downloadCanvasAsA4Pdf(receiptElement, data.receiptNumber, lang);
+    return;
+  }
+
+  const labels = KWITANSI_LABELS[lang];
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -700,8 +1221,9 @@ export async function downloadKwitansiPDF(
   const contentWidth = pageWidth - margin * 2;
 
   const totals = computeKwitansiTotals(data);
-  const terbilangText = data.customTerbilang.trim() || terbilangRupiah(totals.paidAmount);
-  const tripDateLabel = data.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
+  const terbilangText = data.customTerbilang.trim() || formatAmountInWords(totals.paidAmount, lang);
+  const tripDateLabel =
+    data.tripDateType === 'panorama' ? labels.panoramaDateLabel : labels.sunriseDateLabel;
   const signatureSrc = getAdminSignaturePath(data.adminKey);
 
   // Header Banner (Dark Navy Kop with White Logo)
@@ -743,15 +1265,15 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('KWITANSI', pageWidth - margin, 16, { align: 'right' });
+  doc.text(labels.docTitle, pageWidth - margin, 16, { align: 'right' });
   doc.setTextColor(147, 197, 253);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('TANDA TERIMA PEMBAYARAN', pageWidth - margin, 22.5, { align: 'right' });
+  doc.text(labels.docSubtitle, pageWidth - margin, 22.5, { align: 'right' });
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text(`No. ${data.receiptNumber || '-'}`, pageWidth - margin, 30.5, { align: 'right' });
+  doc.text(`${labels.noPrefix}${data.receiptNumber || '-'}`, pageWidth - margin, 30.5, { align: 'right' });
 
   // Status & Meta Row
   let y = 48;
@@ -763,7 +1285,7 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('SUDAH TERIMA DARI', margin + 5, y + 6.5);
+  doc.text(labels.receivedFrom, margin + 5, y + 6.5);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
@@ -777,11 +1299,11 @@ export async function downloadKwitansiPDF(
     data.customerPhone.trim() ? `WA: ${data.customerPhone.trim()}` : '',
     data.customerEmail.trim() ? data.customerEmail.trim() : '',
   ].filter(Boolean);
-  doc.text(contactParts.join('  ·  ') || 'Pelanggan WisataBromo.co', margin + 5, y + 18.5);
+  doc.text(contactParts.join('  ·  ') || labels.guestFallback, margin + 5, y + 18.5);
 
   const tripParts = [
-    data.tripDate ? `${tripDateLabel}: ${formatTanggalIndonesia(data.tripDate)}` : '',
-    data.pickupLocation.trim() ? `Start: ${data.pickupLocation.trim()}` : '',
+    data.tripDate ? `${tripDateLabel}: ${formatReceiptDate(data.tripDate, lang)}` : '',
+    data.pickupLocation.trim() ? `${labels.pickupPrefix}: ${data.pickupLocation.trim()}` : '',
   ].filter(Boolean);
   if (tripParts.length > 0) {
     doc.text(tripParts.join('  ·  '), margin + 5, y + 24.3);
@@ -791,21 +1313,21 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('TANGGAL KWITANSI', pageWidth - margin - 5, y + 6.5, { align: 'right' });
+  doc.text(labels.receiptDateLabel, pageWidth - margin - 5, y + 6.5, { align: 'right' });
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text(formatTanggalIndonesia(data.receiptDate), pageWidth - margin - 5, y + 12.2, { align: 'right' });
+  doc.text(formatReceiptDate(data.receiptDate, lang), pageWidth - margin - 5, y + 12.2, { align: 'right' });
 
   const statusColor =
     data.status === 'LUNAS'
-      ? { bg: [220, 252, 231] as [number, number, number], text: [22, 101, 52] as [number, number, number], label: 'LUNAS' }
+      ? { bg: [220, 252, 231] as [number, number, number], text: [22, 101, 52] as [number, number, number], label: labels.statusBadge.LUNAS }
       : data.status === 'DP'
-      ? { bg: [254, 243, 199] as [number, number, number], text: [146, 64, 14] as [number, number, number], label: 'DP / UANG MUKA' }
-      : { bg: [224, 242, 254] as [number, number, number], text: [7, 89, 133] as [number, number, number], label: 'CICILAN' };
+      ? { bg: [254, 243, 199] as [number, number, number], text: [146, 64, 14] as [number, number, number], label: labels.statusBadge.DP }
+      : { bg: [224, 242, 254] as [number, number, number], text: [7, 89, 133] as [number, number, number], label: labels.statusBadge.CICILAN };
 
-  const badgeW = 36;
+  const badgeW = 38;
   const badgeH = 7;
   const badgeX = pageWidth - margin - 5 - badgeW;
   const badgeY = y + 17;
@@ -825,7 +1347,7 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(30, 64, 175);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('UANG SEJUMLAH (TERBILANG)', margin + 5, y + 5.8);
+  doc.text(labels.amountInWordsLabel, margin + 5, y + 5.8);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bolditalic');
@@ -838,7 +1360,7 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('UNTUK PEMBAYARAN / RINCIAN ITEM', margin, y);
+  doc.text(labels.itemsSectionTitle, margin, y);
   y += 3.5;
 
   const colNoX = margin + 3;
@@ -852,11 +1374,11 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text('NO', colNoX, y + 5.3);
-  doc.text('DESKRIPSI PAKET / LAYANAN', colDescX, y + 5.3);
-  doc.text('QTY', colQtyX, y + 5.3, { align: 'right' });
-  doc.text('HARGA SATUAN', colUnitX, y + 5.3, { align: 'right' });
-  doc.text('SUBTOTAL', colSubX, y + 5.3, { align: 'right' });
+  doc.text(labels.colNo, colNoX, y + 5.3);
+  doc.text(labels.colDesc, colDescX, y + 5.3);
+  doc.text(labels.colQty, colQtyX, y + 5.3, { align: 'right' });
+  doc.text(labels.colUnitPrice, colUnitX, y + 5.3, { align: 'right' });
+  doc.text(labels.colSubtotal, colSubX, y + 5.3, { align: 'right' });
   y += 8;
 
   // Table Rows
@@ -920,12 +1442,12 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('METODE PEMBAYARAN', margin + 4.5, y + 6.2);
+  doc.text(labels.paymentMethodLabel, margin + 4.5, y + 6.2);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  const methodLines = doc.splitTextToSize(data.paymentMethod.trim() || 'Transfer Bank BCA', leftColW - 9);
+  const methodLines = doc.splitTextToSize(data.paymentMethod.trim() || labels.paymentFallback, leftColW - 9);
   doc.text(methodLines.slice(0, 2), margin + 4.5, y + 11.2);
 
   doc.setDrawColor(226, 232, 240);
@@ -934,16 +1456,16 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(30, 64, 175);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
-  doc.text('REKENING PEMBAYARAN RESMI WISATABROMO.CO:', margin + 4.5, y + 23.6);
+  doc.text(labels.officialAccountsHeading, margin + 4.5, y + 23.6);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.6);
-  const accLine1 = doc.splitTextToSize(`• ${KWITANSI_OFFICIAL_ACCOUNTS[0]}`, leftColW - 9);
+  const accLine1 = doc.splitTextToSize(`• ${labels.officialAccounts[0]}`, leftColW - 9);
   doc.text(accLine1, margin + 4.5, y + 28.4);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(51, 65, 85);
-  const accLine2 = doc.splitTextToSize(`• ${KWITANSI_OFFICIAL_ACCOUNTS[1]}`, leftColW - 9);
+  const accLine2 = doc.splitTextToSize(`• ${labels.officialAccounts[1]}`, leftColW - 9);
   doc.text(accLine2, margin + 4.5, y + 34.0);
 
   // Right: Totals Table
@@ -954,14 +1476,14 @@ export async function downloadKwitansiPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Subtotal Item', labelX, sumY);
+  doc.text(labels.subtotalLabel, labelX, sumY);
   doc.setTextColor(15, 23, 42);
   doc.text(formatRupiah(totals.itemsSubtotal), valX, sumY, { align: 'right' });
   sumY += 6;
 
   if (totals.safeDiscount > 0) {
     doc.setTextColor(22, 163, 74);
-    doc.text('Diskon / Potongan', labelX, sumY);
+    doc.text(labels.discountLabel, labelX, sumY);
     doc.text(`-${formatRupiah(totals.safeDiscount)}`, valX, sumY, { align: 'right' });
     sumY += 6;
   }
@@ -972,7 +1494,7 @@ export async function downloadKwitansiPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('Total Tagihan', labelX, sumY + 2.5);
+  doc.text(labels.grandTotalLabel, labelX, sumY + 2.5);
   doc.text(formatRupiah(totals.grandTotal), valX, sumY + 2.5, { align: 'right' });
   sumY += 8;
 
@@ -982,7 +1504,7 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(184, 198, 212);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text('DITERIMA SEKARANG', labelX + 2, sumY + 4.8);
+  doc.text(labels.amountReceivedLabel, labelX + 2, sumY + 4.8);
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
@@ -991,10 +1513,14 @@ export async function downloadKwitansiPDF(
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(totals.remainingAmount > 0 ? 180 : 22, totals.remainingAmount > 0 ? 83 : 101, totals.remainingAmount > 0 ? 9 : 52);
-  doc.text('Sisa Pembayaran', labelX, sumY + 1);
+  doc.setTextColor(
+    totals.remainingAmount > 0 ? 180 : 22,
+    totals.remainingAmount > 0 ? 83 : 101,
+    totals.remainingAmount > 0 ? 9 : 52
+  );
+  doc.text(labels.remainingBalanceLabel, labelX, sumY + 1);
   doc.text(
-    totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : 'Rp 0 (Lunas)',
+    totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : labels.paidZeroLabel,
     valX,
     sumY + 1,
     { align: 'right' }
@@ -1011,13 +1537,11 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('CATATAN / KETERANGAN', margin, y);
+  doc.text(labels.notesLabel, margin, y);
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
-  const noteText =
-    data.notes.trim() ||
-    'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).';
+  const noteText = data.notes.trim() || labels.defaultNote;
   const noteLines = doc.splitTextToSize(noteText, contentWidth * 0.52);
   doc.text(noteLines, margin, y + 5.2);
 
@@ -1026,10 +1550,10 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(`Malang, ${formatTanggalIndonesia(data.receiptDate)}`, sigCenterX, y, { align: 'center' });
+  doc.text(`${labels.cityPrefix}${formatReceiptDate(data.receiptDate, lang)}`, sigCenterX, y, { align: 'center' });
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text('Penerima Pembayaran,', sigCenterX, y + 5, { align: 'center' });
+  doc.text(labels.receiverRole, sigCenterX, y + 5, { align: 'center' });
 
   if (loadedSignature && loadedSignature.width > 0 && loadedSignature.height > 0) {
     const maxW = 42;
@@ -1054,6 +1578,7 @@ export async function downloadKwitansiPDF(
   // Anti-counterfeit circular security stamp overlapping left edge of electronic signature
   const stampDataUrl = createSecurityStampDataUrl({
     ...data,
+    language: lang,
     paidAmount: totals.paidAmount,
   });
   if (stampDataUrl) {
@@ -1076,7 +1601,7 @@ export async function downloadKwitansiPDF(
   let termsY = y + 43;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.1);
-  const termBlocks = KWITANSI_TERMS.map((line) => doc.splitTextToSize(line, contentWidth - 9));
+  const termBlocks = labels.terms.map((line) => doc.splitTextToSize(line, contentWidth - 9));
   const totalTermLines = termBlocks.reduce((sum, blk) => sum + blk.length, 0);
   const termsBoxHeight = 9 + totalTermLines * 3.25 + (termBlocks.length - 1) * 1.1;
 
@@ -1092,7 +1617,7 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.4);
-  doc.text('SYARAT & KETENTUAN PENTING:', margin + 4.5, termsY + 5.3);
+  doc.text(labels.termsHeading, margin + 4.5, termsY + 5.3);
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
@@ -1109,53 +1634,21 @@ export async function downloadKwitansiPDF(
   doc.setTextColor(148, 163, 184);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(
-    'WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318',
-    pageWidth / 2,
-    pageHeight - 9.2,
-    { align: 'center' }
-  );
+  doc.text(labels.footerLine, pageWidth / 2, pageHeight - 9.2, { align: 'center' });
 
-  doc.save(getSafeFilename(data.receiptNumber, 'pdf'));
+  doc.save(getSafeFilename(data.receiptNumber, 'pdf', lang));
 }
 
-export async function downloadKwitansiPNG(element: HTMLElement, receiptNumber: string): Promise<void> {
-  const canvas = await html2canvas(element, {
-    scale: 2.5,
-    useCORS: true,
-    allowTaint: false,
-    backgroundColor: '#ffffff',
-    logging: false,
-    windowWidth: 900,
-    onclone: (clonedDoc, clonedElement) => {
-      // Remove Tailwind v4 stylesheets containing oklch/oklab rules inside cloned document
-      // so html2canvas renders strictly from our inline hex styles on the receipt node.
-      const styleTags = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
-      styleTags.forEach((tag) => tag.remove());
-
-      // Strip responsive mobile preview scaling so downloaded PNG is always crisp full 680px width
-      const scaler = clonedDoc.querySelector('[data-kwitansi-preview-scaler="true"]') as HTMLElement | null;
-      if (scaler) {
-        scaler.style.transform = 'none';
-        scaler.style.width = '680px';
-      }
-      const frame = clonedDoc.querySelector('[data-kwitansi-preview-frame="true"]') as HTMLElement | null;
-      if (frame) {
-        frame.style.height = 'auto';
-        frame.style.overflow = 'visible';
-        frame.style.width = '680px';
-      }
-      if (clonedElement) {
-        clonedElement.style.width = '680px';
-        clonedElement.style.minWidth = '680px';
-      }
-    },
-  });
-
+export async function downloadKwitansiPNG(
+  element: HTMLElement,
+  receiptNumber: string,
+  lang: KwitansiLang = 'id'
+): Promise<void> {
+  const canvas = await captureReceiptCanvas(element);
   const dataUrl = canvas.toDataURL('image/png', 1.0);
   const link = document.createElement('a');
   link.href = dataUrl;
-  link.download = getSafeFilename(receiptNumber, 'png');
+  link.download = getSafeFilename(receiptNumber, 'png', lang);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

@@ -19,6 +19,7 @@ import {
   Camera,
   Plane,
   UtensilsCrossed,
+  Globe,
 } from 'lucide-react';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
 import whiteLogoImg from '../assets/images/wisatabromo-footer-logo.png';
@@ -27,21 +28,23 @@ import { PICNIC_PACKAGES, PICNIC_LOCATIONS } from '../data/picnicData';
 import { checkIsHighSeason, getOpenTripSurabayaSchedule } from '../utils/highSeasonCalendar';
 import {
   ADMIN_SIGNATURES,
-  KWITANSI_OFFICIAL_ACCOUNTS,
-  KWITANSI_TERMS,
+  KWITANSI_LABELS,
+  KWITANSI_LANGUAGE_OPTIONS,
+  KWITANSI_PAYMENT_PRESETS,
   KwitansiAdminKey,
   KwitansiData,
   KwitansiItem,
+  KwitansiLang,
   KwitansiStatus,
   TripDateType,
   computeKwitansiTotals,
   createSecurityStampDataUrl,
   downloadKwitansiPDF,
   downloadKwitansiPNG,
+  formatAmountInWords,
+  formatReceiptDate,
   formatRupiah,
-  formatTanggalIndonesia,
   getAdminSignaturePath,
-  terbilangRupiah,
 } from '../utils/kwitansiExport';
 
 interface KwitansiPageProps {
@@ -70,24 +73,6 @@ interface CalculatorState {
 }
 
 const TOUR_SELECT_OPTIONS = TOUR_PACKAGES.filter((p) => p.id !== 'bromo-picnic-savana');
-
-const PAYMENT_PRESETS = [
-  {
-    id: 'bca',
-    label: 'TF Bank BCA',
-    value: 'Transfer Bank BCA (5200888415 a/n PT Global Travel Healing)',
-  },
-  {
-    id: 'ewallet',
-    label: 'E-Wallet',
-    value: 'E-Wallet DANA / OVO (08113212318 a/n Achmad J)',
-  },
-  {
-    id: 'cash',
-    label: 'Cash / Tunai',
-    value: 'Cash / Tunai',
-  },
-] as const;
 
 function generateReceiptNumber(): string {
   const now = new Date();
@@ -439,6 +424,7 @@ function createInitialData(calc: CalculatorState): KwitansiData {
   const items = buildCalculatedItems(calc, tripDate, 'sunrise');
   const subtotal = items.reduce((s, i) => s + i.qty * i.unitPrice, 0);
   return {
+    language: 'id',
     receiptNumber: generateReceiptNumber(),
     receiptDate: getTodayIso(),
     status: 'LUNAS',
@@ -454,8 +440,8 @@ function createInitialData(calc: CalculatorState): KwitansiData {
     manualTotal: subtotal,
     paidAmount: subtotal,
     customTerbilang: '',
-    paymentMethod: PAYMENT_PRESETS[0].value,
-    notes: 'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).',
+    paymentMethod: KWITANSI_PAYMENT_PRESETS.id[0].value,
+    notes: KWITANSI_LABELS.id.defaultNote,
     adminKey: 'achmad',
     issuerName: ADMIN_SIGNATURES.achmad.defaultIssuerName,
     issuerTitle: 'PT Global Travel Healing',
@@ -528,8 +514,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   const totals = useMemo(() => computeKwitansiTotals(formData), [formData]);
   const displayTerbilang = useMemo(() => {
-    return formData.customTerbilang.trim() || terbilangRupiah(totals.paidAmount);
-  }, [formData.customTerbilang, totals.paidAmount]);
+    return formData.customTerbilang.trim() || formatAmountInWords(totals.paidAmount, formData.language);
+  }, [formData.customTerbilang, formData.language, totals.paidAmount]);
 
   const isPicnicMainSelected = calcState.selectedPackageKey.startsWith('picnic:');
   const isPrivateSurabaya = calcState.selectedPackageKey === 'private-jeep-surabaya';
@@ -549,6 +535,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         paidAmount: totals.paidAmount,
         status: formData.status,
         adminKey: formData.adminKey,
+        language: formData.language,
       }),
     [
       formData.receiptNumber,
@@ -557,6 +544,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       totals.paidAmount,
       formData.status,
       formData.adminKey,
+      formData.language,
     ]
   );
 
@@ -704,6 +692,34 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     });
   };
 
+  const handleOutputLanguageChange = (nextLang: KwitansiLang) => {
+    setFormData((prev) => {
+      if (prev.language === nextLang) return prev;
+      const defaultNotesAll = Object.values(KWITANSI_LABELS).map((l) => l.defaultNote.trim());
+      const trimmedNote = prev.notes.trim();
+      const shouldUpdateNote = !trimmedNote || defaultNotesAll.includes(trimmedNote);
+
+      // If paymentMethod matches any preset across languages, update to matching preset in nextLang
+      let nextPaymentMethod = prev.paymentMethod;
+      const langs: KwitansiLang[] = ['id', 'en', 'zh'];
+      for (const lg of langs) {
+        const matched = KWITANSI_PAYMENT_PRESETS[lg].find((p) => p.value === prev.paymentMethod);
+        if (matched) {
+          const translated = KWITANSI_PAYMENT_PRESETS[nextLang].find((p) => p.id === matched.id);
+          if (translated) nextPaymentMethod = translated.value;
+          break;
+        }
+      }
+
+      return {
+        ...prev,
+        language: nextLang,
+        paymentMethod: nextPaymentMethod,
+        notes: shouldUpdateNote ? KWITANSI_LABELS[nextLang].defaultNote : prev.notes,
+      };
+    });
+  };
+
   const handleItemChange = (id: string, field: 'description' | 'qty' | 'unitPrice', value: string | number) => {
     setFormData((prev) => {
       const updatedItems = prev.items.map((item) => {
@@ -762,7 +778,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsExportingPdf(true);
     setExportFeedback(null);
     try {
-      await downloadKwitansiPDF(formData, whiteLogoImg || '/wisatabromo-footer-logo.png');
+      await downloadKwitansiPDF(
+        formData,
+        whiteLogoImg || '/wisatabromo-footer-logo.png',
+        receiptRef.current
+      );
       setExportFeedback({ type: 'success', text: 'Kwitansi PDF berhasil diunduh.' });
     } catch {
       setExportFeedback({ type: 'error', text: 'Gagal membuat file PDF. Silakan coba lagi.' });
@@ -776,7 +796,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsExportingPng(true);
     setExportFeedback(null);
     try {
-      await downloadKwitansiPNG(receiptRef.current, formData.receiptNumber);
+      await downloadKwitansiPNG(receiptRef.current, formData.receiptNumber, formData.language);
       setExportFeedback({ type: 'success', text: 'Kwitansi PNG berhasil diunduh.' });
     } catch {
       setExportFeedback({ type: 'error', text: 'Gagal membuat file PNG. Silakan coba lagi.' });
@@ -874,14 +894,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     );
   }
 
+  const labels = KWITANSI_LABELS[formData.language];
+  const activePaymentPresets = KWITANSI_PAYMENT_PRESETS[formData.language];
+
   const statusBadgeStyle =
     formData.status === 'LUNAS'
-      ? { backgroundColor: '#DCFCE7', color: '#166534', borderColor: '#BBF7D0', label: 'LUNAS' }
+      ? { backgroundColor: '#DCFCE7', color: '#166534', borderColor: '#BBF7D0', label: labels.statusBadge.LUNAS }
       : formData.status === 'DP'
-      ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: 'DP / UANG MUKA' }
-      : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: 'CICILAN' };
+      ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: labels.statusBadge.DP }
+      : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: labels.statusBadge.CICILAN };
 
   const tripDateDisplayLabel = formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
+  const receiptTripDateLabel =
+    formData.tripDateType === 'panorama' ? labels.panoramaDateLabel : labels.sunriseDateLabel;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col">
@@ -970,10 +995,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* LEFT: Structured Receipt Editor + Calculator */}
           <section className="lg:col-span-5 xl:col-span-5 space-y-4 sm:space-y-5 min-w-0">
-            {/* Block 1: Identitas & Stempel Status */}
+            {/* Block 1: Bahasa Output, Identitas & Stempel Status */}
             <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <h2 className="text-sm font-bold text-slate-900">1. Identitas &amp; Stempel Kwitansi</h2>
+                <h2 className="text-sm font-bold text-slate-900">1. Bahasa Output, Identitas &amp; Stempel</h2>
                 <button
                   type="button"
                   onClick={() =>
@@ -984,6 +1009,46 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   <RefreshCw className="w-3 h-3" />
                   <span>Buat Nomor Baru</span>
                 </button>
+              </div>
+
+              {/* 3-Language Output Switch (ID | EN | ZH) */}
+              <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50/70 p-3">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Globe className="w-3.5 h-3.5 text-[#0996F5]" />
+                    <span>Bahasa Output Kwitansi (Preview, PNG &amp; PDF)</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Pilih bahasa output kwitansi">
+                  {KWITANSI_LANGUAGE_OPTIONS.map((opt) => {
+                    const active = formData.language === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleOutputLanguageChange(opt.code)}
+                        className={`min-h-[40px] px-2.5 py-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#071A2B] text-white border-[#071A2B] shadow-xs'
+                            : 'bg-white text-slate-700 border-neutral-300 hover:bg-neutral-50'
+                        }`}
+                      >
+                        <span className="inline-flex items-center justify-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-mono px-1 py-0.5 rounded ${
+                              active ? 'bg-sky-500/30 text-sky-200' : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </span>
+                          <span>{opt.label}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1647,7 +1712,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   Pilih Metode Pembayaran (Bisa Diedit Setelah Dipilih)
                 </label>
                 <div className="grid grid-cols-3 gap-2 mb-2.5">
-                  {PAYMENT_PRESETS.map((preset) => {
+                  {activePaymentPresets.map((preset) => {
                     const isSelected = formData.paymentMethod === preset.value;
                     return (
                       <button
@@ -1808,13 +1873,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Terbilang (Otomatis, kosongkan untuk ikut nominal diterima)
+                  Terbilang (Otomatis sesuai bahasa output, kosongkan untuk otomatis)
                 </label>
                 <input
                   type="text"
                   value={formData.customTerbilang}
                   onChange={(e) => setFormData((prev) => ({ ...prev, customTerbilang: e.target.value }))}
-                  placeholder={terbilangRupiah(totals.paidAmount)}
+                  placeholder={formatAmountInWords(totals.paidAmount, formData.language)}
                   className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                 />
               </div>
@@ -1908,28 +1973,59 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-slate-900">Pratinjau Kwitansi Resmi</h2>
                 <p className="text-xs text-slate-500">
-                  Lengkap dengan kop logo putih, stempel keamanan {formData.status}, dan tanda tangan elektronik.
+                  Output bahasa{' '}
+                  <span className="font-semibold text-slate-700">
+                    {KWITANSI_LANGUAGE_OPTIONS.find((o) => o.code === formData.language)?.label}
+                  </span>{' '}
+                  · stempel {labels.stampText[formData.status].title} &amp; tanda tangan elektronik.
                 </p>
               </div>
-              <div className="hidden md:flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleDownloadPng}
-                  disabled={isExportingPng}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 cursor-pointer"
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div
+                  className="inline-flex items-center rounded-lg border border-neutral-300 bg-white p-0.5"
+                  role="radiogroup"
+                  aria-label="Saklar bahasa output kwitansi"
                 >
-                  <ImageDown className="w-4 h-4 text-[#0996F5]" />
-                  <span>{isExportingPng ? 'Menyiapkan PNG...' : 'Simpan PNG'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadPdf}
-                  disabled={isExportingPdf}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <FileDown className="w-4 h-4" />
-                  <span>{isExportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
-                </button>
+                  {KWITANSI_LANGUAGE_OPTIONS.map((opt) => {
+                    const active = formData.language === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleOutputLanguageChange(opt.code)}
+                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#071A2B] text-white'
+                            : 'text-slate-600 hover:bg-neutral-100'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPng}
+                    disabled={isExportingPng}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 cursor-pointer"
+                  >
+                    <ImageDown className="w-4 h-4 text-[#0996F5]" />
+                    <span>{isExportingPng ? 'Menyiapkan PNG...' : 'Simpan PNG'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={isExportingPdf}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    <span>{isExportingPdf ? 'Menyiapkan PDF...' : 'Simpan PDF'}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1960,6 +2056,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 */}
                 <div
                   ref={receiptRef}
+                  lang={formData.language === 'zh' ? 'zh-CN' : formData.language}
                   style={{
                     width: previewScale < 1 ? '680px' : '100%',
                     minWidth: '680px',
@@ -1968,7 +2065,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     border: '1px solid #E2E8F0',
                     borderRadius: '12px',
                     overflow: 'hidden',
-                    fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                    fontFamily:
+                      "'Plus Jakarta Sans', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
                     boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
                   }}
                 >
@@ -2000,10 +2098,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
                     <div style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '0.06em', color: '#FFFFFF', lineHeight: 1.1 }}>
-                      KWITANSI
+                      {labels.docTitle}
                     </div>
                     <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.12em', color: '#7DD3FC', marginTop: '4px' }}>
-                      TANDA TERIMA PEMBAYARAN
+                      {labels.docSubtitle}
                     </div>
                     <div
                       style={{
@@ -2014,7 +2112,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                       }}
                     >
-                      No. {formData.receiptNumber || '-'}
+                      {labels.noPrefix}
+                      {formData.receiptNumber || '-'}
                     </div>
                   </div>
                 </div>
@@ -2037,10 +2136,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   >
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
-                        SUDAH TERIMA DARI
+                        {labels.receivedFrom}
                       </div>
                       <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginBottom: '4px' }}>
-                        {formData.customerName.trim() || 'Nama Pelanggan / Instansi'}
+                        {formData.customerName.trim() || labels.customerFallback}
                       </div>
                       <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
                         {[
@@ -2048,13 +2147,17 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           formData.customerEmail.trim() ? formData.customerEmail.trim() : '',
                         ]
                           .filter(Boolean)
-                          .join(' · ') || 'Pelanggan WisataBromo.co'}
+                          .join(' · ') || labels.guestFallback}
                       </div>
                       {(formData.tripDate || formData.pickupLocation.trim()) && (
                         <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', lineHeight: 1.5, fontWeight: 600 }}>
                           {[
-                            formData.tripDate ? `${tripDateDisplayLabel}: ${formatTanggalIndonesia(formData.tripDate)}` : '',
-                            formData.pickupLocation.trim() ? `Start: ${formData.pickupLocation.trim()}` : '',
+                            formData.tripDate
+                              ? `${receiptTripDateLabel}: ${formatReceiptDate(formData.tripDate, formData.language)}`
+                              : '',
+                            formData.pickupLocation.trim()
+                              ? `${labels.pickupPrefix}: ${formData.pickupLocation.trim()}`
+                              : '',
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -2064,10 +2167,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
-                        TANGGAL KWITANSI
+                        {labels.receiptDateLabel}
                       </div>
                       <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginBottom: '10px' }}>
-                        {formatTanggalIndonesia(formData.receiptDate)}
+                        {formatReceiptDate(formData.receiptDate, formData.language)}
                       </div>
                       <span
                         style={{
@@ -2087,7 +2190,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   </div>
 
-                  {/* Terbilang Box */}
+                  {/* Terbilang / Amount in Words Box */}
                   <div
                     style={{
                       backgroundColor: '#EFF6FF',
@@ -2098,16 +2201,24 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     }}
                   >
                     <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#1E40AF', marginBottom: '4px' }}>
-                      UANG SEJUMLAH (TERBILANG)
+                      {labels.amountInWordsLabel}
                     </div>
-                    <div style={{ fontSize: '13.5px', fontWeight: 700, fontStyle: 'italic', color: '#0F172A', lineHeight: 1.45 }}>
+                    <div
+                      style={{
+                        fontSize: '13.5px',
+                        fontWeight: 700,
+                        fontStyle: formData.language === 'zh' ? 'normal' : 'italic',
+                        color: '#0F172A',
+                        lineHeight: 1.45,
+                      }}
+                    >
                       "{displayTerbilang}"
                     </div>
                   </div>
 
                   {/* Itemized Table */}
                   <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#334155', marginBottom: '8px' }}>
-                    UNTUK PEMBAYARAN / RINCIAN ITEM
+                    {labels.itemsSectionTitle}
                   </div>
                   <table
                     style={{
@@ -2119,11 +2230,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   >
                     <thead>
                       <tr style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}>
-                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px', width: '36px' }}>NO</th>
-                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px' }}>DESKRIPSI PAKET / LAYANAN</th>
-                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '54px' }}>QTY</th>
-                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '130px' }}>HARGA SATUAN</th>
-                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '135px' }}>SUBTOTAL</th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px', width: '36px' }}>
+                          {labels.colNo}
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', fontWeight: 700, fontSize: '10.5px' }}>
+                          {labels.colDesc}
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '54px' }}>
+                          {labels.colQty}
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '130px' }}>
+                          {labels.colUnitPrice}
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'right', fontWeight: 700, fontSize: '10.5px', width: '135px' }}>
+                          {labels.colSubtotal}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2201,25 +2322,25 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       }}
                     >
                       <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '4px' }}>
-                        METODE PEMBAYARAN
+                        {labels.paymentMethodLabel}
                       </div>
                       <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A', paddingBottom: '10px', borderBottom: '1px solid #E2E8F0', lineHeight: 1.45 }}>
-                        {formData.paymentMethod.trim() || 'Transfer Bank BCA'}
+                        {formData.paymentMethod.trim() || labels.paymentFallback}
                       </div>
                       <div style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', color: '#1E40AF', marginTop: '10px', marginBottom: '6px' }}>
-                        REKENING PEMBAYARAN RESMI WISATABROMO.CO:
+                        {labels.officialAccountsHeading}
                       </div>
                       <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A', lineHeight: 1.55 }}>
-                        • {KWITANSI_OFFICIAL_ACCOUNTS[0]}
+                        • {labels.officialAccounts[0]}
                       </div>
                       <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', lineHeight: 1.55, marginTop: '2px' }}>
-                        • {KWITANSI_OFFICIAL_ACCOUNTS[1]}
+                        • {labels.officialAccounts[1]}
                       </div>
                     </div>
 
                     <div style={{ width: '48%' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', padding: '5px 4px', color: '#475569' }}>
-                        <span>Subtotal Item</span>
+                        <span>{labels.subtotalLabel}</span>
                         <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: '#0F172A', fontWeight: 600 }}>
                           {formatRupiah(totals.itemsSubtotal)}
                         </span>
@@ -2227,7 +2348,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
                       {totals.safeDiscount > 0 && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', padding: '5px 4px', color: '#16A34A' }}>
-                          <span>Diskon / Potongan</span>
+                          <span>{labels.discountLabel}</span>
                           <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 700 }}>
                             -{formatRupiah(totals.safeDiscount)}
                           </span>
@@ -2246,7 +2367,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           color: '#0F172A',
                         }}
                       >
-                        <span>Total Tagihan</span>
+                        <span>{labels.grandTotalLabel}</span>
                         <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
                           {formatRupiah(totals.grandTotal)}
                         </span>
@@ -2265,7 +2386,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         }}
                       >
                         <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', color: '#CBD5E1' }}>
-                          DITERIMA SEKARANG
+                          {labels.amountReceivedLabel}
                         </span>
                         <span
                           style={{
@@ -2289,9 +2410,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           color: totals.remainingAmount > 0 ? '#B45309' : '#166534',
                         }}
                       >
-                        <span>Sisa Pembayaran</span>
+                        <span>{labels.remainingBalanceLabel}</span>
                         <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-                          {totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : 'Rp 0 (Lunas)'}
+                          {totals.remainingAmount > 0 ? formatRupiah(totals.remainingAmount) : labels.paidZeroLabel}
                         </span>
                       </div>
                     </div>
@@ -2311,21 +2432,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     {/* Notes */}
                     <div style={{ width: '53%' }}>
                       <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: '#64748B', marginBottom: '6px' }}>
-                        CATATAN / KETERANGAN
+                        {labels.notesLabel}
                       </div>
                       <div style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.6 }}>
-                        {formData.notes.trim() ||
-                          'Kwitansi ini merupakan bukti tanda terima pembayaran resmi yang sah dari WisataBromo.co (PT Global Travel Healing).'}
+                        {formData.notes.trim() || labels.defaultNote}
                       </div>
                     </div>
 
                     {/* Electronic Signature Block with Overlapping Security Stamp */}
                     <div style={{ width: '43%', textAlign: 'center', position: 'relative' }}>
                       <div style={{ fontSize: '11.5px', color: '#475569' }}>
-                        Malang, {formatTanggalIndonesia(formData.receiptDate)}
+                        {labels.cityPrefix}
+                        {formatReceiptDate(formData.receiptDate, formData.language)}
                       </div>
                       <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
-                        Penerima Pembayaran,
+                        {labels.receiverRole}
                       </div>
 
                       <div
@@ -2341,7 +2462,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         {securityStampDataUrl && (
                           <img
                             src={securityStampDataUrl}
-                            alt={`Stempel Resmi ${formData.status}`}
+                            alt={`Stempel Resmi ${labels.stampText[formData.status].title}`}
                             style={{
                               position: 'absolute',
                               left: '2px',
@@ -2383,7 +2504,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   </div>
 
-                  {/* Syarat & Ketentuan Penting */}
+                  {/* Terms & Conditions */}
                   <div
                     style={{
                       marginTop: '20px',
@@ -2402,11 +2523,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         marginBottom: '8px',
                       }}
                     >
-                      SYARAT &amp; KETENTUAN PENTING:
+                      {labels.termsHeading}
                     </div>
                     <div style={{ fontSize: '10.5px', color: '#334155', lineHeight: 1.55 }}>
-                      {KWITANSI_TERMS.map((term, index) => (
-                        <div key={index} style={{ marginBottom: index === KWITANSI_TERMS.length - 1 ? '0px' : '4px' }}>
+                      {labels.terms.map((term, index) => (
+                        <div key={index} style={{ marginBottom: index === labels.terms.length - 1 ? '0px' : '4px' }}>
                           {term}
                         </div>
                       ))}
@@ -2425,7 +2546,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     color: '#64748B',
                   }}
                 >
-                  WisataBromo.co · PT Global Travel Healing · Jl. Raya Gubugklakah No. 147, Malang · Hotline +62 812 2229 0318
+                  {labels.footerLine}
                 </div>
                 </div>
               </div>
