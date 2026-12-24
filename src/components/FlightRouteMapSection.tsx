@@ -1,9 +1,31 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plane, Car, Mountain, Globe } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
 export const FlightRouteMapSection: React.FC = () => {
   const { language } = useLanguage();
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoadMap, setShouldLoadMap] = useState(false);
+
+  useEffect(() => {
+    if (shouldLoadMap) return;
+    const node = mapContainerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoadMap(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoadMap(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoadMap]);
 
   const copy = {
     id: {
@@ -82,13 +104,19 @@ export const FlightRouteMapSection: React.FC = () => {
 
         {/* Embedded Interactive SVG Route Map Card (Compact on Tablet & Desktop) */}
         <div className="max-w-full sm:max-w-[540px] md:max-w-[620px] lg:max-w-[680px] mx-auto rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden bg-[#b8defa]">
-          <div className="relative w-full aspect-[1274/928] max-h-[360px] sm:max-h-[390px] md:max-h-[440px] lg:max-h-[480px] overflow-hidden bg-[#b8defa]">
-            <iframe
-              src="/assets/aistudio/Peta_Rute_Penerbangan___Mt._Bromo_aa2b41ca.html"
-              title="Peta Rute Penerbangan – Mt. Bromo"
-              className="w-full h-full border-0 block"
-              loading="lazy"
-            />
+          <div ref={mapContainerRef} className="relative w-full aspect-[1274/928] max-h-[360px] sm:max-h-[390px] md:max-h-[440px] lg:max-h-[480px] overflow-hidden bg-[#b8defa]">
+            {shouldLoadMap ? (
+              <iframe
+                src="/assets/aistudio/Peta_Rute_Penerbangan___Mt._Bromo_aa2b41ca.html"
+                title="Peta Rute Penerbangan – Mt. Bromo"
+                className="w-full h-full border-0 block"
+                loading="lazy"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-700">
+                Memuat Peta Rute Penerbangan...
+              </div>
+            )}
           </div>
 
           {/* Map Legend Bar */}

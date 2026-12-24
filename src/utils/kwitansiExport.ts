@@ -1,5 +1,5 @@
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
+// jspdf and html2canvas are dynamically imported on demand when exporting PDF/PNG
+// to keep initial page load fast and minimize HTTP requests.
 
 export type KwitansiStatus = 'LUNAS' | 'DP' | 'CICILAN';
 export type TripDateType = 'sunrise' | 'panorama';
@@ -1107,6 +1107,7 @@ function containsNonLatinScript(data: KwitansiData): boolean {
 }
 
 async function captureReceiptCanvas(element: HTMLElement): Promise<HTMLCanvasElement> {
+  const { default: html2canvas } = await import('html2canvas');
   return html2canvas(element, {
     scale: 2.5,
     useCORS: true,
@@ -1146,6 +1147,7 @@ async function downloadCanvasAsA4Pdf(
   lang: KwitansiLang
 ): Promise<void> {
   const canvas = await captureReceiptCanvas(element);
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -1216,6 +1218,7 @@ export async function downloadKwitansiPDF(
   }
 
   const labels = KWITANSI_LABELS[lang];
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

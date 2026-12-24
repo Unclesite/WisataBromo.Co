@@ -4,6 +4,7 @@ import { Clock, MapPin, Check, ArrowRight, Info, Users, Star, Sparkles, Eye } fr
 import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedPackage, formatCurrencyByLang } from '../i18n/packageTranslations';
 import imgOpenTripMalang from '../assets/images/misty_volcanic_dawn_panorama.png';
+import { SmartImage } from './SmartImage';
 
 interface PackageExplorerProps {
   packages: TourPackage[];
@@ -175,11 +176,9 @@ export const PackageExplorer: React.FC<PackageExplorerProps> = ({
                         title={`${t('common.readMore', 'Baca selengkapnya')} ${localPkg.title}`}
                         className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 cursor-pointer shrink-0 block"
                       >
-                        <img
+                        <SmartImage
                           src={pkg.id === 'open-trip-malang' ? imgOpenTripMalang : localPkg.imageUrl}
                           alt={localPkg.title}
-                          loading="lazy"
-                          decoding="async"
                           className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-600 ease-out"
                         />
                         {/* Gradient Overlay for Tag Visibility */}

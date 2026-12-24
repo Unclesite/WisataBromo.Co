@@ -5,6 +5,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { ArrowRight, Sparkles, User, BookOpen, Calendar, Clock } from 'lucide-react';
 import imgCustom from '../assets/images/633b7b65-1f37-4dbd-9714-6a4197e04480.png';
 import imgCard1 from '../assets/images/1794228785863.jpg';
+import { SmartImage } from './SmartImage';
 
 interface JournalHomeSectionProps {
   onOpenAllArticles: () => void;
@@ -95,12 +96,10 @@ export const JournalHomeSection: React.FC<JournalHomeSectionProps> = ({
                   {/* Cover Image Thumbnail with Hover Zoom */}
                   {article.imageUrl && (
                     <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
-                      <img
+                      <SmartImage
                         src={idx === 0 ? imgCard1 : article.imageUrl}
                         alt={article.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-                        loading="lazy"
-                        decoding="async"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent opacity-80" />
                       

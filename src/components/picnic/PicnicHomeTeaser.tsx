@@ -6,6 +6,7 @@ import imgPicnicSavana from '../../assets/images/bromo_picnic_experience_aesthet
 import imgPicnicSavanaAlt from '../../assets/images/bromo_picnic_savana_1790773999908.jpg';
 import imgWidodaren from '../../assets/images/bromo_widodaren_cliff_1790774506404.jpg';
 import imgGoldenHour from '../../assets/images/bromo_golden_hour_1790774487968.jpg';
+import { SmartImage } from '../SmartImage';
 
 interface PicnicHomeTeaserProps {
   onOpenPicnicPage: () => void;
@@ -54,12 +55,10 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
             {/* Visual Photo Showcase: 7 Columns on Desktop */}
             <div className="lg:col-span-7 relative min-h-[340px] sm:min-h-[420px] lg:min-h-[480px] overflow-hidden group">
               {/* Primary Panoramic Background Image */}
-              <img
+              <SmartImage
                 src={imgPicnicSavana}
                 alt="Bromo Picnic Experience - Meja Rustic Kaldera Bromo"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                loading="lazy"
-                decoding="async"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#071A2B] via-[#071A2B]/40 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-[#071A2B]/30 lg:to-[#071A2B]" />
               
@@ -78,11 +77,9 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
               {/* Floating Secondary Mini Photo Inset Cards */}
               <div className="hidden sm:flex absolute bottom-5 left-5 right-5 items-center gap-3 z-10">
                 <div className="bg-[#071A2B]/90 backdrop-blur-md border border-white/20 rounded-2xl p-2.5 flex items-center gap-3 shadow-xl">
-                  <img
+                  <SmartImage
                     src={imgGoldenHour}
                     alt="Breakfast view golden hour"
-                    loading="lazy"
-                    decoding="async"
                     className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/20"
                   />
                   <div>
@@ -92,11 +89,9 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
                 </div>
 
                 <div className="bg-[#071A2B]/90 backdrop-blur-md border border-white/20 rounded-2xl p-2.5 flex items-center gap-3 shadow-xl">
-                  <img
+                  <SmartImage
                     src={imgWidodaren}
                     alt="Panorama Tebing Widodaren"
-                    loading="lazy"
-                    decoding="async"
                     className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/20"
                   />
                   <div>

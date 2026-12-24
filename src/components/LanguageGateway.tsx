@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useLanguage, SupportedLanguage, LANGUAGES } from '../i18n/LanguageContext';
 import { Sparkles, Globe, ArrowRight, ShieldCheck, Check } from 'lucide-react';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
-import bromoHeaderImg from '../assets/images/header/header_04_5db1f48e.jpg';
 
 export const LanguageGateway: React.FC = () => {
   const { language, setLanguage, isGatewayOpen, closeGateway, t } = useLanguage();
@@ -39,8 +38,9 @@ export const LanguageGateway: React.FC = () => {
       {/* Background with Bromo Sunrise Image and Deep Cinematic Vignette */}
       <div className="absolute inset-0 z-0 bg-[#071A2B]">
         <img
-          src={bromoHeaderImg || '/wisatabromo-header.jpg'}
+          src="/images/header-hd/header_01_desktop.webp"
           alt="Mount Bromo Sunrise"
+          decoding="async"
           className="w-full h-full object-cover object-center opacity-30 transform scale-105 filter blur-[2px]"
         />
         {/* Ambient Gradient Overlays */}

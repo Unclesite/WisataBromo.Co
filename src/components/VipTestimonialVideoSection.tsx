@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { ShieldCheck, Award, Sparkles, ChevronLeft, ChevronRight, CheckCircle2, Building2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { VIP_TRANSLATIONS } from '../i18n/vipTranslations';
@@ -49,6 +49,28 @@ const VIP_VIDEOS: VipVideoItem[] = [
 export const VipTestimonialVideoSection: React.FC = () => {
   const { language, t } = useLanguage();
   const [activeIndex, setActiveIndex] = useState(0);
+  const videoContainerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
+
+  useEffect(() => {
+    if (shouldLoadVideo) return;
+    const node = videoContainerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoadVideo(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoadVideo(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoadVideo]);
 
   const localizedVideos = useMemo(() => {
     return VIP_VIDEOS.map((vid) => {
@@ -105,15 +127,22 @@ export const VipTestimonialVideoSection: React.FC = () => {
             
             {/* Left 7 Columns: Embedded YouTube Video Player */}
             <div className="lg:col-span-7 space-y-3">
-              <div className="relative aspect-[16/9] w-full bg-black rounded-xl sm:rounded-2xl overflow-hidden shadow-2xl border border-white/15">
-                <iframe
-                  key={currentVideo.youtubeId}
-                  src={`https://www.youtube-nocookie.com/embed/${currentVideo.youtubeId}?autoplay=0&rel=0&modestbranding=1`}
-                  title={currentVideo.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  className="w-full h-full object-cover"
-                ></iframe>
+              <div ref={videoContainerRef} className="relative aspect-[16/9] w-full bg-black rounded-xl sm:rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+                {shouldLoadVideo ? (
+                  <iframe
+                    key={currentVideo.youtubeId}
+                    src={`https://www.youtube-nocookie.com/embed/${currentVideo.youtubeId}?autoplay=0&rel=0&modestbranding=1`}
+                    title={currentVideo.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    loading="lazy"
+                    className="w-full h-full object-cover"
+                  ></iframe>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-300">
+                    Memuat Dokumentasi Video VVIP...
+                  </div>
+                )}
               </div>
 
               {/* Slider Navigation Dots & Arrows */}

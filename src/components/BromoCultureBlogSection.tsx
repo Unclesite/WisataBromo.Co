@@ -3,6 +3,7 @@ import { BlogPost } from '../types';
 import { getLocalizedBlogPosts } from '../data/blogsData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { ArrowRight, Sparkles, User, BookOpen } from 'lucide-react';
+import { SmartImage } from './SmartImage';
 
 interface BromoCultureBlogSectionProps {
   onOpenAllArticles?: () => void;
@@ -69,11 +70,9 @@ export const BromoCultureBlogSection: React.FC<BromoCultureBlogSectionProps> = (
                 {/* Image Thumbnail */}
                 {post.imageUrl && (
                   <div className="relative h-48 w-full overflow-hidden bg-slate-900">
-                    <img
+                    <SmartImage
                       src={post.imageUrl}
                       alt={post.title}
-                      loading="lazy"
-                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="absolute top-3 left-3">

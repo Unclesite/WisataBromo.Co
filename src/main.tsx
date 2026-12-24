@@ -149,6 +149,18 @@ window.addEventListener('error', (event) => {
   }
 });
 
+// Clean up any stale PWA Service Worker on AI Studio preview domains so it never triggers background precache loops
+if (
+  typeof window !== 'undefined' &&
+  window.location.hostname.endsWith('.run.app') &&
+  'serviceWorker' in navigator
+) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => regs.forEach((reg) => reg.unregister()))
+    .catch(() => {});
+}
+
 const mount = document.getElementById('root');
 if (mount) {
   const root = createRoot(mount);

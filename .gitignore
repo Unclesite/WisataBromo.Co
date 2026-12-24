@@ -33,5 +33,4 @@ coverage/
 !public/pwa-*.png
 .aistudio/
 bun.lock
-public/assets/aistudio/
-dist/assets/aistudio/
+**/Screenshot_2026-12-24-*.jpg

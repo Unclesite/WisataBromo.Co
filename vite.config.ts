@@ -105,7 +105,7 @@ export default defineConfig(async ({ command }) => {
       sourcemap: false,
       modulePreload: false,
       assetsInlineLimit: 32768,
-      chunkSizeWarningLimit: 3500,
+      chunkSizeWarningLimit: 4000,
       rollupOptions: {
         output: {
           experimentalMinChunkSize: 150000,
@@ -114,7 +114,10 @@ export default defineConfig(async ({ command }) => {
               if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('canvg')) {
                 return 'vendor-export';
               }
-              return 'vendor';
+              if (id.includes('lucide-react')) {
+                return 'icons';
+              }
+              return undefined;
             }
           },
         },

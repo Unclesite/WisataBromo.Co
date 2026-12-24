@@ -3,6 +3,7 @@ import { Mail, Phone, MapPin, ShieldCheck, ExternalLink, Instagram } from 'lucid
 import { PWAInstallButton } from './PWAInstallButton';
 import footerLogoImg from '../assets/images/wisatabromo-footer-logo.png';
 import { useLanguage } from '../i18n/LanguageContext';
+import { SmartImage } from './SmartImage';
 
 export const Footer: React.FC = () => {
   const { language, t } = useLanguage();
@@ -15,11 +16,9 @@ export const Footer: React.FC = () => {
           {/* Brand Info */}
           <div className="space-y-3.5">
             <a href="/" className="inline-block group" aria-label="WisataBromo.co - Beranda">
-              <img
+              <SmartImage
                 src={footerLogoImg || "/wisatabromo-footer-logo.png"}
                 alt="WisataBromo.co"
-                loading="lazy"
-                decoding="async"
                 className="h-12 sm:h-14 w-auto max-h-14 object-contain drop-shadow-sm transition-transform group-hover:scale-105"
               />
             </a>

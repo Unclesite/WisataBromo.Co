@@ -5,6 +5,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
+import zlib from 'zlib';
 
 // Load environment variables
 dotenv.config();
@@ -1044,6 +1045,47 @@ self.addEventListener('activate', (event) => {
   }
 
   if (useCompiledBundle) {
+    // Serve pre-gzipped compiled JS/CSS bundles from memory cache (~75% smaller payload, faster loads)
+    const gzipAssetCache = new Map<string, { mtimeMs: number; gzip: Buffer; contentType: string }>();
+    app.get('/assets/:filename', (req: Request, res: Response, next) => {
+      const filename = req.params.filename || '';
+      if (!/\.(js|css|svg)$/i.test(filename) || filename.includes('..') || filename.includes('/')) {
+        return next();
+      }
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      if (!acceptEncoding.includes('gzip')) {
+        return next();
+      }
+      const distFile = path.join(distPath, 'assets', filename);
+      const pubFile = path.join(publicPath, 'assets', filename);
+      const targetFile = fs.existsSync(distFile) ? distFile : (fs.existsSync(pubFile) ? pubFile : null);
+      if (!targetFile) return next();
+
+      try {
+        const stat = fs.statSync(targetFile);
+        let cached = gzipAssetCache.get(targetFile);
+        if (!cached || cached.mtimeMs !== stat.mtimeMs) {
+          const raw = fs.readFileSync(targetFile);
+          const gzip = zlib.gzipSync(raw, { level: 6 });
+          const contentType = filename.endsWith('.js')
+            ? 'application/javascript; charset=utf-8'
+            : filename.endsWith('.css')
+            ? 'text/css; charset=utf-8'
+            : 'image/svg+xml; charset=utf-8';
+          cached = { mtimeMs: stat.mtimeMs, gzip, contentType };
+          gzipAssetCache.set(targetFile, cached);
+        }
+        res.setHeader('Content-Type', cached.contentType);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Content-Length', String(cached.gzip.length));
+        return res.status(200).send(cached.gzip);
+      } catch {
+        return next();
+      }
+    });
+
     const staticOptions = {
       index: false as const,
       etag: true,
