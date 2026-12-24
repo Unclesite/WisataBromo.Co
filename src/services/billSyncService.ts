@@ -1,11 +1,14 @@
 import {
+  addDoc,
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -21,6 +24,18 @@ import { KwitansiData, computeKwitansiTotals, formatRupiah } from '../utils/kwit
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
 export type BillBookingStatus = 'active' | 'rescheduled' | 'cancelled';
+export type BillVendorMode = 'lump_sum' | 'itemized';
+export type BillPaidOffMethod = 'none' | 'transfer_to_us' | 'cash_onsite_vendor';
+export type BillCancelPolicy = 'none' | 'dp_forfeited' | 'refunded';
+
+export type ExpenseCategory = 'iklan' | 'hosting_domain' | 'operasional';
+export type ExpensePaymentMethod =
+  | 'transfer_bank'
+  | 'dana_ewallet'
+  | 'kartu_kredit'
+  | 'tunai_lainnya';
+
+export const CANONICAL_PUBLIC_ORIGIN = 'https://wisatabromo.co';
 
 export interface BillReconciliationRecord {
   id: string;
@@ -36,7 +51,7 @@ export interface BillReconciliationRecord {
   tripOrigin: string;
   tripDestination: string;
   paxCount: number;
-  vendorMode: 'lump_sum';
+  vendorMode: BillVendorMode;
   vendorLumpSum: number;
   paymentScheme: BillPaymentScheme;
   dpPaidAmount: number;
@@ -96,10 +111,43 @@ export interface BillPublicInvoiceRecord {
   updatedAtMs: number;
 }
 
+export interface BillExpenseRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  merchant: string;
+  category: ExpenseCategory;
+  paymentMethod: ExpensePaymentMethod;
+  expenseDate: string; // YYYY-MM-DD
+  amount: number;
+  referenceNumber: string;
+  sourceFileName: string;
+  notes: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface BillExpenseInput {
+  title: string;
+  merchant: string;
+  category: ExpenseCategory;
+  paymentMethod: ExpensePaymentMethod;
+  expenseDate: string; // YYYY-MM-DD
+  amount: number;
+  referenceNumber: string;
+  sourceFileName: string;
+  notes: string;
+}
+
 export interface SaveKwitansiToBillInput {
   formData: KwitansiData;
   packageTitle: string;
   paxCount: number;
+  vendorName?: string;
+  vendorMode?: BillVendorMode;
+  vendorLumpSum?: number;
+  paymentSchemeOverride?: BillPaymentScheme;
+  tripTimeOverride?: string;
   existingReconciliationId?: string | null;
   existingPublicInvoiceCode?: string | null;
 }
@@ -110,15 +158,35 @@ export interface SaveKwitansiToBillResult {
   publicUrl: string;
 }
 
+export interface VendorSettlementCalc {
+  hargaVendor: number;
+  isFullTransferToUs: boolean;
+  pelunasanLapangan: number;
+  sisaBayarVendor: number; // >0 = transfer kita ke vendor, <0 = komisi kembali dari vendor
+}
+
 function clampStr(raw: string | undefined | null, maxLen: number): string {
   const s = (raw ?? '').trim();
   return s.length > maxLen ? s.slice(0, maxLen) : s;
 }
 
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function toTimestampMs(val: unknown): number {
   if (!val) return 0;
   if (val instanceof Timestamp) return val.toMillis();
-  if (typeof val === 'object' && val !== null && 'toMillis' in val && typeof (val as { toMillis: unknown }).toMillis === 'function') {
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toMillis' in val &&
+    typeof (val as { toMillis: unknown }).toMillis === 'function'
+  ) {
     try {
       return (val as { toMillis: () => number }).toMillis();
     } catch {
@@ -155,11 +223,21 @@ export function generatePublicInvoiceCode(receiptNumber: string): string {
   return code.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96);
 }
 
+/**
+ * Canonical public URL for WhatsApp messages & copyable customer links.
+ */
+export function buildCanonicalPublicInvoiceUrl(publicInvoiceCode: string): string {
+  return `${CANONICAL_PUBLIC_ORIGIN}/?invoice=${encodeURIComponent(publicInvoiceCode)}`;
+}
+
+/**
+ * Current-origin preview URL (useful when opening inside preview/dev or production).
+ */
 export function buildPublicInvoiceUrl(publicInvoiceCode: string): string {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://wisatabromo.co';
+      : CANONICAL_PUBLIC_ORIGIN;
   return `${origin}/?invoice=${encodeURIComponent(publicInvoiceCode)}`;
 }
 
@@ -175,7 +253,6 @@ export function formatPaidOffDateLabel(rawDate: string | undefined | null): stri
   if (!rawDate) return '';
   const trimmed = rawDate.trim();
   if (!trimmed) return '';
-  // Accept YYYY-MM-DD or ISO datetime
   const datePart = trimmed.split('T')[0];
   const parts = datePart.split('-');
   if (parts.length === 3) {
@@ -203,6 +280,87 @@ export function formatPaidOffDateLabel(rawDate: string | undefined | null): stri
   return trimmed;
 }
 
+/**
+ * Shared exact vendor settlement formula matching wisatabromo.co bill:
+ * - If paid in full via transfer to us (paymentScheme === 'full_to_us' OR (customerPaidOff && paidOffMethod === 'transfer_to_us')):
+ *     pelunasanLapangan = 0
+ *     sisaBayarVendor = hargaVendor
+ * - If DP + onsite scheme:
+ *     pelunasanLapangan = max(0, totalTagihan - dpPaidAmount)
+ *     sisaBayarVendor = hargaVendor > 0 ? hargaVendor - pelunasanLapangan : 0
+ */
+export function computeVendorSettlementNumbers(
+  record: Pick<
+    BillReconciliationRecord,
+    | 'totalCustomer'
+    | 'dpPaidAmount'
+    | 'totalVendor'
+    | 'vendorLumpSum'
+    | 'vendorMode'
+    | 'paymentScheme'
+    | 'customerPaidOff'
+    | 'paidOffMethod'
+    | 'bookingStatus'
+  >
+): VendorSettlementCalc {
+  if (record.bookingStatus === 'cancelled') {
+    return {
+      hargaVendor: 0,
+      isFullTransferToUs: false,
+      pelunasanLapangan: 0,
+      sisaBayarVendor: 0,
+    };
+  }
+
+  const hargaVendor = Math.max(
+    0,
+    record.vendorMode === 'lump_sum'
+      ? Number(record.vendorLumpSum || record.totalVendor || 0)
+      : Number(record.totalVendor || record.vendorLumpSum || 0)
+  );
+
+  const isFullTransferToUs =
+    record.paymentScheme === 'full_to_us' ||
+    (Boolean(record.customerPaidOff) && record.paidOffMethod === 'transfer_to_us');
+
+  const pelunasanLapangan = isFullTransferToUs
+    ? 0
+    : Math.max(0, (Number(record.totalCustomer) || 0) - (Number(record.dpPaidAmount) || 0));
+
+  const sisaBayarVendor = isFullTransferToUs
+    ? hargaVendor
+    : hargaVendor > 0
+    ? hargaVendor - pelunasanLapangan
+    : 0;
+
+  return {
+    hargaVendor,
+    isFullTransferToUs,
+    pelunasanLapangan,
+    sisaBayarVendor,
+  };
+}
+
+/**
+ * Shared exact net trip income formula matching wisatabromo.co bill:
+ * - Active / Rescheduled: totalTagihan - hargaVendor
+ * - Cancelled (dp_forfeited): uangMasuk (paidAmount)
+ * - Cancelled (refunded): uangMasuk - refundAmount
+ */
+export function computeTripNetIncome(record: BillReconciliationRecord): number {
+  if (record.bookingStatus === 'cancelled') {
+    const uangMasuk = record.customerPaidOff
+      ? Math.max(0, Number(record.totalCustomer) || 0)
+      : Math.max(0, Number(record.dpPaidAmount) || 0);
+    if (record.cancelPolicy === 'refunded') {
+      return uangMasuk - Math.max(0, Number(record.refundAmount) || 0);
+    }
+    return uangMasuk;
+  }
+  const { hargaVendor } = computeVendorSettlementNumbers(record);
+  return Math.max(0, Number(record.totalCustomer) || 0) - hargaVendor;
+}
+
 export function buildCustomerWhatsAppUrl(params: {
   customerPhone: string;
   customerName: string;
@@ -219,7 +377,7 @@ export function buildCustomerWhatsAppUrl(params: {
   publicInvoiceCode: string;
 }): string {
   const phone = normalizeWhatsAppPhone(params.customerPhone);
-  const publicUrl = buildPublicInvoiceUrl(params.publicInvoiceCode);
+  const publicUrl = buildCanonicalPublicInvoiceUrl(params.publicInvoiceCode);
   const customer = params.customerName.trim() || 'Pelanggan WisataBromo.co';
 
   const lines: string[] = [];
@@ -270,13 +428,94 @@ export function buildCustomerWhatsAppUrl(params: {
   return phone ? `https://wa.me/${phone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
 }
 
+export function buildCustomerReminderWaUrl(record: BillReconciliationRecord): string {
+  const phone = normalizeWhatsAppPhone(record.customerPhone);
+  const publicUrl = record.publicInvoiceCode
+    ? buildCanonicalPublicInvoiceUrl(record.publicInvoiceCode)
+    : '';
+  const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(record);
+  const sisaPelunasan = record.customerPaidOff || isFullTransferToUs ? 0 : pelunasanLapangan;
+
+  const lines: string[] = [
+    `Halo Kak *${record.customerName || 'Tamu WisataBromo.co'}* 👋`,
+    '',
+    `Pengingat jadwal keberangkatan trip *WisataBromo.co*:`,
+    `• Paket: ${record.title || '-'}`,
+    `• Tanggal Trip: *${formatPaidOffDateLabel(record.tripDate) || record.tripDate}*`,
+    `• Jam Penjemputan: *${record.tripTime || '00:00 (Sunrise)'}*`,
+    `• Lokasi Jemput: ${record.tripOrigin || '-'}`,
+    `• Jumlah Peserta: ${record.paxCount || 1} Pax`,
+    `• Status Pembayaran: ${
+      sisaPelunasan <= 0
+        ? '*LUNAS ✅*'
+        : `*DP Diterima (${formatRupiah(record.dpPaidAmount)})* — Sisa pelunasan: *${formatRupiah(sisaPelunasan)}*`
+    }`,
+    '',
+    `Mohon persiapkan pakaian hangat (jaket tebal, sarung tangan, syal, masker) karena suhu fajar Bromo 2°C – 10°C.`,
+  ];
+
+  if (publicUrl) {
+    lines.push('');
+    lines.push(`Kwitansi resmi online Anda:`);
+    lines.push(publicUrl);
+  }
+
+  lines.push('');
+  lines.push(`Sampai bertemu di Gunung Bromo! 🌋`);
+  lines.push(`*WisataBromo.co*`);
+
+  const encodedText = encodeURIComponent(lines.join('\n'));
+  return phone ? `https://wa.me/${phone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+}
+
+export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): string {
+  const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(record);
+  const tagihLapangan = record.customerPaidOff && isFullTransferToUs ? 0 : pelunasanLapangan;
+
+  const lines: string[] = [
+    `*BRIEFING TRIP WISATABROMO.CO* 🚙`,
+    '',
+    `• Vendor / Driver: ${record.vendorName || '-'}`,
+    `• No. Kwitansi: ${record.receiptNumber || '-'}`,
+    `• Nama Tamu: *${record.customerName || '-'}*`,
+    `• WA Tamu: ${record.customerPhone || '-'}`,
+    `• Jumlah Peserta: *${record.paxCount || 1} Pax*`,
+    `• Tanggal Trip: *${formatPaidOffDateLabel(record.tripDate) || record.tripDate}*`,
+    `• Jam Jemput: *${record.tripTime || '00:00 (Sunrise)'}*`,
+    `• Rute: ${record.tripOrigin || '-'} → ${record.tripDestination || 'Gunung Bromo'}`,
+    `• Paket: ${record.title || '-'}`,
+    `• Tagihan Pelunasan Tunai di Lapangan: *${
+      tagihLapangan > 0
+        ? formatRupiah(tagihLapangan)
+        : 'Rp 0 (Sudah LUNAS Transfer ke WisataBromo.co)'
+    }*`,
+  ];
+
+  if (record.notes) {
+    lines.push(`• Catatan: ${record.notes}`);
+  }
+
+  lines.push('');
+  lines.push(`Mohon konfirmasi kesiapan armada & driver. Terima kasih! 🙏`);
+
+  const encodedText = encodeURIComponent(lines.join('\n'));
+  return `https://wa.me/?text=${encodedText}`;
+}
+
+function assertBillAdmin() {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    throw new Error(
+      'Silakan login Google Admin (wisatabromo.co@gmail.com) terlebih dahulu untuk sinkronisasi ke pembukuan.'
+    );
+  }
+  return user;
+}
+
 export async function saveKwitansiToBill(
   input: SaveKwitansiToBillInput
 ): Promise<SaveKwitansiToBillResult> {
-  const user = billAuth.currentUser;
-  if (!user || !isAuthorizedBillAdmin(user)) {
-    throw new Error('Silakan login Google Admin (wisatabromo.co@gmail.com) terlebih dahulu untuk sinkronisasi ke pembukuan.');
-  }
+  const user = assertBillAdmin();
 
   const { formData, packageTitle, paxCount } = input;
   const totals = computeKwitansiTotals(formData);
@@ -288,10 +527,15 @@ export async function saveKwitansiToBill(
   const combinedTitle = clampStr(`${safePackageTitle} - ${safeCustomerName}`, 200);
   const safeTripDate = clampStr(formData.tripDate, 20) || formData.receiptDate || '';
   const safeTripEndDate = safeTripDate;
-  const safeTripTime = formData.tripDateType === 'panorama' ? '08:00 (Panorama)' : '00:00 (Sunrise)';
+  const safeTripTime =
+    clampStr(input.tripTimeOverride, 60) ||
+    (formData.tripDateType === 'panorama' ? '08:00 (Panorama)' : '00:00 (Sunrise)');
   const safeTripOrigin = clampStr(formData.pickupLocation, 140) || 'Kota Malang';
   const safeTripDestination = 'Gunung Bromo';
   const safePaxCount = Math.max(1, Math.min(500, Math.round(Number(paxCount) || 1)));
+  const safeVendorName = clampStr(input.vendorName, 140);
+  const safeVendorMode: BillVendorMode = input.vendorMode === 'itemized' ? 'itemized' : 'lump_sum';
+  const safeVendorLumpSum = Math.max(0, Math.round(Number(input.vendorLumpSum) || 0));
 
   const totalCustomer = Math.max(0, Math.round(totals.grandTotal));
   const discountAmount = Math.max(0, Math.round(totals.safeDiscount));
@@ -299,21 +543,23 @@ export async function saveKwitansiToBill(
   const remainingBalance = Math.max(0, totalCustomer - dpPaidAmount);
 
   const paymentScheme: BillPaymentScheme =
-    formData.status === 'LUNAS' || (totalCustomer > 0 && remainingBalance === 0)
+    input.paymentSchemeOverride ??
+    (formData.status === 'LUNAS' || (totalCustomer > 0 && remainingBalance === 0)
       ? 'full_to_us'
-      : 'dp_onsite';
+      : 'dp_onsite');
   const isPaidOff = paymentScheme === 'full_to_us';
   const paidOffMethod = isPaidOff ? 'transfer_to_us' : 'none';
   const paidOffAt = '';
 
-  const itemsSummary: string[] = formData.items
-    .slice(0, 25)
-    .map((item, idx) => {
-      const desc = clampStr(item.description, 100) || `Item #${idx + 1}`;
-      const qty = Math.max(0, Math.round(Number(item.qty) || 0));
-      const subtotal = Math.max(0, Math.round(qty * (Number(item.unitPrice) || 0)));
-      return clampStr(`${idx + 1}. ${desc} (${qty}x) — ${formatRupiah(subtotal)}`, 160);
-    });
+  const totalVendor = safeVendorLumpSum;
+  const netMargin = totalCustomer - totalVendor;
+
+  const itemsSummary: string[] = formData.items.slice(0, 25).map((item, idx) => {
+    const desc = clampStr(item.description, 100) || `Item #${idx + 1}`;
+    const qty = Math.max(0, Math.round(Number(item.qty) || 0));
+    const subtotal = Math.max(0, Math.round(qty * (Number(item.unitPrice) || 0)));
+    return clampStr(`${idx + 1}. ${desc} (${qty}x) — ${formatRupiah(subtotal)}`, 160);
+  });
 
   const reconciliationRef = input.existingReconciliationId
     ? doc(billDb, 'reconciliations', input.existingReconciliationId)
@@ -333,23 +579,23 @@ export async function saveKwitansiToBill(
     customerName: safeCustomerName,
     customerPhone: safeCustomerPhone,
     receiptNumber: safeReceiptNumber,
-    vendorName: '',
+    vendorName: safeVendorName,
     tripDate: safeTripDate,
     tripEndDate: safeTripEndDate,
     tripTime: safeTripTime,
     tripOrigin: safeTripOrigin,
     tripDestination: safeTripDestination,
     paxCount: safePaxCount,
-    vendorMode: 'lump_sum' as const,
-    vendorLumpSum: 0,
+    vendorMode: safeVendorMode,
+    vendorLumpSum: safeVendorLumpSum,
     paymentScheme,
     dpPaidAmount,
     taxRate: 0,
     discountAmount,
     extraCost: 0,
     totalCustomer,
-    totalVendor: 0,
-    netMargin: totalCustomer,
+    totalVendor,
+    netMargin,
     itemCount: 1,
     matchedCount: 1,
     status: 'reconciled',
@@ -417,8 +663,332 @@ export async function saveKwitansiToBill(
   return {
     reconciliationId,
     publicInvoiceCode,
-    publicUrl: buildPublicInvoiceUrl(publicInvoiceCode),
+    publicUrl: buildCanonicalPublicInvoiceUrl(publicInvoiceCode),
   };
+}
+
+export async function markBookingPaidOff(
+  record: BillReconciliationRecord,
+  params: {
+    paidOffMethod: 'transfer_to_us' | 'cash_onsite_vendor';
+    paidOffAt: string; // YYYY-MM-DD
+  }
+): Promise<void> {
+  assertBillAdmin();
+  const safePaidOffAt = clampStr(params.paidOffAt, 32) || getTodayIsoDate();
+  const { hargaVendor } = computeVendorSettlementNumbers(record);
+  const totalCustomer = Math.max(0, Math.round(record.totalCustomer));
+  const netMargin = totalCustomer - hargaVendor;
+
+  const batch = writeBatch(billDb);
+  const recRef = doc(billDb, 'reconciliations', record.id);
+  batch.update(recRef, {
+    customerPaidOff: true,
+    paidOffMethod: params.paidOffMethod,
+    paidOffAt: safePaidOffAt,
+    netMargin,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (record.publicInvoiceCode) {
+    const pubRef = doc(billDb, 'public_invoices', record.publicInvoiceCode);
+    batch.update(pubRef, {
+      isPaidOff: true,
+      paidOffMethod: params.paidOffMethod,
+      paidOffAt: safePaidOffAt,
+      remainingBalance: 0,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleBillFirestoreError(
+      error,
+      BillOperationType.UPDATE,
+      `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
+    );
+  }
+}
+
+export async function rescheduleBooking(
+  record: BillReconciliationRecord,
+  params: {
+    newTripDate: string; // YYYY-MM-DD
+    newTripEndDate?: string;
+    newTripTime?: string;
+  }
+): Promise<void> {
+  assertBillAdmin();
+  const safeNewDate = clampStr(params.newTripDate, 20);
+  if (!safeNewDate) throw new Error('Tanggal trip baru wajib diisi.');
+  const safeEndDate = clampStr(params.newTripEndDate, 20) || safeNewDate;
+  const safeTime = clampStr(params.newTripTime, 60) || record.tripTime;
+  const oldDate = record.tripDate || '';
+
+  const batch = writeBatch(billDb);
+  const recRef = doc(billDb, 'reconciliations', record.id);
+  batch.update(recRef, {
+    tripDate: safeNewDate,
+    tripEndDate: safeEndDate,
+    tripTime: safeTime,
+    rescheduleFromDate: oldDate,
+    bookingStatus: 'rescheduled',
+    updatedAt: serverTimestamp(),
+  });
+
+  if (record.publicInvoiceCode) {
+    const pubRef = doc(billDb, 'public_invoices', record.publicInvoiceCode);
+    batch.update(pubRef, {
+      tripDate: safeNewDate,
+      tripEndDate: safeEndDate,
+      tripTime: safeTime,
+      rescheduleFromDate: oldDate,
+      bookingStatus: 'rescheduled',
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleBillFirestoreError(
+      error,
+      BillOperationType.UPDATE,
+      `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
+    );
+  }
+}
+
+export async function cancelBooking(
+  record: BillReconciliationRecord,
+  params: {
+    cancelPolicy: 'dp_forfeited' | 'refunded';
+    refundAmount: number;
+  }
+): Promise<void> {
+  assertBillAdmin();
+  const safeRefund =
+    params.cancelPolicy === 'refunded' ? Math.max(0, Math.round(Number(params.refundAmount) || 0)) : 0;
+  const uangMasuk = record.customerPaidOff
+    ? Math.max(0, Math.round(record.totalCustomer))
+    : Math.max(0, Math.round(record.dpPaidAmount));
+  const netMargin = params.cancelPolicy === 'refunded' ? uangMasuk - safeRefund : uangMasuk;
+
+  const batch = writeBatch(billDb);
+  const recRef = doc(billDb, 'reconciliations', record.id);
+  batch.update(recRef, {
+    bookingStatus: 'cancelled',
+    cancelPolicy: params.cancelPolicy,
+    refundAmount: safeRefund,
+    totalVendor: 0,
+    vendorLumpSum: 0,
+    netMargin,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (record.publicInvoiceCode) {
+    const pubRef = doc(billDb, 'public_invoices', record.publicInvoiceCode);
+    batch.update(pubRef, {
+      bookingStatus: 'cancelled',
+      cancelPolicy: params.cancelPolicy,
+      refundAmount: safeRefund,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleBillFirestoreError(
+      error,
+      BillOperationType.UPDATE,
+      `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
+    );
+  }
+}
+
+export async function setVendorSettlement(
+  reconciliationId: string,
+  settled: boolean,
+  settledAt?: string
+): Promise<void> {
+  assertBillAdmin();
+  const path = `reconciliations/${reconciliationId}`;
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', reconciliationId), {
+      vendorSettled: settled,
+      vendorSettledAt: settled ? clampStr(settledAt, 20) || getTodayIsoDate() : '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.UPDATE, path);
+  }
+}
+
+export async function setVendorSettlementBatch(
+  reconciliationIds: string[],
+  settled: boolean,
+  settledAt?: string
+): Promise<void> {
+  assertBillAdmin();
+  if (reconciliationIds.length === 0) return;
+  const dateVal = settled ? clampStr(settledAt, 20) || getTodayIsoDate() : '';
+  const batch = writeBatch(billDb);
+  for (const id of reconciliationIds) {
+    batch.update(doc(billDb, 'reconciliations', id), {
+      vendorSettled: settled,
+      vendorSettledAt: dateVal,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleBillFirestoreError(
+      error,
+      BillOperationType.UPDATE,
+      `reconciliations/batch(${reconciliationIds.length})`
+    );
+  }
+}
+
+export function isMissingVendorInfo(record: BillReconciliationRecord): boolean {
+  if (record.bookingStatus === 'cancelled') return false;
+  const noVendorName = !(record.vendorName || '').trim();
+  const noVendorCost = (Number(record.totalVendor) || 0) <= 0;
+  return noVendorName || noVendorCost;
+}
+
+export function getKnownVendorNames(records: BillReconciliationRecord[]): string[] {
+  const map = new Map<string, string>();
+  for (const r of records) {
+    const clean = (r.vendorName || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, clean);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id-ID'));
+}
+
+/**
+ * Direct inline update for vendor name & vendor lump sum cost on /reconciliations/{id}.
+ * Strictly sends only Firestore-rules-allowed fields and blocks finalized/cancelled docs.
+ */
+export async function updateBookingVendorInfo(
+  record: BillReconciliationRecord,
+  params: {
+    vendorName: string;
+    vendorLumpSum: number;
+  }
+): Promise<void> {
+  assertBillAdmin();
+  if (record.status === 'finalized') {
+    throw new Error('Transaksi ini sudah difinalisasi sehingga harga vendor tidak dapat diubah.');
+  }
+  if (record.bookingStatus === 'cancelled') {
+    throw new Error('Transaksi yang dibatalkan tidak dapat diubah harga vendornya.');
+  }
+
+  const safeVendorName = clampStr(params.vendorName, 140);
+  const safeLumpSum = Math.max(0, Math.round(Number(params.vendorLumpSum) || 0));
+  const extraCost = Math.max(0, Math.round(Number(record.extraCost) || 0));
+  const totalVendor = safeLumpSum + extraCost;
+  const totalCustomer = Math.max(0, Math.round(Number(record.totalCustomer) || 0));
+  const netMargin = totalCustomer - totalVendor;
+
+  const path = `reconciliations/${record.id}`;
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', record.id), {
+      vendorName: safeVendorName,
+      vendorMode: 'lump_sum',
+      vendorLumpSum: safeLumpSum,
+      totalVendor,
+      netMargin,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.UPDATE, path);
+  }
+}
+
+// ============================================================================
+// EXPENSES COLLECTION (EXACT FIELD SCHEMA)
+// { ownerId, title, merchant, category, paymentMethod, expenseDate, amount,
+//   referenceNumber, sourceFileName, notes, createdAt, updatedAt }
+// ============================================================================
+
+export async function createBillExpense(input: BillExpenseInput): Promise<string> {
+  const user = assertBillAdmin();
+  const path = 'expenses';
+  const payload = {
+    ownerId: user.uid,
+    title: clampStr(input.title, 200),
+    merchant: clampStr(input.merchant, 150),
+    category: input.category,
+    paymentMethod: input.paymentMethod,
+    expenseDate: clampStr(input.expenseDate, 20) || getTodayIsoDate(),
+    amount: Math.max(0, Math.round(Number(input.amount) || 0)),
+    referenceNumber: clampStr(input.referenceNumber, 100),
+    sourceFileName: clampStr(input.sourceFileName, 200),
+    notes: clampStr(input.notes, 500),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (!payload.title) {
+    throw new Error('Judul pengeluaran wajib diisi.');
+  }
+
+  try {
+    const ref = await addDoc(collection(billDb, path), payload);
+    return ref.id;
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.CREATE, path);
+  }
+}
+
+export async function updateBillExpense(
+  expenseId: string,
+  input: BillExpenseInput
+): Promise<void> {
+  assertBillAdmin();
+  const path = `expenses/${expenseId}`;
+  const payload = {
+    title: clampStr(input.title, 200),
+    merchant: clampStr(input.merchant, 150),
+    category: input.category,
+    paymentMethod: input.paymentMethod,
+    expenseDate: clampStr(input.expenseDate, 20) || getTodayIsoDate(),
+    amount: Math.max(0, Math.round(Number(input.amount) || 0)),
+    referenceNumber: clampStr(input.referenceNumber, 100),
+    sourceFileName: clampStr(input.sourceFileName, 200),
+    notes: clampStr(input.notes, 500),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (!payload.title) {
+    throw new Error('Judul pengeluaran wajib diisi.');
+  }
+
+  try {
+    await updateDoc(doc(billDb, 'expenses', expenseId), payload);
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBillExpense(expenseId: string): Promise<void> {
+  assertBillAdmin();
+  const path = `expenses/${expenseId}`;
+  try {
+    await deleteDoc(doc(billDb, 'expenses', expenseId));
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.DELETE, path);
+  }
 }
 
 export function subscribeBillReconciliations(
@@ -427,11 +997,7 @@ export function subscribeBillReconciliations(
   onError?: (errMsg: string) => void
 ): () => void {
   const path = 'reconciliations';
-  const q = query(
-    collection(billDb, path),
-    where('ownerId', '==', ownerUid),
-    limit(60)
-  );
+  const q = query(collection(billDb, path), where('ownerId', '==', ownerUid), limit(250));
 
   return onSnapshot(
     q,
@@ -452,7 +1018,7 @@ export function subscribeBillReconciliations(
           tripOrigin: String(d.tripOrigin || ''),
           tripDestination: String(d.tripDestination || ''),
           paxCount: Number(d.paxCount) || 1,
-          vendorMode: 'lump_sum',
+          vendorMode: d.vendorMode === 'itemized' ? 'itemized' : 'lump_sum',
           vendorLumpSum: Number(d.vendorLumpSum) || 0,
           paymentScheme: d.paymentScheme === 'full_to_us' ? 'full_to_us' : 'dp_onsite',
           dpPaidAmount: Number(d.dpPaidAmount) || 0,
@@ -476,7 +1042,9 @@ export function subscribeBillReconciliations(
           refundAmount: Number(d.refundAmount) || 0,
           rescheduleFromDate: String(d.rescheduleFromDate || ''),
           publicInvoiceCode: String(d.publicInvoiceCode || ''),
-          customerFileNames: Array.isArray(d.customerFileNames) ? d.customerFileNames.map(String) : [],
+          customerFileNames: Array.isArray(d.customerFileNames)
+            ? d.customerFileNames.map(String)
+            : [],
           vendorFileNames: Array.isArray(d.vendorFileNames) ? d.vendorFileNames.map(String) : [],
           notes: String(d.notes || ''),
           createdAtMs: toTimestampMs(d.createdAt),
@@ -485,6 +1053,65 @@ export function subscribeBillReconciliations(
       });
 
       list.sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+      onData(list);
+    },
+    (error) => {
+      const info = buildBillFirestoreErrorInfo(error, BillOperationType.LIST, path);
+      console.error('Bill Firestore Error:', JSON.stringify(info));
+      if (onError) onError(info.error);
+    }
+  );
+}
+
+export function subscribeBillExpenses(
+  ownerUid: string,
+  onData: (expenses: BillExpenseRecord[]) => void,
+  onError?: (errMsg: string) => void
+): () => void {
+  const path = 'expenses';
+  const q = query(collection(billDb, path), where('ownerId', '==', ownerUid), limit(250));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: BillExpenseRecord[] = snapshot.docs.map((snap) => {
+        const d = snap.data() as Record<string, unknown>;
+        const cat = String(d.category || 'operasional');
+        const safeCategory: ExpenseCategory =
+          cat === 'iklan' || cat === 'hosting_domain' || cat === 'operasional'
+            ? cat
+            : 'operasional';
+        const pm = String(d.paymentMethod || 'transfer_bank');
+        const safePaymentMethod: ExpensePaymentMethod =
+          pm === 'transfer_bank' ||
+          pm === 'dana_ewallet' ||
+          pm === 'kartu_kredit' ||
+          pm === 'tunai_lainnya'
+            ? pm
+            : 'transfer_bank';
+
+        return {
+          id: snap.id,
+          ownerId: String(d.ownerId || ''),
+          title: String(d.title || ''),
+          merchant: String(d.merchant || ''),
+          category: safeCategory,
+          paymentMethod: safePaymentMethod,
+          expenseDate: String(d.expenseDate || ''),
+          amount: Math.max(0, Number(d.amount) || 0),
+          referenceNumber: String(d.referenceNumber || ''),
+          sourceFileName: String(d.sourceFileName || ''),
+          notes: String(d.notes || ''),
+          createdAtMs: toTimestampMs(d.createdAt),
+          updatedAtMs: toTimestampMs(d.updatedAt),
+        };
+      });
+
+      list.sort((a, b) => {
+        const dateCmp = (b.expenseDate || '').localeCompare(a.expenseDate || '');
+        if (dateCmp !== 0) return dateCmp;
+        return (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs);
+      });
       onData(list);
     },
     (error) => {

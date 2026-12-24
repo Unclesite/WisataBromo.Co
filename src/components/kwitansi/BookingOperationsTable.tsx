@@ -1,0 +1,674 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CalendarClock,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Loader2,
+  MessageCircle,
+  Pencil,
+  Search,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  BillReconciliationRecord,
+  buildCanonicalPublicInvoiceUrl,
+  buildCustomerWhatsAppUrl,
+  computeVendorSettlementNumbers,
+  formatPaidOffDateLabel,
+  getKnownVendorNames,
+  isMissingVendorInfo,
+} from '../../services/billSyncService';
+import {
+  isWorkspaceAuthError,
+  syncAllActiveTripsToGoogleCalendar,
+  syncTripToGoogleCalendar,
+} from '../../services/googleWorkspaceService';
+import { formatRupiah } from '../../utils/kwitansiExport';
+import { BookingActionModalType } from './BookingActionModals';
+import { InlineVendorEditBox } from './InlineVendorEditBox';
+
+interface BookingOperationsTableProps {
+  records: BillReconciliationRecord[];
+  activeReconciliationId: string | null;
+  workspaceAccessToken: string | null;
+  isConnectingWorkspace: boolean;
+  onConnectWorkspace: () => Promise<string | null>;
+  onLoadRecord: (record: BillReconciliationRecord) => void;
+  onOpenModal: (type: Exclude<BookingActionModalType, null>, record: BillReconciliationRecord) => void;
+  onFeedback: (msg: string) => void;
+}
+
+export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
+  records,
+  activeReconciliationId,
+  workspaceAccessToken,
+  isConnectingWorkspace,
+  onConnectWorkspace,
+  onLoadRecord,
+  onOpenModal,
+  onFeedback,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'missing_vendor' | 'dp' | 'paid' | 'rescheduled' | 'cancelled'
+  >('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
+
+  // Google Calendar sync state
+  const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
+  const [showBulkCalConfirm, setShowBulkCalConfirm] = useState(false);
+  const [isBulkSyncingCal, setIsBulkSyncingCal] = useState(false);
+  const [bulkCalProgress, setBulkCalProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
+  const [calError, setCalError] = useState<string | null>(null);
+
+  const knownVendors = useMemo(() => getKnownVendorNames(records), [records]);
+
+  const counts = useMemo(() => {
+    let missingVendor = 0;
+    let dp = 0;
+    let paid = 0;
+    let rescheduled = 0;
+    let cancelled = 0;
+    let activeWithDate = 0;
+    for (const r of records) {
+      if (r.bookingStatus === 'cancelled') {
+        cancelled += 1;
+      } else {
+        if ((r.tripDate || '').trim().match(/^\d{4}-\d{2}-\d{2}/)) activeWithDate += 1;
+        if (isMissingVendorInfo(r)) missingVendor += 1;
+        if (r.customerPaidOff) paid += 1;
+        else dp += 1;
+        if (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate)) rescheduled += 1;
+      }
+    }
+    return { all: records.length, missingVendor, dp, paid, rescheduled, cancelled, activeWithDate };
+  }, [records]);
+
+  const filteredRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return records.filter((r) => {
+      const isCancelled = r.bookingStatus === 'cancelled';
+      const isRescheduled =
+        !isCancelled && (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate));
+
+      if (statusFilter === 'missing_vendor' && !isMissingVendorInfo(r)) return false;
+      if (statusFilter === 'dp' && (isCancelled || r.customerPaidOff)) return false;
+      if (statusFilter === 'paid' && (isCancelled || !r.customerPaidOff)) return false;
+      if (statusFilter === 'rescheduled' && !isRescheduled) return false;
+      if (statusFilter === 'cancelled' && !isCancelled) return false;
+
+      if (q) {
+        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [records, searchQuery, statusFilter]);
+
+  const handleCopyLink = async (rec: BillReconciliationRecord) => {
+    if (!rec.publicInvoiceCode) return;
+    const url = buildCanonicalPublicInvoiceUrl(rec.publicInvoiceCode);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(rec.id);
+      setTimeout(() => setCopiedId((prev) => (prev === rec.id ? null : prev)), 2200);
+      onFeedback(`Link kwitansi online tersalin: ${url}`);
+    } catch {
+      onFeedback(`Link kwitansi online: ${url}`);
+    }
+  };
+
+  const handleSyncSingleCalendar = async (rec: BillReconciliationRecord) => {
+    setCalError(null);
+    let token = workspaceAccessToken;
+    if (!token) {
+      token = await onConnectWorkspace();
+      if (!token) return;
+    }
+
+    setSyncingCalId(rec.id);
+    try {
+      const res = await syncTripToGoogleCalendar(rec, { accessToken: token });
+      onFeedback(
+        res.action === 'updated'
+          ? `Acara Google Calendar untuk ${rec.customerName || rec.receiptNumber} berhasil diperbarui.`
+          : `Acara Google Calendar untuk ${rec.customerName || rec.receiptNumber} berhasil dibuat.`
+      );
+    } catch (err) {
+      if (isWorkspaceAuthError(err)) {
+        setCalError(err.message);
+      } else {
+        setCalError(
+          err instanceof Error ? err.message : 'Gagal menyinkronkan trip ke Google Calendar.'
+        );
+      }
+    } finally {
+      setSyncingCalId(null);
+    }
+  };
+
+  const handleConfirmBulkCalendarSync = async () => {
+    setCalError(null);
+    let token = workspaceAccessToken;
+    if (!token) {
+      token = await onConnectWorkspace();
+      if (!token) return;
+    }
+
+    setIsBulkSyncingCal(true);
+    setBulkCalProgress({ current: 0, total: counts.activeWithDate });
+    try {
+      const res = await syncAllActiveTripsToGoogleCalendar(records, token, (current, total) => {
+        setBulkCalProgress({ current, total });
+      });
+      setShowBulkCalConfirm(false);
+      onFeedback(
+        `Google Calendar tersinkron: ${res.created} acara baru dibuat, ${res.updated} diperbarui${
+          res.skipped > 0 ? `, ${res.skipped} dilewati (tanpa tanggal)` : ''
+        }.`
+      );
+    } catch (err) {
+      setShowBulkCalConfirm(false);
+      setCalError(
+        err instanceof Error ? err.message : 'Gagal menyinkronkan semua trip ke Google Calendar.'
+      );
+    } finally {
+      setIsBulkSyncingCal(false);
+      setBulkCalProgress(null);
+    }
+  };
+
+  return (
+    <section className="mt-6 bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-xs">
+      <div className="px-4 sm:px-5 py-4 border-b border-neutral-200 bg-slate-50/70 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+              Daftar Transaksi &amp; Operasional Trip ({filteredRecords.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Edit langsung harga vendor, tandai lunas, reschedule, batal, kirim WA, dan sinkron ke
+              Google Calendar — real-time 2 arah.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!workspaceAccessToken && (
+              <button
+                type="button"
+                onClick={() => void onConnectWorkspace()}
+                disabled={isConnectingWorkspace}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-xs font-bold text-sky-900 cursor-pointer"
+              >
+                {isConnectingWorkspace ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5 text-[#0996F5]" />
+                )}
+                <span>Hubungkan Google Sheets &amp; Calendar</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowBulkCalConfirm(true)}
+              disabled={isBulkSyncingCal || counts.activeWithDate === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+            >
+              {isBulkSyncingCal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+              ) : (
+                <CalendarPlus className="w-3.5 h-3.5 text-sky-300" />
+              )}
+              <span>
+                {isBulkSyncingCal && bulkCalProgress
+                  ? `Menyinkronkan (${bulkCalProgress.current}/${bulkCalProgress.total})...`
+                  : `Sinkron Semua Trip Aktif ke Calendar (${counts.activeWithDate})`}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="relative w-full md:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari tamu, kwitansi, vendor..."
+              className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+            />
+          </div>
+
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1">
+            {(
+              [
+                { id: 'all', label: `Semua (${counts.all})` },
+                {
+                  id: 'missing_vendor',
+                  label: `Belum Isi Harga Vendor (${counts.missingVendor})`,
+                  highlight: counts.missingVendor > 0,
+                },
+                { id: 'dp', label: `DP (${counts.dp})` },
+                { id: 'paid', label: `Lunas (${counts.paid})` },
+                { id: 'rescheduled', label: `Reschedule (${counts.rescheduled})` },
+                { id: 'cancelled', label: `Batal (${counts.cancelled})` },
+              ] as Array<{
+                id: 'all' | 'missing_vendor' | 'dp' | 'paid' | 'rescheduled' | 'cancelled';
+                label: string;
+                highlight?: boolean;
+              }>
+            ).map((opt) => {
+              const active = statusFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#071A2B] text-white'
+                      : opt.highlight
+                      ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {calError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{calError}</span>
+            </div>
+            {!workspaceAccessToken && (
+              <button
+                type="button"
+                onClick={() => void onConnectWorkspace()}
+                disabled={isConnectingWorkspace}
+                className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-[11px] font-bold text-white cursor-pointer"
+              >
+                Hubungkan Ulang
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {filteredRecords.length === 0 ? (
+        <div className="p-8 text-center text-xs text-slate-500">
+          Tidak ada transaksi yang cocok dengan filter saat ini.
+        </div>
+      ) : (
+        <div className="divide-y divide-neutral-200">
+          {filteredRecords.map((rec) => {
+            const isCancelled = rec.bookingStatus === 'cancelled';
+            const isFinalized = rec.status === 'finalized';
+            const isRescheduled =
+              !isCancelled &&
+              (rec.bookingStatus === 'rescheduled' || Boolean(rec.rescheduleFromDate));
+            const missingVendor = isMissingVendorInfo(rec);
+            const isSelected = activeReconciliationId === rec.id;
+            const isEditingVendor = editingVendorId === rec.id;
+            const isSyncingCal = syncingCalId === rec.id;
+            const calc = computeVendorSettlementNumbers(rec);
+            const remaining = rec.customerPaidOff
+              ? 0
+              : Math.max(0, rec.totalCustomer - rec.dpPaidAmount);
+            const canonicalUrl = rec.publicInvoiceCode
+              ? buildCanonicalPublicInvoiceUrl(rec.publicInvoiceCode)
+              : '';
+            const waLunasUrl = rec.publicInvoiceCode
+              ? buildCustomerWhatsAppUrl({
+                  customerPhone: rec.customerPhone,
+                  customerName: rec.customerName,
+                  receiptNumber: rec.receiptNumber || rec.publicInvoiceCode,
+                  tripTitle: rec.title,
+                  tripDate: rec.tripDate,
+                  totalAmount: rec.totalCustomer,
+                  dpPaidAmount: rec.dpPaidAmount,
+                  remainingBalance: remaining,
+                  isPaidOff: Boolean(rec.customerPaidOff) && !isCancelled,
+                  paidOffAt: rec.paidOffAt,
+                  bookingStatus: rec.bookingStatus,
+                  rescheduleFromDate: rec.rescheduleFromDate,
+                  publicInvoiceCode: rec.publicInvoiceCode,
+                })
+              : '';
+
+            return (
+              <div
+                key={rec.id}
+                className={`p-4 sm:px-5 transition-colors ${
+                  isSelected
+                    ? 'bg-sky-50/60'
+                    : isCancelled
+                    ? 'bg-red-50/25'
+                    : 'bg-white hover:bg-slate-50/50'
+                }`}
+              >
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+                  {/* Left: Booking Info */}
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${
+                          isCancelled
+                            ? 'bg-red-100 text-red-700'
+                            : rec.customerPaidOff
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {isCancelled ? 'DIBATALKAN' : rec.customerPaidOff ? 'LUNAS' : 'DP / BELUM LUNAS'}
+                      </span>
+
+                      {isRescheduled && (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10.5px] font-bold">
+                          RESCHEDULED
+                        </span>
+                      )}
+
+                      {missingVendor && (
+                        <span className="px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 text-[10.5px] font-bold">
+                          Belum Isi Harga Vendor
+                        </span>
+                      )}
+
+                      {!isCancelled && rec.vendorSettled && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-semibold">
+                          Vendor Disetor
+                        </span>
+                      )}
+
+                      {isFinalized && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[10.5px] font-bold">
+                          Finalized
+                        </span>
+                      )}
+
+                      <span className="text-[11px] font-mono font-semibold text-slate-500">
+                        {rec.receiptNumber || rec.publicInvoiceCode}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      <span className="text-sm font-extrabold text-slate-900">
+                        {rec.customerName || 'Customer'}
+                      </span>
+                      <span className="text-xs font-medium text-slate-600">{rec.title}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-slate-600">
+                      <span>
+                        Trip:{' '}
+                        <strong className="text-slate-900">
+                          {formatPaidOffDateLabel(rec.tripDate) || rec.tripDate || '-'}
+                        </strong>
+                        {rec.tripTime ? ` (${rec.tripTime})` : ''}
+                      </span>
+                      {isRescheduled && rec.rescheduleFromDate && (
+                        <span className="text-sky-700 font-semibold">
+                          dari {formatPaidOffDateLabel(rec.rescheduleFromDate)}
+                        </span>
+                      )}
+                      <span>{rec.paxCount || 1} Pax</span>
+                      <span>
+                        Vendor:{' '}
+                        <strong className={rec.vendorName ? 'text-slate-900' : 'text-orange-700'}>
+                          {rec.vendorName || 'Belum diisi'}
+                        </strong>
+                      </span>
+                      <span>
+                        Tagihan:{' '}
+                        <strong className="font-mono text-slate-900">
+                          {formatRupiah(rec.totalCustomer)}
+                        </strong>
+                      </span>
+                      {!isCancelled && !rec.customerPaidOff && (
+                        <span className="text-amber-700 font-semibold">
+                          DP {formatRupiah(rec.dpPaidAmount)} · Sisa {formatRupiah(remaining)}
+                        </span>
+                      )}
+                      {!isCancelled && rec.customerPaidOff && rec.paidOffAt && (
+                        <span className="text-emerald-700 font-semibold">
+                          Lunas {formatPaidOffDateLabel(rec.paidOffAt)}
+                          {rec.paidOffMethod === 'cash_onsite_vendor'
+                            ? ' (Tunai Driver)'
+                            : ' (Transfer Kita)'}
+                        </span>
+                      )}
+                      {!isCancelled && (
+                        <span className={calc.hargaVendor > 0 ? 'text-slate-600' : 'text-orange-700 font-semibold'}>
+                          Harga Vendor:{' '}
+                          <strong className="font-mono text-slate-800">
+                            {formatRupiah(calc.hargaVendor)}
+                          </strong>
+                        </span>
+                      )}
+                      {isCancelled && (
+                        <span className="text-red-700 font-semibold">
+                          {rec.cancelPolicy === 'refunded'
+                            ? `Refund ${formatRupiah(rec.refundAmount)}`
+                            : 'DP Hangus'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Quick Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {!isCancelled && !isFinalized && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingVendorId(isEditingVendor ? null : rec.id)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold cursor-pointer transition-colors ${
+                          missingVendor
+                            ? 'border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800'
+                            : 'border-neutral-300 bg-white hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{missingVendor ? 'Isi Harga Vendor' : 'Edit Vendor'}</span>
+                      </button>
+                    )}
+
+                    {!isCancelled && !rec.customerPaidOff && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal('pay', rec)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11.5px] font-bold text-white cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Tandai Lunas</span>
+                      </button>
+                    )}
+
+                    {!isCancelled && rec.customerPaidOff && waLunasUrl && (
+                      <a
+                        href={waLunasUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11.5px] font-bold text-white"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Kirim Kwitansi Lunas ke WA</span>
+                      </a>
+                    )}
+
+                    {!isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal('reschedule', rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11.5px] font-bold text-sky-800 cursor-pointer"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>Reschedule</span>
+                      </button>
+                    )}
+
+                    {!isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal('cancel', rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[11.5px] font-bold text-red-700 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Batalkan</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncSingleCalendar(rec)}
+                      disabled={isSyncingCal || !rec.tripDate}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-[11.5px] font-bold text-indigo-800 cursor-pointer"
+                      title="Sinkronkan acara trip ini ke Google Calendar (anti-duplikat)"
+                    >
+                      {isSyncingCal ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSyncingCal ? 'Sync...' : 'Calendar'}</span>
+                    </button>
+
+                    {rec.publicInvoiceCode && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyLink(rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[11.5px] font-semibold text-slate-700 cursor-pointer"
+                        title={`Salin ${canonicalUrl}`}
+                      >
+                        {copiedId === rec.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                        )}
+                        <span>{copiedId === rec.id ? 'Tersalin!' : 'Salin Link'}</span>
+                      </button>
+                    )}
+
+                    {canonicalUrl && (
+                      <a
+                        href={`/?invoice=${encodeURIComponent(rec.publicInvoiceCode)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[#0996F5]"
+                        title="Buka halaman kwitansi online"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onLoadRecord(rec)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 text-[11.5px] font-semibold text-slate-700 cursor-pointer"
+                      title="Muat ke form & pratinjau kwitansi"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Muat</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Inline Vendor & Price Editor */}
+                {isEditingVendor && !isCancelled && !isFinalized && (
+                  <InlineVendorEditBox
+                    record={rec}
+                    knownVendors={knownVendors}
+                    onClose={() => setEditingVendorId(null)}
+                    onSaved={(msg) => onFeedback(msg)}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bulk Google Calendar Confirmation Modal */}
+      {showBulkCalConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <CalendarPlus className="w-4 h-4 text-[#0996F5]" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Konfirmasi Sinkron Google Calendar
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBulkCalConfirm(false)}
+                disabled={isBulkSyncingCal}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-600 leading-relaxed">
+              <p>
+                Sistem akan menyinkronkan{' '}
+                <strong className="text-slate-900">{counts.activeWithDate} trip aktif</strong> ke
+                Google Calendar utama akun admin Anda.
+              </p>
+              <p>
+                Acara yang sudah ada (berdasarkan No. Kwitansi / nama customer pada tanggal yang
+                sama) akan <strong>diperbarui (PATCH)</strong> agar tidak duplikat, sedangkan trip
+                baru akan dibuatkan acara baru.
+              </p>
+            </div>
+            <div className="px-5 py-3.5 border-t border-neutral-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBulkCalConfirm(false)}
+                disabled={isBulkSyncingCal}
+                className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmBulkCalendarSync()}
+                disabled={isBulkSyncingCal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isBulkSyncingCal ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5 text-sky-300" />
+                )}
+                <span>
+                  {isBulkSyncingCal && bulkCalProgress
+                    ? `Menyinkronkan ${bulkCalProgress.current}/${bulkCalProgress.total}...`
+                    : 'Ya, Sinkron Sekarang'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

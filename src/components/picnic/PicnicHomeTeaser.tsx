@@ -59,6 +59,7 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
                 alt="Bromo Picnic Experience - Meja Rustic Kaldera Bromo"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 loading="lazy"
+                decoding="async"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#071A2B] via-[#071A2B]/40 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-[#071A2B]/30 lg:to-[#071A2B]" />
               
@@ -80,6 +81,8 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
                   <img
                     src={imgGoldenHour}
                     alt="Breakfast view golden hour"
+                    loading="lazy"
+                    decoding="async"
                     className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/20"
                   />
                   <div>
@@ -92,6 +95,8 @@ export const PicnicHomeTeaser: React.FC<PicnicHomeTeaserProps> = ({ onOpenPicnic
                   <img
                     src={imgWidodaren}
                     alt="Panorama Tebing Widodaren"
+                    loading="lazy"
+                    decoding="async"
                     className="w-14 h-14 rounded-xl object-cover shrink-0 border border-white/20"
                   />
                   <div>

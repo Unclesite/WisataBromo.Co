@@ -32,6 +32,11 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
+  FileText,
+  Truck,
+  BellRing,
+  BarChart3,
+  Briefcase,
 } from 'lucide-react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
@@ -42,20 +47,33 @@ import { checkIsHighSeason, getOpenTripSurabayaSchedule } from '../utils/highSea
 import {
   BILL_ADMIN_EMAIL,
   billAuth,
+  clearGoogleWorkspaceAccessToken,
+  connectGoogleWorkspaceWithConsent,
   isAuthorizedBillAdmin,
   signInBillAdminWithGoogle,
   signOutBillAdmin,
+  subscribeGoogleWorkspaceAccessToken,
 } from '../services/billFirebase';
 import {
+  BillExpenseRecord,
+  BillPaymentScheme,
   BillPublicInvoiceRecord,
   BillReconciliationRecord,
+  BillVendorMode,
+  buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
   buildPublicInvoiceUrl,
   formatPaidOffDateLabel,
   saveKwitansiToBill,
+  subscribeBillExpenses,
   subscribeBillReconciliations,
   subscribePublicInvoice,
 } from '../services/billSyncService';
+import { BookingActionModals, BookingActionModalType } from './kwitansi/BookingActionModals';
+import { BookingOperationsTable } from './kwitansi/BookingOperationsTable';
+import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
+import { ReminderScheduleTab, countUrgentReminders } from './kwitansi/ReminderScheduleTab';
+import { AccountingLedgerTab } from './kwitansi/AccountingLedgerTab';
 import {
   ADMIN_SIGNATURES,
   KWITANSI_LABELS,
@@ -497,11 +515,30 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [billAuthReady, setBillAuthReady] = useState(false);
   const [billAdminUser, setBillAdminUser] = useState<User | null>(null);
   const [isSigningInBill, setIsSigningInBill] = useState(false);
+  const [workspaceAccessToken, setWorkspaceAccessToken] = useState<string | null>(null);
+  const [isConnectingWorkspace, setIsConnectingWorkspace] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
   const [isSyncingBill, setIsSyncingBill] = useState(false);
   const [autoSyncOnDownload, setAutoSyncOnDownload] = useState(true);
   const [showSyncedList, setShowSyncedList] = useState(false);
   const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
+  const [expenses, setExpenses] = useState<BillExpenseRecord[]>([]);
+  const [activeTab, setActiveTab] = useState<'kwitansi' | 'vendor' | 'reminder' | 'accounting'>(
+    'kwitansi'
+  );
+  const [actionModal, setActionModal] = useState<{
+    type: BookingActionModalType;
+    record: BillReconciliationRecord | null;
+  }>({ type: null, record: null });
+
+  // Optional operational booking fields synced to reconciliations
+  const [showOperationalFields, setShowOperationalFields] = useState(false);
+  const [vendorName, setVendorName] = useState('');
+  const [vendorMode, setVendorMode] = useState<BillVendorMode>('lump_sum');
+  const [vendorLumpSum, setVendorLumpSum] = useState<number>(0);
+  const [paymentSchemeChoice, setPaymentSchemeChoice] = useState<'auto' | BillPaymentScheme>('auto');
+  const [tripTimeCustom, setTripTimeCustom] = useState('');
+
   const [activeSyncMeta, setActiveSyncMeta] = useState<{
     reconciliationId: string;
     publicInvoiceCode: string;
@@ -514,6 +551,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [previewScale, setPreviewScale] = useState(1);
   const [receiptNaturalHeight, setReceiptNaturalHeight] = useState(0);
 
+  // Subscribe to in-memory Google Workspace OAuth access token
+  useEffect(() => {
+    return subscribeGoogleWorkspaceAccessToken((token) => {
+      setWorkspaceAccessToken(token);
+    });
+  }, []);
+
   // Subscribe to Google Admin auth state on shared bill Firebase app
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(billAuth, (user) => {
@@ -522,20 +566,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         setBillError(null);
       } else {
         setBillAdminUser(null);
+        clearGoogleWorkspaceAccessToken();
       }
       setBillAuthReady(true);
     });
     return unsubscribe;
   }, []);
 
-  // Real-time onSnapshot listener on /reconciliations (where ownerId == uid)
+  // Real-time onSnapshot listeners on /reconciliations & /expenses (where ownerId == uid)
   const billAdminUid = billAdminUser?.uid || null;
   useEffect(() => {
     if (!authToken || !billAuthReady || !billAdminUid) {
       setSyncedRecords([]);
+      setExpenses([]);
       return;
     }
-    const unsubscribe = subscribeBillReconciliations(
+    const unsubReconciliations = subscribeBillReconciliations(
       billAdminUid,
       (records) => {
         setSyncedRecords(records);
@@ -544,7 +590,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
       }
     );
-    return unsubscribe;
+    const unsubExpenses = subscribeBillExpenses(
+      billAdminUid,
+      (expenseList) => {
+        setExpenses(expenseList);
+      },
+      (errMsg) => {
+        setBillError(`Gagal sinkronisasi daftar pengeluaran: ${errMsg}`);
+      }
+    );
+    return () => {
+      unsubReconciliations();
+      unsubExpenses();
+    };
   }, [authToken, billAuthReady, billAdminUid]);
 
   // Real-time onSnapshot listener on active /public_invoices/{invoiceCode}
@@ -651,7 +709,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   // Dynamically scale the 680px receipt preview to fit narrow mobile screens cleanly
   useEffect(() => {
-    if (!authToken) return;
+    if (!authToken || activeTab !== 'kwitansi') return;
     const container = previewContainerRef.current;
     const sheet = receiptRef.current;
     if (!container || !sheet) return;
@@ -676,7 +734,16 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       ro.disconnect();
       window.removeEventListener('resize', updateMetrics);
     };
-  }, [authToken]);
+  }, [authToken, activeTab]);
+
+  const unsettledVendorCount = useMemo(
+    () => syncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
+    [syncedRecords]
+  );
+  const urgentReminderCount = useMemo(
+    () => countUrgentReminders(syncedRecords),
+    [syncedRecords]
+  );
 
   const totals = useMemo(() => computeKwitansiTotals(formData), [formData]);
   const displayTerbilang = useMemo(() => {
@@ -937,6 +1004,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     const freshCalc = createInitialCalculator();
     setCalcState(freshCalc);
     setFormData(createInitialData(freshCalc));
+    setVendorName('');
+    setVendorMode('lump_sum');
+    setVendorLumpSum(0);
+    setPaymentSchemeChoice('auto');
+    setTripTimeCustom('');
     setActiveSyncMeta(null);
     setLivePublicInvoice(null);
     setExportFeedback(null);
@@ -952,6 +1024,29 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       setBillError(err instanceof Error ? err.message : 'Gagal login Google Admin.');
     } finally {
       setIsSigningInBill(false);
+    }
+  };
+
+  const handleConnectGoogleWorkspace = async (): Promise<string | null> => {
+    setIsConnectingWorkspace(true);
+    setBillError(null);
+    try {
+      const { accessToken } = await connectGoogleWorkspaceWithConsent();
+      setExportFeedback({
+        type: 'success',
+        text: 'Google Sheets & Google Calendar berhasil terhubung untuk sesi ini.',
+      });
+      return accessToken;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menghubungkan Google Sheets & Calendar. Pastikan pop-up browser diizinkan.';
+      setBillError(msg);
+      setExportFeedback({ type: 'error', text: msg });
+      return null;
+    } finally {
+      setIsConnectingWorkspace(false);
     }
   };
 
@@ -983,6 +1078,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         formData,
         packageTitle,
         paxCount: totalPax,
+        vendorName,
+        vendorMode,
+        vendorLumpSum,
+        paymentSchemeOverride: paymentSchemeChoice === 'auto' ? undefined : paymentSchemeChoice,
+        tripTimeOverride: tripTimeCustom.trim() || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
       });
@@ -1059,19 +1159,29 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       publicInvoiceCode: record.publicInvoiceCode || '',
     }));
 
+    setVendorName(record.vendorName || '');
+    setVendorMode(record.vendorMode === 'itemized' ? 'itemized' : 'lump_sum');
+    setVendorLumpSum(Math.max(0, Number(record.vendorLumpSum || record.totalVendor || 0)));
+    setPaymentSchemeChoice(record.paymentScheme === 'full_to_us' ? 'full_to_us' : 'dp_onsite');
+    setTripTimeCustom(record.tripTime || '');
+
     setActiveSyncMeta({
       reconciliationId: record.id,
       publicInvoiceCode: record.publicInvoiceCode || '',
     });
     setShowSyncedList(false);
+    setActiveTab('kwitansi');
     setExportFeedback({
       type: 'success',
       text: `Kwitansi ${record.receiptNumber || record.customerName} dimuat dengan sinkronisasi real-time aktif.`,
     });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleCopyPublicLink = async (code: string) => {
-    const url = buildPublicInvoiceUrl(code);
+    const url = buildCanonicalPublicInvoiceUrl(code);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedPublicLink(true);
@@ -1285,39 +1395,43 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">WisataBromo.co</span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-bold text-slate-900 truncate">Kwitansi Resmi</span>
+              <span className="font-bold text-slate-900 truncate">Dashboard Admin &amp; Kwitansi</span>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleResetForm}
-              aria-label="Reset formulir kwitansi"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-              title="Reset formulir kwitansi"
-            >
-              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden lg:inline">Reset</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadPng}
-              disabled={isExportingPng}
-              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ImageDown className="w-4 h-4 text-[#0996F5]" />
-              <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isExportingPdf}
-              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileDown className="w-4 h-4" />
-              <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
-            </button>
+            {activeTab === 'kwitansi' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  aria-label="Reset formulir kwitansi"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Reset formulir kwitansi"
+                >
+                  <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <span className="hidden lg:inline">Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPng}
+                  disabled={isExportingPng}
+                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ImageDown className="w-4 h-4 text-[#0996F5]" />
+                  <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={isExportingPdf}
+                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleLockPage}
@@ -1330,27 +1444,105 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </button>
           </div>
         </div>
+
+        {/* 4-Tab Admin Dashboard Navigation */}
+        <div className="border-t border-neutral-200/80 bg-slate-50/90">
+          <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 overflow-x-auto">
+            <nav className="flex items-center gap-1.5 py-2 min-w-max" aria-label="Menu Dashboard Admin">
+              {(
+                [
+                  {
+                    id: 'kwitansi',
+                    label: 'Kwitansi & Operasional',
+                    icon: FileText,
+                    badge: billAdminUser ? syncedRecords.length : null,
+                    badgeClass: 'bg-slate-200 text-slate-700',
+                  },
+                  {
+                    id: 'vendor',
+                    label: 'Setoran Vendor',
+                    icon: Truck,
+                    badge: billAdminUser && unsettledVendorCount > 0 ? unsettledVendorCount : null,
+                    badgeClass: 'bg-amber-100 text-amber-800',
+                  },
+                  {
+                    id: 'reminder',
+                    label: 'Pengingat WA H-1',
+                    icon: BellRing,
+                    badge: billAdminUser && urgentReminderCount > 0 ? urgentReminderCount : null,
+                    badgeClass: 'bg-red-100 text-red-700',
+                  },
+                  {
+                    id: 'accounting',
+                    label: 'Laba Rugi & Pengeluaran',
+                    icon: BarChart3,
+                    badge: null,
+                    badgeClass: '',
+                  },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#071A2B] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-sky-300' : 'text-slate-400'}`} />
+                    <span>{tab.label}</span>
+                    {tab.badge !== null && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold leading-none ${
+                          active ? 'bg-sky-500/25 text-sky-200' : tab.badgeClass
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
       </header>
 
       {/* Main Split Workspace */}
       <main className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 pt-4 sm:py-6 pb-24 md:pb-8 flex-1 min-w-0">
         {exportFeedback && (
           <div
-            className={`mb-4 sm:mb-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm font-medium ${
+            className={`mb-4 sm:mb-5 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm font-medium ${
               exportFeedback.type === 'success'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                 : 'border-red-200 bg-red-50 text-red-700'
             }`}
           >
-            {exportFeedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{exportFeedback.text}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {exportFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{exportFeedback.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportFeedback(null)}
+              className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+            >
+              Tutup
+            </button>
           </div>
         )}
 
+        {activeTab === 'kwitansi' ? (
+          <>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* LEFT: Structured Receipt Editor + Calculator */}
           <section className="lg:col-span-5 xl:col-span-5 space-y-4 sm:space-y-5 min-w-0">
@@ -1413,6 +1605,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         </div>
                       </div>
                     </div>
+                    {workspaceAccessToken ? (
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 shrink-0">
+                        Sheets &amp; Calendar Aktif
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectGoogleWorkspace()}
+                        disabled={isConnectingWorkspace}
+                        className="px-2.5 py-1 rounded-md bg-white hover:bg-sky-50 border border-sky-300 text-[10.5px] font-bold text-sky-900 cursor-pointer shrink-0"
+                      >
+                        {isConnectingWorkspace
+                          ? 'Menghubungkan...'
+                          : 'Hubungkan Sheets & Calendar'}
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -2180,6 +2388,109 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     placeholder="Kota Malang / Surabaya"
                     className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                   />
+                </div>
+
+                {/* Collapsible Optional Operational Fields for wisatabromo.co bill */}
+                <div className="pt-2 border-t border-neutral-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowOperationalFields((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-2 text-xs font-bold text-slate-700 hover:text-[#0996F5] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Briefcase className="w-3.5 h-3.5 text-[#0996F5]" />
+                      <span>Data Operasional Pembukuan (Vendor, Jam Jemput &amp; Skema — Opsional)</span>
+                    </span>
+                    {showOperationalFields ? (
+                      <ChevronUp className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0" />
+                    )}
+                  </button>
+
+                  {showOperationalFields && (
+                    <div className="mt-3 rounded-lg border border-neutral-200 bg-slate-50/70 p-3 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Nama Vendor / Armada
+                          </label>
+                          <input
+                            type="text"
+                            value={vendorName}
+                            onChange={(e) => setVendorName(e.target.value)}
+                            placeholder="Contoh: Jeep Tumpang Pak Agus"
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Jam Penjemputan (tripTime)
+                          </label>
+                          <input
+                            type="text"
+                            value={tripTimeCustom}
+                            onChange={(e) => setTripTimeCustom(e.target.value)}
+                            placeholder={
+                              formData.tripDateType === 'panorama'
+                                ? '08:00 (Panorama)'
+                                : '00:00 (Sunrise)'
+                            }
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Mode Harga Vendor
+                          </label>
+                          <select
+                            value={vendorMode}
+                            onChange={(e) => setVendorMode(e.target.value as BillVendorMode)}
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                          >
+                            <option value="lump_sum">Lump Sum (Borongan)</option>
+                            <option value="itemized">Itemized (Per Item)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Harga / Setoran Vendor (Rp)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={vendorLumpSum > 0 ? vendorLumpSum.toLocaleString('id-ID') : ''}
+                            onChange={(e) => setVendorLumpSum(parseNumericInput(e.target.value))}
+                            placeholder="0"
+                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs font-mono font-bold text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Skema Pembayaran Pembukuan
+                        </label>
+                        <select
+                          value={paymentSchemeChoice}
+                          onChange={(e) =>
+                            setPaymentSchemeChoice(e.target.value as 'auto' | BillPaymentScheme)
+                          }
+                          className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                        >
+                          <option value="auto">
+                            Otomatis (Ikuti Status Kwitansi:{' '}
+                            {formData.status === 'LUNAS' ? 'Full Transfer ke Kita' : 'DP + Lapangan'})
+                          </option>
+                          <option value="full_to_us">Full Transfer ke Rekening Kita (full_to_us)</option>
+                          <option value="dp_onsite">DP + Pelunasan di Lapangan (dp_onsite)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -3215,31 +3526,114 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
           </section>
         </div>
+
+        {/* Tab 1 Operational Transactions List with Quick Actions */}
+        {billAdminUser && (
+          <BookingOperationsTable
+            records={syncedRecords}
+            activeReconciliationId={activeSyncMeta?.reconciliationId ?? null}
+            workspaceAccessToken={workspaceAccessToken}
+            isConnectingWorkspace={isConnectingWorkspace}
+            onConnectWorkspace={handleConnectGoogleWorkspace}
+            onLoadRecord={handleLoadSyncedRecord}
+            onOpenModal={(type, record) => setActionModal({ type, record })}
+            onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
+          />
+        )}
+          </>
+        ) : !billAdminUser ? (
+          <div className="max-w-lg mx-auto my-8 bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 text-center shadow-xs space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-sky-50 text-[#0996F5] flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Hubungkan Akun Google Admin Pembukuan
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
+                Masuk dengan akun <span className="font-mono font-bold text-slate-800">{BILL_ADMIN_EMAIL}</span> untuk mengakses Checklist Setoran Vendor, Pengingat WA H-1, dan Pembukuan Laba Rugi secara real-time.
+              </p>
+            </div>
+            {billError && (
+              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 text-left">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{billError}</span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleBillGoogleSignIn}
+              disabled={isSigningInBill || !billAuthReady}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+            >
+              {isSigningInBill ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-sky-300" />
+              )}
+              <span>
+                {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
+              </span>
+            </button>
+          </div>
+        ) : activeTab === 'vendor' ? (
+          <VendorSettlementTab
+            records={syncedRecords}
+            onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
+          />
+        ) : activeTab === 'reminder' ? (
+          <ReminderScheduleTab
+            records={syncedRecords}
+            workspaceAccessToken={workspaceAccessToken}
+            isConnectingWorkspace={isConnectingWorkspace}
+            onConnectWorkspace={handleConnectGoogleWorkspace}
+            onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
+          />
+        ) : (
+          <AccountingLedgerTab
+            records={syncedRecords}
+            expenses={expenses}
+            workspaceAccessToken={workspaceAccessToken}
+            isConnectingWorkspace={isConnectingWorkspace}
+            onConnectWorkspace={handleConnectGoogleWorkspace}
+            onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
+          />
+        )}
       </main>
 
-      {/* Mobile Sticky Bottom Action Bar (Thumb Zone) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={handleDownloadPng}
-            disabled={isExportingPng}
-            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-neutral-300 bg-white active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-slate-900 whitespace-nowrap transition-transform cursor-pointer"
-          >
-            <ImageDown className="w-4 h-4 text-[#0996F5] shrink-0" />
-            <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf}
-            className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#071A2B] active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-white whitespace-nowrap transition-transform cursor-pointer"
-          >
-            <FileDown className="w-4 h-4 shrink-0" />
-            <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
-          </button>
+      {/* Operational Quick-Action Modals (Tandai Lunas, Reschedule, Batalkan Trip) */}
+      <BookingActionModals
+        modalType={actionModal.type}
+        record={actionModal.record}
+        onClose={() => setActionModal({ type: null, record: null })}
+        onSuccess={(msg) => setExportFeedback({ type: 'success', text: msg })}
+      />
+
+      {/* Mobile Sticky Bottom Action Bar (Thumb Zone — Tab 1 only) */}
+      {activeTab === 'kwitansi' && (
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={handleDownloadPng}
+              disabled={isExportingPng}
+              className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-neutral-300 bg-white active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-slate-900 whitespace-nowrap transition-transform cursor-pointer"
+            >
+              <ImageDown className="w-4 h-4 text-[#0996F5] shrink-0" />
+              <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isExportingPdf}
+              className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#071A2B] active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-white whitespace-nowrap transition-transform cursor-pointer"
+            >
+              <FileDown className="w-4 h-4 shrink-0" />
+              <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

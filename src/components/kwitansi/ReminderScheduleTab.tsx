@@ -1,0 +1,536 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  BellRing,
+  CalendarDays,
+  CalendarPlus,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  Search,
+  Truck,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  BillReconciliationRecord,
+  buildCustomerReminderWaUrl,
+  buildVendorBriefingWaUrl,
+  computeVendorSettlementNumbers,
+  formatPaidOffDateLabel,
+} from '../../services/billSyncService';
+import {
+  isWorkspaceAuthError,
+  syncAllActiveTripsToGoogleCalendar,
+  syncTripToGoogleCalendar,
+} from '../../services/googleWorkspaceService';
+import { formatRupiah } from '../../utils/kwitansiExport';
+
+interface ReminderScheduleTabProps {
+  records: BillReconciliationRecord[];
+  workspaceAccessToken: string | null;
+  isConnectingWorkspace: boolean;
+  onConnectWorkspace: () => Promise<string | null>;
+  onFeedback: (msg: string) => void;
+}
+
+export function getTripDayDiffFromToday(tripDateStr: string): number | null {
+  if (!tripDateStr) return null;
+  const datePart = tripDateStr.trim().split('T')[0];
+  const parts = datePart.split('-');
+  if (parts.length !== 3) return null;
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const tripMidnight = new Date(y, m - 1, d).getTime();
+  return Math.round((tripMidnight - todayMidnight) / 86400000);
+}
+
+export function countUrgentReminders(records: BillReconciliationRecord[]): number {
+  let count = 0;
+  for (const r of records) {
+    if (r.bookingStatus === 'cancelled') continue;
+    const diff = getTripDayDiffFromToday(r.tripDate);
+    if (diff === 0 || diff === 1) count += 1;
+  }
+  return count;
+}
+
+export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
+  records,
+  workspaceAccessToken,
+  isConnectingWorkspace,
+  onConnectWorkspace,
+  onFeedback,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
+  const [showBulkCalConfirm, setShowBulkCalConfirm] = useState(false);
+  const [isBulkSyncingCal, setIsBulkSyncingCal] = useState(false);
+  const [bulkCalProgress, setBulkCalProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
+  const [calError, setCalError] = useState<string | null>(null);
+
+  const activeWithDateCount = useMemo(
+    () =>
+      records.filter(
+        (r) =>
+          r.bookingStatus !== 'cancelled' &&
+          Boolean((r.tripDate || '').trim().match(/^\d{4}-\d{2}-\d{2}/))
+      ).length,
+    [records]
+  );
+
+  const { todayList, tomorrowList, next14List } = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const today: Array<{ record: BillReconciliationRecord; diff: number }> = [];
+    const tomorrow: Array<{ record: BillReconciliationRecord; diff: number }> = [];
+    const next14: Array<{ record: BillReconciliationRecord; diff: number }> = [];
+
+    for (const rec of records) {
+      if (rec.bookingStatus === 'cancelled') continue;
+      const diff = getTripDayDiffFromToday(rec.tripDate);
+      if (diff === null || diff < 0 || diff > 14) continue;
+
+      if (q) {
+        const hay = `${rec.customerName} ${rec.vendorName} ${rec.title} ${rec.tripOrigin} ${rec.receiptNumber} ${rec.tripDate}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+
+      if (diff === 0) today.push({ record: rec, diff });
+      else if (diff === 1) tomorrow.push({ record: rec, diff });
+      else next14.push({ record: rec, diff });
+    }
+
+    const byDateThenTime = (
+      a: { record: BillReconciliationRecord; diff: number },
+      b: { record: BillReconciliationRecord; diff: number }
+    ) => {
+      if (a.diff !== b.diff) return a.diff - b.diff;
+      return (a.record.tripTime || '').localeCompare(b.record.tripTime || '');
+    };
+
+    today.sort(byDateThenTime);
+    tomorrow.sort(byDateThenTime);
+    next14.sort(byDateThenTime);
+
+    return { todayList: today, tomorrowList: tomorrow, next14List: next14 };
+  }, [records, searchQuery]);
+
+  const handleSyncSingleCalendar = async (rec: BillReconciliationRecord) => {
+    setCalError(null);
+    let token = workspaceAccessToken;
+    if (!token) {
+      token = await onConnectWorkspace();
+      if (!token) return;
+    }
+
+    setSyncingCalId(rec.id);
+    try {
+      const res = await syncTripToGoogleCalendar(rec, { accessToken: token });
+      onFeedback(
+        res.action === 'updated'
+          ? `Acara Google Calendar untuk ${rec.customerName || rec.receiptNumber} diperbarui.`
+          : `Acara Google Calendar untuk ${rec.customerName || rec.receiptNumber} dibuat.`
+      );
+    } catch (err) {
+      if (isWorkspaceAuthError(err)) {
+        setCalError(err.message);
+      } else {
+        setCalError(
+          err instanceof Error ? err.message : 'Gagal menyinkronkan ke Google Calendar.'
+        );
+      }
+    } finally {
+      setSyncingCalId(null);
+    }
+  };
+
+  const handleConfirmBulkCalendarSync = async () => {
+    setCalError(null);
+    let token = workspaceAccessToken;
+    if (!token) {
+      token = await onConnectWorkspace();
+      if (!token) return;
+    }
+
+    setIsBulkSyncingCal(true);
+    setBulkCalProgress({ current: 0, total: activeWithDateCount });
+    try {
+      const res = await syncAllActiveTripsToGoogleCalendar(records, token, (current, total) => {
+        setBulkCalProgress({ current, total });
+      });
+      setShowBulkCalConfirm(false);
+      onFeedback(
+        `Google Calendar tersinkron: ${res.created} acara baru dibuat, ${res.updated} diperbarui.`
+      );
+    } catch (err) {
+      setShowBulkCalConfirm(false);
+      setCalError(
+        err instanceof Error ? err.message : 'Gagal menyinkronkan semua trip ke Google Calendar.'
+      );
+    } finally {
+      setIsBulkSyncingCal(false);
+      setBulkCalProgress(null);
+    }
+  };
+
+  const renderTripCard = (rec: BillReconciliationRecord, diff: number) => {
+    const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(rec);
+    const isPaidOff = rec.customerPaidOff || isFullTransferToUs;
+    const customerWaUrl = buildCustomerReminderWaUrl(rec);
+    const vendorWaUrl = buildVendorBriefingWaUrl(rec);
+    const isSyncingCal = syncingCalId === rec.id;
+    const dayBadge =
+      diff === 0
+        ? { text: 'H-0 · HARI INI', cls: 'bg-red-100 text-red-700 border-red-200' }
+        : diff === 1
+        ? { text: 'H-1 · BESOK', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+        : { text: `H+${diff}`, cls: 'bg-sky-100 text-sky-800 border-sky-200' };
+
+    return (
+      <div
+        key={rec.id}
+        className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+      >
+        <div className="space-y-2 min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-extrabold tracking-wide ${dayBadge.cls}`}
+            >
+              {dayBadge.text}
+            </span>
+            {isPaidOff ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
+                <CheckCircle2 className="w-3 h-3" />
+                LUNAS
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold">
+                Sisa Tagihan: {formatRupiah(pelunasanLapangan)}
+              </span>
+            )}
+            {rec.bookingStatus === 'rescheduled' && (
+              <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-700 text-[10.5px] font-bold">
+                Rescheduled
+              </span>
+            )}
+            <span className="text-[11px] font-mono text-slate-400">
+              {rec.receiptNumber || rec.publicInvoiceCode}
+            </span>
+          </div>
+
+          <div>
+            <div className="text-sm font-bold text-slate-900">
+              {rec.customerName || 'Customer WisataBromo.co'}
+            </div>
+            <div className="text-xs font-medium text-slate-600 mt-0.5">{rec.title || '-'}</div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <CalendarDays className="w-3.5 h-3.5 text-[#0996F5]" />
+              <strong className="text-slate-800">
+                {formatPaidOffDateLabel(rec.tripDate) || rec.tripDate}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>{rec.tripTime || '00:00 (Sunrise)'}</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Users className="w-3.5 h-3.5 text-slate-400" />
+              <span>{rec.paxCount || 1} Pax</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              <span>{rec.tripOrigin || 'Kota Malang'}</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Truck className="w-3.5 h-3.5 text-slate-400" />
+              <span>Vendor: {rec.vendorName || 'Belum diisi'}</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          <a
+            href={customerWaUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white whitespace-nowrap transition-colors"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>WA Customer</span>
+          </a>
+
+          <a
+            href={vendorWaUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-bold text-white whitespace-nowrap transition-colors"
+          >
+            <Truck className="w-4 h-4 text-sky-300 shrink-0" />
+            <span>WA Vendor / Driver</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => void handleSyncSingleCalendar(rec)}
+            disabled={isSyncingCal}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-xs font-bold text-indigo-800 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            {isSyncingCal ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : (
+              <CalendarPlus className="w-4 h-4 shrink-0" />
+            )}
+            <span>{isSyncingCal ? 'Sync...' : 'Calendar'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSection = (
+    title: string,
+    subtitle: string,
+    badgeColor: string,
+    items: Array<{ record: BillReconciliationRecord; diff: number }>,
+    emptyText: string
+  ) => (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
+            <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeColor}`}>
+              {items.length} trip
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white/70 px-4 py-6 text-center text-xs text-slate-500">
+          {emptyText}
+        </div>
+      ) : (
+        <div className="space-y-3">{items.map((item) => renderTripCard(item.record, item.diff))}</div>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Top KPI Cards */}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="bg-white border border-red-200 rounded-2xl p-4 shadow-xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-red-700">
+            H-0 (Hari Ini)
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
+            {todayList.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Trip berangkat hari ini</div>
+        </div>
+
+        <div className="bg-white border border-amber-200 rounded-2xl p-4 shadow-xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+            H-1 (Besok)
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
+            {tomorrowList.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Siap kirim pengingat WA</div>
+        </div>
+
+        <div className="bg-white border border-sky-200 rounded-2xl p-4 shadow-xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+            14 Hari Ke Depan
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
+            {next14List.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Jadwal H+2 s/d H+14</div>
+        </div>
+      </div>
+
+      {/* Search & Google Calendar Sync Bar */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <BellRing className="w-4 h-4 text-[#0996F5] shrink-0" />
+            <span>
+              Pengingat WA 1-klik untuk tamu &amp; briefing driver, sekaligus sinkron jadwal ke Google
+              Calendar.
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!workspaceAccessToken && (
+              <button
+                type="button"
+                onClick={() => void onConnectWorkspace()}
+                disabled={isConnectingWorkspace}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-xs font-bold text-sky-900 cursor-pointer"
+              >
+                {isConnectingWorkspace ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5 text-[#0996F5]" />
+                )}
+                <span>Hubungkan Google Sheets &amp; Calendar</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowBulkCalConfirm(true)}
+              disabled={isBulkSyncingCal || activeWithDateCount === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+            >
+              {isBulkSyncingCal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+              ) : (
+                <CalendarPlus className="w-3.5 h-3.5 text-sky-300" />
+              )}
+              <span>
+                {isBulkSyncingCal && bulkCalProgress
+                  ? `Menyinkronkan (${bulkCalProgress.current}/${bulkCalProgress.total})...`
+                  : `Sinkron Semua Trip Aktif ke Calendar (${activeWithDateCount})`}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari tamu, vendor, lokasi..."
+            className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+          />
+        </div>
+
+        {calError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{calError}</span>
+            </div>
+            {!workspaceAccessToken && (
+              <button
+                type="button"
+                onClick={() => void onConnectWorkspace()}
+                disabled={isConnectingWorkspace}
+                className="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-[11px] font-bold text-white cursor-pointer"
+              >
+                Hubungkan Ulang
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3 Chronological Sections */}
+      <div className="space-y-6">
+        {renderSection(
+          'Berangkat Hari Ini (H-0)',
+          'Pastikan driver sudah siaga di titik penjemputan & tamu menerima info final.',
+          'bg-red-100 text-red-700',
+          todayList,
+          'Tidak ada jadwal trip berangkat hari ini.'
+        )}
+
+        {renderSection(
+          'Berangkat Besok (H-1)',
+          'Kirim pengingat jadwal jemput, status pelunasan, dan briefing armada ke vendor.',
+          'bg-amber-100 text-amber-800',
+          tomorrowList,
+          'Tidak ada jadwal trip berangkat besok.'
+        )}
+
+        {renderSection(
+          'Jadwal 14 Hari Ke Depan (H+2 s/d H+14)',
+          'Pantau kesiapan armada, vendor, dan konfirmasi pelunasan sebelum hari keberangkatan.',
+          'bg-sky-100 text-sky-800',
+          next14List,
+          'Belum ada jadwal trip aktif dalam 14 hari ke depan.'
+        )}
+      </div>
+
+      {/* Bulk Google Calendar Confirmation Modal */}
+      {showBulkCalConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <CalendarPlus className="w-4 h-4 text-[#0996F5]" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Konfirmasi Sinkron Google Calendar
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBulkCalConfirm(false)}
+                disabled={isBulkSyncingCal}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-600 leading-relaxed">
+              <p>
+                Sistem akan menyinkronkan{' '}
+                <strong className="text-slate-900">{activeWithDateCount} trip aktif</strong> ke
+                Google Calendar utama akun admin Anda tanpa membuat duplikat.
+              </p>
+            </div>
+            <div className="px-5 py-3.5 border-t border-neutral-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBulkCalConfirm(false)}
+                disabled={isBulkSyncingCal}
+                className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmBulkCalendarSync()}
+                disabled={isBulkSyncingCal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isBulkSyncingCal ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5 text-sky-300" />
+                )}
+                <span>
+                  {isBulkSyncingCal && bulkCalProgress
+                    ? `Menyinkronkan ${bulkCalProgress.current}/${bulkCalProgress.total}...`
+                    : 'Ya, Sinkron Sekarang'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

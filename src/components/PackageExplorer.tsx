@@ -179,6 +179,7 @@ export const PackageExplorer: React.FC<PackageExplorerProps> = ({
                           src={pkg.id === 'open-trip-malang' ? imgOpenTripMalang : localPkg.imageUrl}
                           alt={localPkg.title}
                           loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-600 ease-out"
                         />
                         {/* Gradient Overlay for Tag Visibility */}

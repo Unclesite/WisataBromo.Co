@@ -142,8 +142,12 @@ function formatPaidMethodDisplay(method: string, lang: KwitansiLang): string {
   if (m === 'transfer_to_us') {
     return lang === 'zh' ? '银行转账至 WisataBromo.co' : lang === 'en' ? 'Bank Transfer to WisataBromo.co' : 'Transfer ke WisataBromo.co';
   }
-  if (m === 'cash_onsite' || m === 'cash_to_vendor' || m === 'cash') {
-    return lang === 'zh' ? '现场现金支付' : lang === 'en' ? 'Cash Payment On-Site' : 'Tunai / Cash di Lokasi';
+  if (m === 'cash_onsite_vendor' || m === 'cash_onsite' || m === 'cash_to_vendor' || m === 'cash') {
+    return lang === 'zh'
+      ? '现场现金支付给司机/车队'
+      : lang === 'en'
+      ? 'Cash On-Site to Driver/Vendor'
+      : 'Tunai ke Driver/Vendor di Lapangan';
   }
   if (m === 'transfer_to_vendor') {
     return lang === 'zh' ? '转账给当地车队/供应商' : lang === 'en' ? 'Transfer to Local Partner' : 'Transfer ke Mitra Lapangan';

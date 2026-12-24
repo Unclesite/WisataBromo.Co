@@ -336,7 +336,6 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
   const { language, t } = useLanguage();
   const [currentIdx, setCurrentIdx] = useState(0);
   const [isAutoPlay] = useState(true);
-  const [adjacentReady, setAdjacentReady] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
 
@@ -382,19 +381,14 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
 
   const slidesCount = safeSlides.length;
 
-  // Allow adjacent slides to preload shortly after initial mount if onLoad hasn't fired yet
-  useEffect(() => {
-    if (adjacentReady) return;
-    const fallbackTimer = setTimeout(() => setAdjacentReady(true), 700);
-    return () => clearTimeout(fallbackTimer);
-  }, [adjacentReady]);
-
   useEffect(() => {
     if (!isAutoPlay || slidesCount <= 1) return;
     const timer = setInterval(() => {
-      setAdjacentReady(true);
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
       setCurrentIdx((prev) => (prev + 1) % slidesCount);
-    }, 6000);
+    }, 12000);
     return () => clearInterval(timer);
   }, [isAutoPlay, slidesCount]);
 
@@ -442,12 +436,10 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
   const currentSlide = safeSlides[safeIdx] || safeSlides[0];
 
   const prevSlide = () => {
-    setAdjacentReady(true);
     setCurrentIdx((prev) => (prev === 0 ? slidesCount - 1 : prev - 1));
   };
 
   const nextSlide = () => {
-    setAdjacentReady(true);
     setCurrentIdx((prev) => (prev + 1) % slidesCount);
   };
 
@@ -483,13 +475,7 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
       <div className="relative w-full aspect-[3/2] min-h-[240px] sm:aspect-auto sm:h-[420px] md:h-[520px] lg:h-[600px] flex items-center justify-center overflow-hidden">
         {safeSlides.map((slide, idx) => {
           const isActive = idx === safeIdx;
-          const isAdjacent =
-            idx === ((safeIdx + 1) % slidesCount) ||
-            idx === ((safeIdx - 1 + slidesCount) % slidesCount);
-
-          // LCP-first windowing: render active slide immediately, then mount adjacent buffers once active finishes loading
-          const shouldRender = isActive || (adjacentReady && isAdjacent);
-          if (!shouldRender) return null;
+          if (!isActive) return null;
 
           const isFirstSlide = idx === 0;
 
@@ -518,11 +504,6 @@ export const BromoHeroSlider: React.FC<BromoHeroSliderProps> = ({
                   decoding={isFirstSlide ? 'sync' : 'async'}
                   fetchPriority={isFirstSlide ? 'high' : 'low'}
                   sizes="100vw"
-                  onLoad={() => {
-                    if (isActive && !adjacentReady) {
-                      setAdjacentReady(true);
-                    }
-                  }}
                   onError={(e) => {
                     const target = e.currentTarget;
                     if (!target.dataset.fallbackApplied) {

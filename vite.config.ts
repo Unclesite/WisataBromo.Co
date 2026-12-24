@@ -103,7 +103,22 @@ export default defineConfig(async ({ command }) => {
       emptyOutDir: true,
       assetsDir: 'assets',
       sourcemap: false,
-      chunkSizeWarningLimit: 2000,
+      modulePreload: false,
+      assetsInlineLimit: 32768,
+      chunkSizeWarningLimit: 3500,
+      rollupOptions: {
+        output: {
+          experimentalMinChunkSize: 150000,
+          manualChunks(id: string) {
+            if (id.includes('node_modules')) {
+              if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('canvg')) {
+                return 'vendor-export';
+              }
+              return 'vendor';
+            }
+          },
+        },
+      },
     },
     server: {
       port: 3000,

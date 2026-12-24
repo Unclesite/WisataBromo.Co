@@ -33,3 +33,5 @@ coverage/
 !public/pwa-*.png
 .aistudio/
 bun.lock
+public/assets/aistudio/
+dist/assets/aistudio/

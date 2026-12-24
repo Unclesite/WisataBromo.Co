@@ -1046,14 +1046,18 @@ self.addEventListener('activate', (event) => {
   if (useCompiledBundle) {
     const staticOptions = {
       index: false as const,
+      etag: true,
+      lastModified: true,
       setHeaders: (res: Response, filePath: string) => {
         const base = path.basename(filePath);
         if (base === 'index.html' || base === 'sw.js' || base === 'registerSW.js') {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
           res.setHeader('Pragma', 'no-cache');
           res.setHeader('Expires', '0');
-        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes(`${path.sep}images${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/\.(png|jpe?g|webp|svg|ico|woff2?|webmanifest)$/i.test(base)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
         }
       }
     };
@@ -1121,10 +1125,15 @@ self.addEventListener('activate', (event) => {
 
     const healedHtml = readHealedIndexHtml([distPath, publicPath]);
     if (healedHtml) {
+      const finalHtml = isProduction
+        ? healedHtml
+        : healedHtml
+            .replace(/<script id="vite-plugin-pwa:register-sw"[^>]*><\/script>/g, '')
+            .replace(/<link rel="manifest"[^>]*>/g, '');
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(healedHtml);
+      return res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(finalHtml);
     }
     return res.sendFile(path.join(__dirname, 'index.html'));
   });

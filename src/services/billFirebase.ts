@@ -110,29 +110,100 @@ export function handleBillFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export const GOOGLE_WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/spreadsheets',
+] as const;
+
+// Strictly in-memory OAuth access token cache (never stored in localStorage / sessionStorage)
+let googleWorkspaceAccessToken: string | null = null;
+const workspaceTokenListeners = new Set<(token: string | null) => void>();
+
+function notifyWorkspaceTokenListeners(token: string | null) {
+  workspaceTokenListeners.forEach((listener) => {
+    try {
+      listener(token);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function getGoogleWorkspaceAccessToken(): string | null {
+  return googleWorkspaceAccessToken;
+}
+
+export function setGoogleWorkspaceAccessToken(token: string | null): void {
+  googleWorkspaceAccessToken = token && token.trim() ? token.trim() : null;
+  notifyWorkspaceTokenListeners(googleWorkspaceAccessToken);
+}
+
+export function clearGoogleWorkspaceAccessToken(): void {
+  if (googleWorkspaceAccessToken !== null) {
+    googleWorkspaceAccessToken = null;
+    notifyWorkspaceTokenListeners(null);
+  }
+}
+
+export function subscribeGoogleWorkspaceAccessToken(
+  listener: (token: string | null) => void
+): () => void {
+  workspaceTokenListeners.add(listener);
+  listener(googleWorkspaceAccessToken);
+  return () => {
+    workspaceTokenListeners.delete(listener);
+  };
+}
+
 export function isAuthorizedBillAdmin(user: User | null): boolean {
   if (!user || !user.email) return false;
   return user.email.toLowerCase() === BILL_ADMIN_EMAIL.toLowerCase();
 }
 
-export async function signInBillAdminWithGoogle(): Promise<User> {
+export async function signInBillAdminWithGoogle(options?: {
+  forceConsent?: boolean;
+}): Promise<{ user: User; accessToken: string | null }> {
   const provider = new GoogleAuthProvider();
+  for (const scope of GOOGLE_WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
   provider.setCustomParameters({
     login_hint: BILL_ADMIN_EMAIL,
-    prompt: 'select_account',
+    prompt: options?.forceConsent ? 'consent' : 'select_account',
   });
   const result = await signInWithPopup(billAuth, provider, browserPopupRedirectResolver);
   const user = result.user;
   if (!isAuthorizedBillAdmin(user)) {
+    clearGoogleWorkspaceAccessToken();
     await signOut(billAuth);
     throw new Error(
       `Akun ${user.email || '(tidak diketahui)'} bukan admin resmi. Gunakan akun Google ${BILL_ADMIN_EMAIL}.`
     );
   }
-  return user;
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken ?? null;
+  if (accessToken) {
+    setGoogleWorkspaceAccessToken(accessToken);
+  }
+  return { user, accessToken };
+}
+
+export async function connectGoogleWorkspaceWithConsent(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  const res = await signInBillAdminWithGoogle({ forceConsent: true });
+  if (!res.accessToken) {
+    throw new Error(
+      'Izin Google Sheets & Calendar tidak diterima dari popup Google. Silakan coba lagi dan centang izin aksesnya.'
+    );
+  }
+  return { user: res.user, accessToken: res.accessToken };
 }
 
 export async function signOutBillAdmin(): Promise<void> {
+  clearGoogleWorkspaceAccessToken();
   await signOut(billAuth);
 }
 

@@ -18,6 +18,8 @@ export const Footer: React.FC = () => {
               <img
                 src={footerLogoImg || "/wisatabromo-footer-logo.png"}
                 alt="WisataBromo.co"
+                loading="lazy"
+                decoding="async"
                 className="h-12 sm:h-14 w-auto max-h-14 object-contain drop-shadow-sm transition-transform group-hover:scale-105"
               />
             </a>

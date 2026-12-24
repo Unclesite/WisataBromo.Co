@@ -26,7 +26,7 @@ import { JournalHomeSection } from './components/JournalHomeSection';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>,
-  retries = 3
+  retries = 2
 ): React.LazyExoticComponent<T> {
   return lazy(async () => {
     let lastError: unknown;
@@ -36,7 +36,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
       } catch (err) {
         lastError = err;
         if (attempt < retries) {
-          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
         }
       }
     }
