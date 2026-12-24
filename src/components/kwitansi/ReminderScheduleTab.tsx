@@ -26,10 +26,13 @@ import {
   syncAllActiveTripsToGoogleCalendar,
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
+import { findVendorContact } from '../../data/vendorDirectory';
 import { formatRupiah } from '../../utils/kwitansiExport';
+import { VendorWaDirectoryCard } from './VendorWaDirectoryCard';
 
 interface ReminderScheduleTabProps {
   records: BillReconciliationRecord[];
+  isOwnerUnlocked: boolean;
   workspaceAccessToken: string | null;
   isConnectingWorkspace: boolean;
   onConnectWorkspace: () => Promise<string | null>;
@@ -64,6 +67,7 @@ export function countUrgentReminders(records: BillReconciliationRecord[]): numbe
 
 export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
   records,
+  isOwnerUnlocked,
   workspaceAccessToken,
   isConnectingWorkspace,
   onConnectWorkspace,
@@ -100,7 +104,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
       if (diff === null || diff < 0 || diff > 14) continue;
 
       if (q) {
-        const hay = `${rec.customerName} ${rec.vendorName} ${rec.title} ${rec.tripOrigin} ${rec.receiptNumber} ${rec.tripDate}`.toLowerCase();
+        const hay = isOwnerUnlocked
+          ? `${rec.customerName} ${rec.vendorName} ${rec.title} ${rec.tripOrigin} ${rec.receiptNumber} ${rec.tripDate}`.toLowerCase()
+          : `${rec.customerName} ${rec.title} ${rec.tripOrigin} ${rec.receiptNumber} ${rec.tripDate}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
 
@@ -122,7 +128,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     next14.sort(byDateThenTime);
 
     return { todayList: today, tomorrowList: tomorrow, next14List: next14 };
-  }, [records, searchQuery]);
+  }, [records, searchQuery, isOwnerUnlocked]);
 
   const handleSyncSingleCalendar = async (rec: BillReconciliationRecord) => {
     setCalError(null);
@@ -253,10 +259,22 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               <MapPin className="w-3.5 h-3.5 text-slate-400" />
               <span>{rec.tripOrigin || 'Kota Malang'}</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <Truck className="w-3.5 h-3.5 text-slate-400" />
-              <span>Vendor: {rec.vendorName || 'Belum diisi'}</span>
-            </span>
+            {isOwnerUnlocked && (
+              <span className="inline-flex items-center gap-1">
+                <Truck className="w-3.5 h-3.5 text-slate-400" />
+                <span>
+                  Vendor: {rec.vendorName || 'Belum diisi'}
+                  {(() => {
+                    const vc = findVendorContact(rec.vendorName);
+                    return vc ? (
+                      <span className="ml-1 font-mono text-[10.5px] font-semibold text-emerald-700">
+                        ({vc.phoneDisplay})
+                      </span>
+                    ) : null;
+                  })()}
+                </span>
+              </span>
+            )}
           </div>
         </div>
 
@@ -271,15 +289,26 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             <span>WA Customer</span>
           </a>
 
-          <a
-            href={vendorWaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-bold text-white whitespace-nowrap transition-colors"
-          >
-            <Truck className="w-4 h-4 text-sky-300 shrink-0" />
-            <span>WA Vendor / Driver</span>
-          </a>
+          {isOwnerUnlocked && (
+            <a
+              href={vendorWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-bold text-white whitespace-nowrap transition-colors"
+              title={
+                findVendorContact(rec.vendorName)
+                  ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
+                  : 'Kirim briefing WA ke vendor / driver'
+              }
+            >
+              <Truck className="w-4 h-4 text-sky-300 shrink-0" />
+              <span>
+                {findVendorContact(rec.vendorName)
+                  ? `WA ${findVendorContact(rec.vendorName)?.name}`
+                  : 'WA Vendor / Driver'}
+              </span>
+            </a>
+          )}
 
           <button
             type="button"
@@ -370,8 +399,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-600">
             <BellRing className="w-4 h-4 text-[#0996F5] shrink-0" />
             <span>
-              Pengingat WA 1-klik untuk tamu &amp; briefing driver, sekaligus sinkron jadwal ke Google
-              Calendar.
+              {isOwnerUnlocked
+                ? 'Pengingat WA 1-klik untuk tamu & briefing langsung ke nomor WA vendor, sekaligus sinkron jadwal ke Google Calendar.'
+                : 'Pengingat WA 1-klik untuk tamu & sinkron jadwal ke Google Calendar (kontak WA vendor terkunci di Mode Owner).'}
             </span>
           </div>
 
@@ -418,7 +448,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari tamu, vendor, lokasi..."
+            placeholder={
+              isOwnerUnlocked ? 'Cari tamu, vendor, lokasi...' : 'Cari nama tamu, paket, lokasi...'
+            }
             className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
           />
         </div>
@@ -463,12 +495,22 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
 
         {renderSection(
           'Jadwal 14 Hari Ke Depan (H+2 s/d H+14)',
-          'Pantau kesiapan armada, vendor, dan konfirmasi pelunasan sebelum hari keberangkatan.',
+          isOwnerUnlocked
+            ? 'Pantau kesiapan armada, vendor, dan konfirmasi pelunasan sebelum hari keberangkatan.'
+            : 'Pantau jadwal keberangkatan tamu dan konfirmasi pelunasan sebelum hari H.',
           'bg-sky-100 text-sky-800',
           next14List,
           'Belum ada jadwal trip aktif dalam 14 hari ke depan.'
         )}
       </div>
+
+      {/* Owner-Only 11-Vendor WhatsApp Quick Directory */}
+      {isOwnerUnlocked && (
+        <VendorWaDirectoryCard
+          defaultOpen
+          subtitle="Klik WA untuk langsung menghubungi salah satu dari 11 mitra vendor Bromo terkait jadwal & kesiapan armada."
+        />
+      )}
 
       {/* Bulk Google Calendar Confirmation Modal */}
       {showBulkCalConfirm && (

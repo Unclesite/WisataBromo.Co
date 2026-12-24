@@ -5,7 +5,9 @@ import {
   CheckCheck,
   CheckCircle2,
   Loader2,
+  MessageCircle,
   Pencil,
+  Phone,
   Search,
   Truck,
 } from 'lucide-react';
@@ -18,8 +20,10 @@ import {
   setVendorSettlement,
   setVendorSettlementBatch,
 } from '../../services/billSyncService';
+import { buildVendorSettlementWaUrl, findVendorContact } from '../../data/vendorDirectory';
 import { formatRupiah } from '../../utils/kwitansiExport';
 import { InlineVendorEditBox } from './InlineVendorEditBox';
+import { VendorWaDirectoryCard } from './VendorWaDirectoryCard';
 
 interface VendorSettlementTabProps {
   records: BillReconciliationRecord[];
@@ -340,6 +344,21 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
           {vendorGroups.map((group) => {
             const isVendorBusy = busyVendorKey === group.vendorKey;
             const allSettled = group.unsettledIds.length === 0;
+            const matchedVendor = findVendorContact(group.vendorLabel);
+            const unsettledLines = group.items
+              .filter(({ record }) => !record.vendorSettled)
+              .map(
+                ({ record, calc }) =>
+                  `• ${record.tripDate || '-'} — ${record.customerName || '-'} (${record.paxCount || 1} Pax): Sisa ${formatSignedSisa(calc.sisaBayarVendor)}`
+              );
+            const vendorSettlementWaUrl = buildVendorSettlementWaUrl({
+              vendorLabel: group.vendorLabel,
+              tripCount: group.items.length,
+              unsettledCount: group.unsettledIds.length,
+              unsettledSisaBayarLabel: formatRupiah(Math.abs(group.unsettledSisaBayarVendor)),
+              isNegativeCommission: group.unsettledSisaBayarVendor < 0,
+              tripLines: unsettledLines,
+            });
             return (
               <div
                 key={group.vendorKey}
@@ -356,6 +375,12 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                         <h3 className="text-sm font-bold text-slate-900 truncate">
                           {group.vendorLabel}
                         </h3>
+                        {matchedVendor && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-mono font-bold">
+                            <Phone className="w-3 h-3" />
+                            {matchedVendor.phoneDisplay}
+                          </span>
+                        )}
                         <span className="text-[11px] font-semibold text-slate-500">
                           {group.items.length} trip ({group.settledCount} selesai)
                         </span>
@@ -391,7 +416,24 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {group.vendorKey !== 'tanpa vendor / belum diisi' && (
+                      <a
+                        href={vendorSettlementWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white transition-colors"
+                        title={
+                          matchedVendor
+                            ? `Kirim rekap setoran ke WA ${matchedVendor.name} (${matchedVendor.phoneDisplay})`
+                            : `Kirim rekap setoran ke WA ${group.vendorLabel}`
+                        }
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WA Rekap Setoran</span>
+                      </a>
+                    )}
+
                     {allSettled ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -606,6 +648,12 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
           })}
         </div>
       )}
+
+      {/* Owner-Only 11-Vendor WhatsApp Directory */}
+      <VendorWaDirectoryCard
+        defaultOpen={false}
+        subtitle="Daftar nomor WhatsApp resmi 11 mitra vendor Bromo untuk konfirmasi setoran & koordinasi armada."
+      />
     </div>
   );
 };

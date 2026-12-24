@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Pencil,
   Search,
+  Truck,
   X,
   XCircle,
 } from 'lucide-react';
@@ -19,11 +20,13 @@ import {
   BillReconciliationRecord,
   buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
+  buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
   formatPaidOffDateLabel,
   getKnownVendorNames,
   isMissingVendorInfo,
 } from '../../services/billSyncService';
+import { findVendorContact } from '../../data/vendorDirectory';
 import {
   isWorkspaceAuthError,
   syncAllActiveTripsToGoogleCalendar,
@@ -36,6 +39,7 @@ import { InlineVendorEditBox } from './InlineVendorEditBox';
 interface BookingOperationsTableProps {
   records: BillReconciliationRecord[];
   activeReconciliationId: string | null;
+  isOwnerUnlocked: boolean;
   workspaceAccessToken: string | null;
   isConnectingWorkspace: boolean;
   onConnectWorkspace: () => Promise<string | null>;
@@ -47,6 +51,7 @@ interface BookingOperationsTableProps {
 export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   records,
   activeReconciliationId,
+  isOwnerUnlocked,
   workspaceAccessToken,
   isConnectingWorkspace,
   onConnectWorkspace,
@@ -100,19 +105,21 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       const isRescheduled =
         !isCancelled && (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate));
 
-      if (statusFilter === 'missing_vendor' && !isMissingVendorInfo(r)) return false;
+      if (isOwnerUnlocked && statusFilter === 'missing_vendor' && !isMissingVendorInfo(r)) return false;
       if (statusFilter === 'dp' && (isCancelled || r.customerPaidOff)) return false;
       if (statusFilter === 'paid' && (isCancelled || !r.customerPaidOff)) return false;
       if (statusFilter === 'rescheduled' && !isRescheduled) return false;
       if (statusFilter === 'cancelled' && !isCancelled) return false;
 
       if (q) {
-        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase();
+        const hay = isOwnerUnlocked
+          ? `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase()
+          : `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.tripDate}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, searchQuery, statusFilter]);
+  }, [records, searchQuery, statusFilter, isOwnerUnlocked]);
 
   const handleCopyLink = async (rec: BillReconciliationRecord) => {
     if (!rec.publicInvoiceCode) return;
@@ -196,8 +203,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               Daftar Transaksi &amp; Operasional Trip ({filteredRecords.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Edit langsung harga vendor, tandai lunas, reschedule, batal, kirim WA, dan sinkron ke
-              Google Calendar — real-time 2 arah.
+              {isOwnerUnlocked
+                ? 'Edit langsung harga vendor, tandai lunas, reschedule, batal, kirim WA customer & vendor, dan sinkron ke Google Calendar.'
+                : 'Tandai lunas, reschedule, batal, kirim WA customer, dan sinkron ke Google Calendar (data vendor terkunci di Mode Owner).'}
             </p>
           </div>
 
@@ -245,7 +253,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari tamu, kwitansi, vendor..."
+              placeholder={
+                isOwnerUnlocked
+                  ? 'Cari tamu, kwitansi, vendor...'
+                  : 'Cari nama tamu, no. kwitansi, tanggal...'
+              }
               className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
             />
           </div>
@@ -254,11 +266,15 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             {(
               [
                 { id: 'all', label: `Semua (${counts.all})` },
-                {
-                  id: 'missing_vendor',
-                  label: `Belum Isi Harga Vendor (${counts.missingVendor})`,
-                  highlight: counts.missingVendor > 0,
-                },
+                ...(isOwnerUnlocked
+                  ? [
+                      {
+                        id: 'missing_vendor' as const,
+                        label: `Belum Isi Harga Vendor (${counts.missingVendor})`,
+                        highlight: counts.missingVendor > 0,
+                      },
+                    ]
+                  : []),
                 { id: 'dp', label: `DP (${counts.dp})` },
                 { id: 'paid', label: `Lunas (${counts.paid})` },
                 { id: 'rescheduled', label: `Reschedule (${counts.rescheduled})` },
@@ -384,13 +400,13 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         </span>
                       )}
 
-                      {missingVendor && (
+                      {isOwnerUnlocked && missingVendor && (
                         <span className="px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 text-[10.5px] font-bold">
                           Belum Isi Harga Vendor
                         </span>
                       )}
 
-                      {!isCancelled && rec.vendorSettled && (
+                      {isOwnerUnlocked && !isCancelled && rec.vendorSettled && (
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-semibold">
                           Vendor Disetor
                         </span>
@@ -428,12 +444,22 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         </span>
                       )}
                       <span>{rec.paxCount || 1} Pax</span>
-                      <span>
-                        Vendor:{' '}
-                        <strong className={rec.vendorName ? 'text-slate-900' : 'text-orange-700'}>
-                          {rec.vendorName || 'Belum diisi'}
-                        </strong>
-                      </span>
+                      {isOwnerUnlocked && (
+                        <span>
+                          Vendor:{' '}
+                          <strong className={rec.vendorName ? 'text-slate-900' : 'text-orange-700'}>
+                            {rec.vendorName || 'Belum diisi'}
+                          </strong>
+                          {(() => {
+                            const vc = findVendorContact(rec.vendorName);
+                            return vc ? (
+                              <span className="ml-1 font-mono text-[10.5px] text-emerald-700">
+                                ({vc.phoneDisplay})
+                              </span>
+                            ) : null;
+                          })()}
+                        </span>
+                      )}
                       <span>
                         Tagihan:{' '}
                         <strong className="font-mono text-slate-900">
@@ -453,7 +479,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                             : ' (Transfer Kita)'}
                         </span>
                       )}
-                      {!isCancelled && (
+                      {isOwnerUnlocked && !isCancelled && (
                         <span className={calc.hargaVendor > 0 ? 'text-slate-600' : 'text-orange-700 font-semibold'}>
                           Harga Vendor:{' '}
                           <strong className="font-mono text-slate-800">
@@ -473,7 +499,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
                   {/* Right: Quick Action Buttons */}
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {!isCancelled && !isFinalized && (
+                    {isOwnerUnlocked && !isCancelled && !isFinalized && (
                       <button
                         type="button"
                         onClick={() => setEditingVendorId(isEditingVendor ? null : rec.id)}
@@ -486,6 +512,23 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         <Pencil className="w-3.5 h-3.5" />
                         <span>{missingVendor ? 'Isi Harga Vendor' : 'Edit Vendor'}</span>
                       </button>
+                    )}
+
+                    {isOwnerUnlocked && !isCancelled && (
+                      <a
+                        href={buildVendorBriefingWaUrl(rec)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11.5px] font-bold text-white"
+                        title={
+                          findVendorContact(rec.vendorName)
+                            ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
+                            : 'Kirim briefing WA ke vendor / driver'
+                        }
+                      >
+                        <Truck className="w-3.5 h-3.5 text-sky-300" />
+                        <span>WA Vendor</span>
+                      </a>
                     )}
 
                     {!isCancelled && !rec.customerPaidOff && (
@@ -588,8 +631,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   </div>
                 </div>
 
-                {/* Inline Vendor & Price Editor */}
-                {isEditingVendor && !isCancelled && !isFinalized && (
+                {/* Inline Vendor & Price Editor (Owner Only) */}
+                {isOwnerUnlocked && isEditingVendor && !isCancelled && !isFinalized && (
                   <InlineVendorEditBox
                     record={rec}
                     knownVendors={knownVendors}

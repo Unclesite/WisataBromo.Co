@@ -37,6 +37,10 @@ import {
   BellRing,
   BarChart3,
   Briefcase,
+  KeyRound,
+  Unlock,
+  Phone,
+  X,
 } from 'lucide-react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
@@ -74,6 +78,7 @@ import { BookingOperationsTable } from './kwitansi/BookingOperationsTable';
 import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
 import { ReminderScheduleTab, countUrgentReminders } from './kwitansi/ReminderScheduleTab';
 import { AccountingLedgerTab } from './kwitansi/AccountingLedgerTab';
+import { OFFICIAL_VENDORS, findVendorContact } from '../data/vendorDirectory';
 import {
   ADMIN_SIGNATURES,
   KWITANSI_LABELS,
@@ -504,6 +509,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  // Separate Owner-only Finance & Vendor lock state (strictly in memory)
+  const [ownerFinanceToken, setOwnerFinanceToken] = useState<string | null>(null);
+  const [ownerPasswordInput, setOwnerPasswordInput] = useState('');
+  const [showOwnerPassword, setShowOwnerPassword] = useState(false);
+  const [isAuthenticatingOwner, setIsAuthenticatingOwner] = useState(false);
+  const [ownerAuthError, setOwnerAuthError] = useState<string | null>(null);
+  const [showOwnerUnlockModal, setShowOwnerUnlockModal] = useState(false);
+
   // Calculator + Receipt editor state
   const [calcState, setCalcState] = useState<CalculatorState>(() => createInitialCalculator());
   const [formData, setFormData] = useState<KwitansiData>(() => createInitialData(createInitialCalculator()));
@@ -573,10 +586,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     return unsubscribe;
   }, []);
 
-  // Real-time onSnapshot listeners on /reconciliations & /expenses (where ownerId == uid)
+  // Dual login gate: unlocked via either Kwitansi password OR authorized Google Admin (Gmail)
+  const isKwitansiUnlocked = Boolean(authToken || billAdminUser);
+  const isOwnerUnlocked = Boolean(ownerFinanceToken);
+
+  // Real-time onSnapshot listeners on /reconciliations & (Owner-only) /expenses (where ownerId == uid)
   const billAdminUid = billAdminUser?.uid || null;
   useEffect(() => {
-    if (!authToken || !billAuthReady || !billAdminUid) {
+    if (!isKwitansiUnlocked || !billAuthReady || !billAdminUid) {
       setSyncedRecords([]);
       setExpenses([]);
       return;
@@ -590,20 +607,25 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
       }
     );
-    const unsubExpenses = subscribeBillExpenses(
-      billAdminUid,
-      (expenseList) => {
-        setExpenses(expenseList);
-      },
-      (errMsg) => {
-        setBillError(`Gagal sinkronisasi daftar pengeluaran: ${errMsg}`);
-      }
-    );
+    let unsubExpenses: (() => void) | null = null;
+    if (isOwnerUnlocked) {
+      unsubExpenses = subscribeBillExpenses(
+        billAdminUid,
+        (expenseList) => {
+          setExpenses(expenseList);
+        },
+        (errMsg) => {
+          setBillError(`Gagal sinkronisasi daftar pengeluaran: ${errMsg}`);
+        }
+      );
+    } else {
+      setExpenses([]);
+    }
     return () => {
       unsubReconciliations();
-      unsubExpenses();
+      if (unsubExpenses) unsubExpenses();
     };
-  }, [authToken, billAuthReady, billAdminUid]);
+  }, [isKwitansiUnlocked, isOwnerUnlocked, billAuthReady, billAdminUid]);
 
   // Real-time onSnapshot listener on active /public_invoices/{invoiceCode}
   const activePublicInvoiceCode = activeSyncMeta?.publicInvoiceCode || null;
@@ -709,7 +731,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   // Dynamically scale the 680px receipt preview to fit narrow mobile screens cleanly
   useEffect(() => {
-    if (!authToken || activeTab !== 'kwitansi') return;
+    if (!isKwitansiUnlocked || activeTab !== 'kwitansi') return;
     const container = previewContainerRef.current;
     const sheet = receiptRef.current;
     if (!container || !sheet) return;
@@ -734,7 +756,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       ro.disconnect();
       window.removeEventListener('resize', updateMetrics);
     };
-  }, [authToken, activeTab]);
+  }, [isKwitansiUnlocked, activeTab]);
 
   const unsettledVendorCount = useMemo(
     () => syncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
@@ -813,10 +835,73 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     }
   };
 
-  const handleLockPage = () => {
+  const handleOwnerFinanceLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownerPasswordInput.trim()) {
+      setOwnerAuthError('Masukkan password pembukuan owner terlebih dahulu.');
+      return;
+    }
+
+    setIsAuthenticatingOwner(true);
+    setOwnerAuthError(null);
+    try {
+      const response = await fetch('/api/auth/finance-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: ownerPasswordInput }),
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.authenticated || !result.token) {
+        setOwnerAuthError(result.message || 'Password pembukuan salah. Akses Owner ditolak.');
+        return;
+      }
+
+      setOwnerFinanceToken(result.token);
+      setOwnerPasswordInput('');
+      setOwnerAuthError(null);
+      setShowOwnerUnlockModal(false);
+      setExportFeedback({
+        type: 'success',
+        text: 'Mode Owner aktif — Pengingat WA Customer & Vendor, Pembukuan, Setoran Vendor, dan Direktori 11 Vendor terbuka.',
+      });
+    } catch {
+      setOwnerAuthError('Gagal terhubung ke server verifikasi. Coba lagi.');
+    } finally {
+      setIsAuthenticatingOwner(false);
+    }
+  };
+
+  const handleLockOwnerFinance = () => {
+    setOwnerFinanceToken(null);
+    setOwnerPasswordInput('');
+    setOwnerAuthError(null);
+    setShowOwnerUnlockModal(false);
+    if (activeTab === 'vendor' || activeTab === 'reminder' || activeTab === 'accounting') {
+      setActiveTab('kwitansi');
+    }
+    setExportFeedback({
+      type: 'success',
+      text: 'Area Pembukuan, Pengingat WA & Vendor dikunci kembali (Mode Staf).',
+    });
+  };
+
+  const handleLockPage = async () => {
     setAuthToken(null);
     setPasswordInput('');
     setAuthError(null);
+    setOwnerFinanceToken(null);
+    setOwnerPasswordInput('');
+    setOwnerAuthError(null);
+    setShowOwnerUnlockModal(false);
+    setActiveTab('kwitansi');
+    if (billAdminUser) {
+      try {
+        await signOutBillAdmin();
+      } catch {
+        // ignore sign-out error
+      }
+    }
   };
 
   const syncPaidByStatus = (next: KwitansiData): KwitansiData => {
@@ -1240,8 +1325,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     }
   };
 
-  // Locked Screen (Password Gate)
-  if (!authToken) {
+  // Locked Screen (Dual Login Gate: Google Gmail Admin OR Kwitansi Password)
+  if (!isKwitansiUnlocked) {
     return (
       <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col justify-between px-4 py-8">
         <div className="max-w-md w-full mx-auto my-auto">
@@ -1254,21 +1339,76 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               />
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                 <Lock className="w-3.5 h-3.5 text-[#0996F5]" />
-                Akses Terbatas
+                Akses Admin
               </span>
             </div>
 
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              Halaman Kwitansi Resmi
+              Halaman Kwitansi &amp; Operasional
             </h1>
             <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
-              Masukkan password otorisasi untuk membuat dan mengunduh tanda terima pembayaran PDF atau PNG.
+              Pilih salah satu cara masuk: login langsung dengan akun Gmail admin atau gunakan password akses kwitansi.
             </p>
 
-            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+            {/* Option 1: Login with Google / Gmail */}
+            <div className="mt-6 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Pilihan 1 — Akun Google (Gmail Admin)
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleBillGoogleSignIn()}
+                disabled={isSigningInBill || !billAuthReady}
+                className="w-full inline-flex items-center justify-center gap-2.5 rounded-xl border border-neutral-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors cursor-pointer shadow-2xs"
+              >
+                {isSigningInBill ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0996F5]" />
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.08.72-2.45 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.25v3.1A12 12 0 0 0 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.25 14.27A7.2 7.2 0 0 1 4.88 12c0-.79.14-1.56.37-2.27V6.63H1.25A12 12 0 0 0 0 12c0 1.94.46 3.77 1.25 5.37l4-3.1z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.25 6.63l4 3.1C6.2 6.88 8.86 4.76 12 4.76z"
+                    />
+                  </svg>
+                )}
+                <span>
+                  {isSigningInBill ? 'Menghubungkan Google...' : `Masuk dengan Gmail (${BILL_ADMIN_EMAIL})`}
+                </span>
+              </button>
+              {billError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{billError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Divider */}
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-neutral-200" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                atau
+              </span>
+              <div className="h-px flex-1 bg-neutral-200" />
+            </div>
+
+            {/* Option 2: Login with Kwitansi Password */}
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
-                <label htmlFor="kwitansi-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                  Password Akses
+                <label htmlFor="kwitansi-password" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Pilihan 2 — Password Admin Kwitansi
                 </label>
                 <div className="relative">
                   <input
@@ -1280,7 +1420,6 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       if (authError) setAuthError(null);
                     }}
                     placeholder="Masukkan password kwitansi"
-                    autoFocus
                     autoComplete="current-password"
                     className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                   />
@@ -1308,11 +1447,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{isAuthenticating ? 'Memverifikasi...' : 'Buka Halaman Kwitansi'}</span>
+                <span>{isAuthenticating ? 'Memverifikasi...' : 'Masuk dengan Password'}</span>
               </button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-neutral-100 flex items-center justify-between">
+            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-900 leading-relaxed">
+              <strong>Info Keamanan:</strong> Akses pembukuan, nilai setor vendor, pengingat WA customer &amp; vendor, serta nomor WA vendor dikunci terpisah dengan <strong>Password Khusus Owner</strong> di dalam dashboard.
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-between">
               <button
                 type="button"
                 onClick={onBackToHome}
@@ -1432,15 +1575,39 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 </button>
               </>
             )}
+            {isOwnerUnlocked ? (
+              <button
+                type="button"
+                onClick={handleLockOwnerFinance}
+                className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Kunci kembali Pembukuan, Harga Vendor & Nomor WA Vendor"
+              >
+                <Unlock className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Mode Owner · Kunci</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setOwnerAuthError(null);
+                  setShowOwnerUnlockModal(true);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Buka area Pembukuan, Harga Vendor & Kontak WA Vendor (Khusus Owner)"
+              >
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Pembukuan Owner</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleLockPage}
+              onClick={() => void handleLockPage()}
               aria-label="Kunci halaman kwitansi"
               className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
-              title="Kunci halaman kwitansi"
+              title="Kunci & keluar dari halaman kwitansi"
             >
               <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden sm:inline">Kunci</span>
+              <span className="hidden sm:inline">Keluar</span>
             </button>
           </div>
         </div>
@@ -1455,27 +1622,37 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     id: 'kwitansi',
                     label: 'Kwitansi & Operasional',
                     icon: FileText,
+                    ownerOnly: false,
                     badge: billAdminUser ? syncedRecords.length : null,
                     badgeClass: 'bg-slate-200 text-slate-700',
-                  },
-                  {
-                    id: 'vendor',
-                    label: 'Setoran Vendor',
-                    icon: Truck,
-                    badge: billAdminUser && unsettledVendorCount > 0 ? unsettledVendorCount : null,
-                    badgeClass: 'bg-amber-100 text-amber-800',
                   },
                   {
                     id: 'reminder',
                     label: 'Pengingat WA H-1',
                     icon: BellRing,
-                    badge: billAdminUser && urgentReminderCount > 0 ? urgentReminderCount : null,
+                    ownerOnly: true,
+                    badge:
+                      isOwnerUnlocked && billAdminUser && urgentReminderCount > 0
+                        ? urgentReminderCount
+                        : null,
                     badgeClass: 'bg-red-100 text-red-700',
+                  },
+                  {
+                    id: 'vendor',
+                    label: 'Setoran Vendor',
+                    icon: Truck,
+                    ownerOnly: true,
+                    badge:
+                      isOwnerUnlocked && billAdminUser && unsettledVendorCount > 0
+                        ? unsettledVendorCount
+                        : null,
+                    badgeClass: 'bg-amber-100 text-amber-800',
                   },
                   {
                     id: 'accounting',
                     label: 'Laba Rugi & Pengeluaran',
                     icon: BarChart3,
+                    ownerOnly: true,
                     badge: null,
                     badgeClass: '',
                   },
@@ -1483,6 +1660,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               ).map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
+                const locked = tab.ownerOnly && !isOwnerUnlocked;
                 return (
                   <button
                     key={tab.id}
@@ -1491,11 +1669,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#071A2B] text-white shadow-xs'
+                        : locked
+                        ? 'text-slate-500 hover:bg-amber-50 hover:text-amber-900'
                         : 'text-slate-600 hover:bg-white hover:text-slate-900'
                     }`}
                   >
                     <Icon className={`w-3.5 h-3.5 ${active ? 'text-sky-300' : 'text-slate-400'}`} />
                     <span>{tab.label}</span>
+                    {locked && (
+                      <Lock
+                        className={`w-3 h-3 ${active ? 'text-amber-300' : 'text-amber-600'}`}
+                        aria-label="Khusus Owner"
+                      />
+                    )}
                     {tab.badge !== null && (
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold leading-none ${
@@ -2399,7 +2585,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <Briefcase className="w-3.5 h-3.5 text-[#0996F5]" />
-                      <span>Data Operasional Pembukuan (Vendor, Jam Jemput &amp; Skema — Opsional)</span>
+                      <span>
+                        {isOwnerUnlocked
+                          ? 'Data Operasional & Vendor (Jam Jemput, Vendor, Harga Setor — Owner)'
+                          : 'Data Operasional Trip (Jam Jemput & Skema Pembayaran — Opsional)'}
+                      </span>
                     </span>
                     {showOperationalFields ? (
                       <ChevronUp className="w-4 h-4 shrink-0" />
@@ -2410,19 +2600,36 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
                   {showOperationalFields && (
                     <div className="mt-3 rounded-lg border border-neutral-200 bg-slate-50/70 p-3 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Nama Vendor / Armada
-                          </label>
-                          <input
-                            type="text"
-                            value={vendorName}
-                            onChange={(e) => setVendorName(e.target.value)}
-                            placeholder="Contoh: Jeep Tumpang Pak Agus"
-                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
-                          />
-                        </div>
+                      <div className={`grid grid-cols-1 ${isOwnerUnlocked ? 'sm:grid-cols-2' : ''} gap-3`}>
+                        {isOwnerUnlocked && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Nama Vendor / Armada (Khusus Owner)
+                            </label>
+                            <input
+                              type="text"
+                              list="official-vendor-form-list"
+                              value={vendorName}
+                              onChange={(e) => setVendorName(e.target.value)}
+                              placeholder="Pilih atau ketik (mis. Bagus Malang)"
+                              className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                            />
+                            <datalist id="official-vendor-form-list">
+                              {OFFICIAL_VENDORS.map((v) => (
+                                <option key={v.id} value={v.name} />
+                              ))}
+                            </datalist>
+                            {(() => {
+                              const matched = findVendorContact(vendorName);
+                              return matched ? (
+                                <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold text-emerald-700">
+                                  <Phone className="w-3 h-3" />
+                                  <span>WA Vendor: {matched.phoneDisplay}</span>
+                                </div>
+                              ) : null;
+                            })()}
+                          </div>
+                        )}
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Jam Penjemputan (tripTime)
@@ -2441,34 +2648,53 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Mode Harga Vendor
-                          </label>
-                          <select
-                            value={vendorMode}
-                            onChange={(e) => setVendorMode(e.target.value as BillVendorMode)}
-                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                      {isOwnerUnlocked ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Mode Harga Vendor
+                            </label>
+                            <select
+                              value={vendorMode}
+                              onChange={(e) => setVendorMode(e.target.value as BillVendorMode)}
+                              className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                            >
+                              <option value="lump_sum">Lump Sum (Borongan)</option>
+                              <option value="itemized">Itemized (Per Item)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Harga / Setoran Vendor (Rp)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={vendorLumpSum > 0 ? vendorLumpSum.toLocaleString('id-ID') : ''}
+                              onChange={(e) => setVendorLumpSum(parseNumericInput(e.target.value))}
+                              placeholder="0"
+                              className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs font-mono font-bold text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            <span>Input Nama Vendor, Harga Setor Vendor &amp; No. WA Vendor terkunci (Khusus Owner).</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOwnerAuthError(null);
+                              setShowOwnerUnlockModal(true);
+                            }}
+                            className="px-2 py-1 rounded-md bg-amber-800 hover:bg-amber-900 text-[10.5px] font-bold text-white cursor-pointer shrink-0"
                           >
-                            <option value="lump_sum">Lump Sum (Borongan)</option>
-                            <option value="itemized">Itemized (Per Item)</option>
-                          </select>
+                            Buka Mode Owner
+                          </button>
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Harga / Setoran Vendor (Rp)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={vendorLumpSum > 0 ? vendorLumpSum.toLocaleString('id-ID') : ''}
-                            onChange={(e) => setVendorLumpSum(parseNumericInput(e.target.value))}
-                            placeholder="0"
-                            className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs font-mono font-bold text-slate-900 focus:border-[#0996F5] focus:outline-none"
-                          />
-                        </div>
-                      </div>
+                      )}
 
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -3532,6 +3758,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           <BookingOperationsTable
             records={syncedRecords}
             activeReconciliationId={activeSyncMeta?.reconciliationId ?? null}
+            isOwnerUnlocked={isOwnerUnlocked}
             workspaceAccessToken={workspaceAccessToken}
             isConnectingWorkspace={isConnectingWorkspace}
             onConnectWorkspace={handleConnectGoogleWorkspace}
@@ -3541,6 +3768,81 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           />
         )}
           </>
+        ) : (activeTab === 'vendor' || activeTab === 'reminder' || activeTab === 'accounting') &&
+          !isOwnerUnlocked ? (
+          <div className="max-w-md mx-auto my-8 bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  {activeTab === 'reminder'
+                    ? 'Pengingat WA Customer & Vendor (Khusus Owner)'
+                    : 'Area Pembukuan & Vendor Khusus Owner'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Terproteksi dari akses admin staf (pengingat WA customer &amp; vendor, setoran vendor, nomor WA vendor, &amp; laba rugi).
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleOwnerFinanceLogin} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="owner-finance-password-tab"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                >
+                  Password Pembukuan Owner
+                </label>
+                <div className="relative">
+                  <input
+                    id="owner-finance-password-tab"
+                    type={showOwnerPassword ? 'text' : 'password'}
+                    value={ownerPasswordInput}
+                    onChange={(e) => {
+                      setOwnerPasswordInput(e.target.value);
+                      if (ownerAuthError) setOwnerAuthError(null);
+                    }}
+                    placeholder="Masukkan password pembukuan owner"
+                    autoFocus
+                    autoComplete="current-password"
+                    className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOwnerPassword((prev) => !prev)}
+                    aria-label={showOwnerPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                  >
+                    {showOwnerPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {ownerAuthError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{ownerAuthError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isAuthenticatingOwner}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isAuthenticatingOwner ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <KeyRound className="w-4 h-4 text-amber-300" />
+                )}
+                <span>
+                  {isAuthenticatingOwner ? 'Memverifikasi...' : 'Buka Area Pembukuan & Vendor'}
+                </span>
+              </button>
+            </form>
+          </div>
         ) : !billAdminUser ? (
           <div className="max-w-lg mx-auto my-8 bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 text-center shadow-xs space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-sky-50 text-[#0996F5] flex items-center justify-center mx-auto">
@@ -3551,7 +3853,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 Hubungkan Akun Google Admin Pembukuan
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
-                Masuk dengan akun <span className="font-mono font-bold text-slate-800">{BILL_ADMIN_EMAIL}</span> untuk mengakses Checklist Setoran Vendor, Pengingat WA H-1, dan Pembukuan Laba Rugi secara real-time.
+                Masuk dengan akun <span className="font-mono font-bold text-slate-800">{BILL_ADMIN_EMAIL}</span> untuk mengakses data real-time dari Firestore wisatabromo.co bill.
               </p>
             </div>
             {billError && (
@@ -3584,6 +3886,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ) : activeTab === 'reminder' ? (
           <ReminderScheduleTab
             records={syncedRecords}
+            isOwnerUnlocked={isOwnerUnlocked}
             workspaceAccessToken={workspaceAccessToken}
             isConnectingWorkspace={isConnectingWorkspace}
             onConnectWorkspace={handleConnectGoogleWorkspace}
@@ -3600,6 +3903,102 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           />
         )}
       </main>
+
+      {/* Owner Finance Unlock Modal (triggered from header or operational form) */}
+      {showOwnerUnlockModal && !isOwnerUnlocked && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verifikasi Password Owner"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-700" />
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Buka Mode Owner (Pembukuan &amp; Vendor)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOwnerUnlockModal(false)}
+                disabled={isAuthenticatingOwner}
+                aria-label="Tutup dialog"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleOwnerFinanceLogin} className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Masukkan password pembukuan owner untuk menampilkan <strong>Pengingat WA Customer &amp; Vendor</strong>, <strong>Setoran Vendor</strong>, <strong>Laba Rugi &amp; Pengeluaran</strong>, <strong>Harga Setor Vendor</strong>, serta <strong>Direktori WA 11 Vendor</strong>.
+              </p>
+              <div>
+                <label
+                  htmlFor="owner-finance-password-modal"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                >
+                  Password Pembukuan Owner
+                </label>
+                <div className="relative">
+                  <input
+                    id="owner-finance-password-modal"
+                    type={showOwnerPassword ? 'text' : 'password'}
+                    value={ownerPasswordInput}
+                    onChange={(e) => {
+                      setOwnerPasswordInput(e.target.value);
+                      if (ownerAuthError) setOwnerAuthError(null);
+                    }}
+                    placeholder="Masukkan password owner"
+                    autoFocus
+                    autoComplete="current-password"
+                    className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOwnerPassword((prev) => !prev)}
+                    aria-label={showOwnerPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                  >
+                    {showOwnerPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {ownerAuthError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{ownerAuthError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowOwnerUnlockModal(false)}
+                  disabled={isAuthenticatingOwner}
+                  className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAuthenticatingOwner}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+                >
+                  {isAuthenticatingOwner ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>{isAuthenticatingOwner ? 'Memverifikasi...' : 'Buka Mode Owner'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Operational Quick-Action Modals (Tandai Lunas, Reschedule, Batalkan Trip) */}
       <BookingActionModals

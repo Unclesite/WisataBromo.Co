@@ -21,6 +21,7 @@ import {
   isAuthorizedBillAdmin,
 } from './billFirebase';
 import { KwitansiData, computeKwitansiTotals, formatRupiah } from '../utils/kwitansiExport';
+import { OFFICIAL_VENDORS, buildVendorDirectWaUrl } from '../data/vendorDirectory';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
 export type BillBookingStatus = 'active' | 'rescheduled' | 'cancelled';
@@ -498,8 +499,7 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
   lines.push('');
   lines.push(`Mohon konfirmasi kesiapan armada & driver. Terima kasih! 🙏`);
 
-  const encodedText = encodeURIComponent(lines.join('\n'));
-  return `https://wa.me/?text=${encodedText}`;
+  return buildVendorDirectWaUrl(record.vendorName, lines.join('\n'));
 }
 
 function assertBillAdmin() {
@@ -863,6 +863,9 @@ export function isMissingVendorInfo(record: BillReconciliationRecord): boolean {
 
 export function getKnownVendorNames(records: BillReconciliationRecord[]): string[] {
   const map = new Map<string, string>();
+  for (const v of OFFICIAL_VENDORS) {
+    map.set(v.name.toLowerCase(), v.name);
+  }
   for (const r of records) {
     const clean = (r.vendorName || '').trim();
     if (!clean) continue;
