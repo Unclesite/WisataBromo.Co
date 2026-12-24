@@ -141,10 +141,10 @@ export const PACKAGE_FULL_TRANSLATIONS: Record<'en' | 'zh', Record<string, Local
       subtitle: 'Exclusive 4x4 Jeep rental departing from Tosari Pasuruan Basecamp or Hotel. Fastest 35-min access to King of Sunrise Penanjakan 1.',
       badge: 'Basecamp Tosari',
       duration: '1 Day (8 Hours)',
-      departureTime: '03:00 Dawn / 11:00 Noon',
+      departureTime: '03:00 Dawn / 12:00 Noon',
       startLocationName: 'Tosari Pasuruan (Basecamp Jeep)',
       priceUnit: '/ jeep (max 6 pax)',
-      description: 'Charter 1 exclusive Toyota Land Cruiser FJ40 Jeep without sharing with strangers. Daily departures: Sunrise trip starts 03:00 AM or Panorama trip starts 11:00 AM. Capacity: up to 6 guests without doc or 5 guests with photo/video crew.',
+      description: 'Charter 1 exclusive Toyota Land Cruiser FJ40 Jeep without sharing with strangers. Daily departures: Sunrise trip starts 03:00 AM or Panorama trip starts 12:00 PM. Capacity: up to 6 guests without doc or 5 guests with photo/video crew.',
       destinations: [
         'Sunrise Point (Penanjakan 1 / King Kong Hill / Love Hill / Prau Hill)',
         'Widodaren Valley, Mount Batok Crater, Poten Temple, Whispering Sands, Teletubbies Savanna'
@@ -192,10 +192,10 @@ export const PACKAGE_FULL_TRANSLATIONS: Record<'en' | 'zh', Record<string, Local
       subtitle: 'Exclusive 4x4 Jeep rental departing from Sukapura Probolinggo Basecamp. Closest gateway via Probolinggo expressway.',
       badge: 'Basecamp Sukapura',
       duration: '1 Day (8 Hours)',
-      departureTime: '03:00 Dawn / 11:00 Noon',
+      departureTime: '03:00 Dawn / 12:00 Noon',
       startLocationName: 'Sukapura Probolinggo (Basecamp Jeep)',
       priceUnit: '/ jeep (max 6 pax)',
-      description: 'Charter 1 exclusive Toyota Land Cruiser FJ40 Jeep from Sukapura Probolinggo without stranger sharing. Daily departures: Sunrise trip at 03:00 AM or Panorama trip at 11:00 AM. Capacity: up to 6 guests without doc or 5 guests with photo/video crew.',
+      description: 'Charter 1 exclusive Toyota Land Cruiser FJ40 Jeep from Sukapura Probolinggo without stranger sharing. Daily departures: Sunrise trip at 03:00 AM or Panorama trip at 12:00 PM. Capacity: up to 6 guests without doc or 5 guests with photo/video crew.',
       destinations: [
         'Sunrise Point (Seruni Point / King Kong Hill / Penanjakan)',
         'Widodaren Valley, Mount Batok Crater, Poten Temple, Whispering Sands, Teletubbies Savanna'
@@ -695,10 +695,10 @@ export const PACKAGE_FULL_TRANSLATIONS: Record<'en' | 'zh', Record<string, Local
       subtitle: '专属四驱吉普包车，从托萨里帕苏鲁安大本营或酒店出发。仅需35分钟直达日出之王佩南贾坎1号观景台。',
       badge: '托萨里大本营出发',
       duration: '1日游（约8小时）',
-      departureTime: '凌晨 03:00 / 中午 11:00',
+      departureTime: '凌晨 03:00 / 中午 12:00',
       startLocationName: '托萨里帕苏鲁安 (吉普大本营)',
       priceUnit: '/ 车（最多容纳6人）',
-      description: '独享1台丰田FJ40经典四驱吉普，不与陌生游客拼车。每日发车：日出之旅凌晨03:00出发，或全景之旅上午11:00出发。车辆容纳：无摄影最多6人，含摄影师团队最多5人。',
+      description: '独享1台丰田FJ40经典四驱吉普，不与陌生游客拼车。每日发车：日出之旅凌晨03:00出发，或全景之旅中午12:00出发。车辆容纳：无摄影最多6人，含摄影师团队最多5人。',
       destinations: [
         '黄金日出观景台（佩南贾坎1号 / 金刚山 / 爱情山 / 普劳山）',
         '维多达伦山谷、巴托克火山口、波滕神庙、细沙呼啸海、天线宝宝绿色草原'
@@ -745,10 +745,10 @@ export const PACKAGE_FULL_TRANSLATIONS: Record<'en' | 'zh', Record<string, Local
       subtitle: '专属四驱吉普包车，从苏卡普拉庞越吉普大本营发车。走高速公路最快抵离的官方核心大门。',
       badge: '苏卡普拉大本营出发',
       duration: '1日游（约8小时）',
-      departureTime: '凌晨 03:00 / 中午 11:00',
+      departureTime: '凌晨 03:00 / 中午 12:00',
       startLocationName: '苏卡普拉庞越 (吉普大本营)',
       priceUnit: '/ 车（最多容纳6人）',
-      description: '独享1台丰田FJ40经典四驱吉普，从庞越苏卡普拉出发，全程不与外人拼车。每日发车：日出之旅凌晨03:00或全景之旅中午11:00。容纳人数：无摄影最多6人，含摄影团队最多5人。',
+      description: '独享1台丰田FJ40经典四驱吉普，从庞越苏卡普拉出发，全程不与外人拼车。每日发车：日出之旅凌晨03:00或全景之旅中午12:00。容纳人数：无摄影最多6人，含摄影团队最多5人。',
       destinations: [
         '黄金日出观景台（塞鲁尼观景台 / 金刚山 / 佩南贾坎）',
         '维多达伦山谷、巴托克火山口、波滕神庙、细沙呼啸海、天线宝宝绿色草原'

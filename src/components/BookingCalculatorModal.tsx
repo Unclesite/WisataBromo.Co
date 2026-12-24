@@ -1633,7 +1633,6 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
 
               {/* Pilihan Waktu Perjalanan: Sunrise vs Panorama */}
               {supportsSunrisePanorama && (() => {
-                const isBasecampPanorama = isGubugklakah || isSukapura || isTosari;
                 const sunriseTimeText =
                   isSurabayaVip
                     ? (language === 'en' ? 'Start Surabaya: 11:00 PM WIB (Night before)' : language === 'zh' ? '泗水 前一晚 23:00 出发' : 'Start Surabaya: Jam 23.00 WIB')
@@ -1644,10 +1643,14 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                     : (language === 'en' ? 'Start Malang / Batu: 11:00 PM WIB (Night before)' : language === 'zh' ? '玛琅/巴图 前一晚 23:00 出发' : 'Start Malang / Batu: Jam 23.00 WIB');
 
                 const panoramaTimeText = isSurabayaVip
-                  ? (language === 'en' ? 'Start Surabaya: Depart 09:00 – 10:00 AM WIB' : language === 'zh' ? '泗水出发：上午 09:00 – 10:00' : 'Start Surabaya: Berangkat pukul 09.00 – 10.00 pagi')
-                  : isBasecampPanorama
-                  ? (language === 'en' ? 'Start Gubugklakah/Sukapura/Tosari: 12:00 PM – Afternoon' : language === 'zh' ? 'Gubugklakah/Sukapura/Tosari 12:00 – 傍晚出发' : 'Start Gubugklakah / Sukapura / Tosari: 12.00 siang s/d sore')
-                  : (language === 'en' ? 'Start Malang / Batu: 11:00 AM WIB' : language === 'zh' ? '玛琅/巴图 上午 11:00 出发' : 'Start Malang: Berangkat jam 11.00 siang');
+                  ? (language === 'en' ? 'Start Surabaya: Depart 09:00 AM WIB' : language === 'zh' ? '泗水出发：上午 09:00' : 'Start Surabaya: Berangkat jam 09.00 pagi')
+                  : isTosari
+                  ? (language === 'en' ? 'Start Tosari: Depart 12:00 PM WIB' : language === 'zh' ? 'Tosari 出发：中午 12:00' : 'Start Tosari: Berangkat jam 12.00 siang')
+                  : isSukapura
+                  ? (language === 'en' ? 'Start Sukapura: Depart 12:00 PM WIB' : language === 'zh' ? 'Sukapura 出发：中午 12:00' : 'Start Sukapura: Berangkat jam 12.00 siang')
+                  : isGubugklakah
+                  ? (language === 'en' ? 'Start Gubugklakah: Depart 11:00 AM WIB' : language === 'zh' ? 'Gubugklakah 出发：上午 11:00' : 'Start Gubugklakah: Berangkat jam 11.00 siang')
+                  : (language === 'en' ? 'Start Malang / Batu: Depart 10:00 – 11:00 AM WIB' : language === 'zh' ? '玛琅/巴图出发：10:00 – 11:00' : 'Start Malang / Batu: Berangkat jam 10.00 – 11.00 siang');
 
                 const panoramaBadgeText = isSurabayaVip
                   ? (language === 'en' ? 'Morning – Afternoon' : language === 'zh' ? '上午至傍晚' : 'Pagi – Sore')

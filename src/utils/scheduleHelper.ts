@@ -329,13 +329,16 @@ export function calculateBromoSchedule(
     const cityLower = typeof optionsOrCity === 'string'
       ? optionsOrCity.toLowerCase()
       : (optionsOrCity?.startCity || '').toLowerCase();
-    const isPrivateSurabaya =
-      pkgIdLower === 'private-jeep-surabaya' ||
-      pkgIdLower === 'private-surabaya' ||
-      (cityLower === 'surabaya' && !pkgIdLower.includes('open-trip'));
+    const addrLower = typeof optionsOrCity === 'object'
+      ? (optionsOrCity?.pickupAddress || '').toLowerCase()
+      : '';
+    const isSurabaya =
+      pkgIdLower.includes('surabaya') ||
+      cityLower === 'surabaya' ||
+      addrLower.includes('surabaya');
 
-    if (isPrivateSurabaya) {
-      pickupTime = lang === 'zh' ? '09:00 – 10:00 (印尼西部时间)' : lang === 'en' ? '09:00 – 10:00 AM WIB' : '09.00 – 10.00 WIB';
+    if (isSurabaya) {
+      pickupTime = lang === 'zh' ? '09:00 (印尼西部时间)' : lang === 'en' ? '09:00 AM WIB' : '09.00 WIB';
       if (lang === 'en') {
         explanation = `Bromo Panorama departure from Surabaya on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
       } else if (lang === 'zh') {
@@ -343,23 +346,33 @@ export function calculateBromoSchedule(
       } else {
         explanation = `Keberangkatan Bromo Panorama Start Surabaya pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
       }
-    } else if (pattern === 'malang_batu_surabaya') {
+    } else if (pattern === 'gubugklakah') {
       pickupTime = lang === 'zh' ? '11:00 (印尼西部时间)' : lang === 'en' ? '11:00 AM WIB' : '11.00 WIB';
       if (lang === 'en') {
-        explanation = `Bromo Panorama departure on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
+        explanation = `Bromo Panorama departure from Gubugklakah on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
       } else if (lang === 'zh') {
-        explanation = `布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
+        explanation = `Gubugklakah 出发布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
       } else {
-        explanation = `Keberangkatan Bromo Panorama pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+        explanation = `Keberangkatan Bromo Panorama Start Gubugklakah pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+      }
+    } else if (pattern === 'sukapura_tosari') {
+      pickupTime = lang === 'zh' ? '12:00 (印尼西部时间)' : lang === 'en' ? '12:00 PM WIB' : '12.00 WIB';
+      if (lang === 'en') {
+        explanation = `Bromo Panorama departure from ${locationLabel} on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
+      } else if (lang === 'zh') {
+        explanation = `${locationLabel} 出发布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
+      } else {
+        explanation = `Keberangkatan Bromo Panorama Start ${locationLabel} pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
       }
     } else {
-      pickupTime = lang === 'zh' ? '12:00 - 傍晚 (印尼西部时间)' : lang === 'en' ? '12:00 PM WIB – Afternoon' : '12.00 WIB s/d Sore';
+      // Malang / Batu Panorama: 10.00 - 11.00 WIB
+      pickupTime = lang === 'zh' ? '10:00 – 11:00 (印尼西部时间)' : lang === 'en' ? '10:00 – 11:00 AM WIB' : '10.00 – 11.00 WIB';
       if (lang === 'en') {
-        explanation = `Bromo Panorama departure on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
+        explanation = `Bromo Panorama departure from Malang / Batu on ${sunriseInfo.dateFormatted} at ${pickupTime}.`;
       } else if (lang === 'zh') {
-        explanation = `布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
+        explanation = `玛琅/巴图出发布罗莫全景行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 出发。`;
       } else {
-        explanation = `Keberangkatan Bromo Panorama pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+        explanation = `Keberangkatan Bromo Panorama Start Malang / Batu pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
       }
     }
   } else {
