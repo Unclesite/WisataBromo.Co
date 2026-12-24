@@ -43,6 +43,7 @@ export interface KwitansiData {
   cancelPolicy?: string;
   refundAmount?: number;
   publicInvoiceCode?: string;
+  departureScheduleText?: string;
 }
 
 export const KWITANSI_LANGUAGE_OPTIONS: Array<{
@@ -1399,9 +1400,11 @@ export async function downloadKwitansiPDF(
 
   // Status & Meta Row
   let y = 48;
+  const hasDepartureLine = Boolean(data.departureScheduleText?.trim());
+  const metaBoxH = hasDepartureLine ? 33.5 : 29;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(margin, y, contentWidth, 29, 2, 2, 'FD');
+  doc.roundedRect(margin, y, contentWidth, metaBoxH, 2, 2, 'FD');
 
   // Left: Customer Info
   doc.setTextColor(100, 116, 139);
@@ -1429,6 +1432,13 @@ export async function downloadKwitansiPDF(
   ].filter(Boolean);
   if (tripParts.length > 0) {
     doc.text(tripParts.join('  ·  '), margin + 5, y + 24.3);
+  }
+  if (hasDepartureLine && data.departureScheduleText) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 64, 175);
+    const depPrefix = lang === 'en' ? 'Pickup/Departure: ' : 'Berangkat/Jemput: ';
+    doc.text(`${depPrefix}${data.departureScheduleText.trim()}`, margin + 5, y + 29.8);
   }
 
   // Right: Date & Status Badge

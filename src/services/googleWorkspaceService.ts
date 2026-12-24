@@ -12,6 +12,7 @@ import {
   getTodayIsoDate,
   normalizeWhatsAppPhone,
 } from './billSyncService';
+import { calculateBromoTripSchedule, type BromoScheduleResult } from '../utils/highSeasonCalendar';
 import { formatRupiah } from '../utils/kwitansiExport';
 
 export const SPREADSHEET_ID_STORAGE_KEY = 'wisatabromo_bill_spreadsheet_id';
@@ -1107,17 +1108,96 @@ function extractCleanPackageName(title: string | undefined, customerName: string
   return rawTitle;
 }
 
+/**
+ * Infers the official packageId & tripTimeMode from a BillReconciliationRecord so Google Calendar
+ * strictly follows the exact same Home Page Booking Calculator rules (`scheduleHelper.ts`).
+ */
+export function inferHomeScheduleForRecord(
+  record: Pick<BillReconciliationRecord, 'title' | 'tripOrigin' | 'tripTime'>,
+  cleanTripDate: string,
+  explicitOptions?: {
+    packageId?: string;
+    startCity?: string;
+    pickupAreaExtra?: 'none' | 'malang' | 'batu';
+    tripTimeMode?: 'sunrise' | 'panorama';
+  }
+): BromoScheduleResult {
+  const titleLower = (record.title || '').toLowerCase();
+  const originLower = (record.tripOrigin || '').toLowerCase();
+  const timeLower = (record.tripTime || '').toLowerCase();
+
+  let packageId = explicitOptions?.packageId || '';
+  if (!packageId) {
+    if (titleLower.includes('picnic') || titleLower.includes('piknik')) {
+      packageId = 'bromo-picnic-savana';
+    } else if (titleLower.includes('trail')) {
+      packageId = 'sewa-trail-sukapura';
+    } else if (titleLower.includes('long jeep') || titleLower.includes('long chassis')) {
+      packageId = 'long-jeep';
+    } else if (titleLower.includes('open trip') && (titleLower.includes('surabaya') || originLower.includes('surabaya'))) {
+      packageId = 'open-trip-surabaya';
+    } else if (titleLower.includes('open trip')) {
+      packageId = 'open-trip-malang';
+    } else if (titleLower.includes('wonokitri') || titleLower.includes('tosari') || originLower.includes('tosari') || originLower.includes('wonokitri')) {
+      packageId = 'private-jeep-wonokitri';
+    } else if (titleLower.includes('sukapura') || originLower.includes('sukapura')) {
+      packageId = 'private-jeep-sukapura';
+    } else if (titleLower.includes('gubugklakah') || titleLower.includes('tumpang') || originLower.includes('gubugklakah') || originLower.includes('tumpang')) {
+      packageId = 'private-jeep-tumpang';
+    } else if (titleLower.includes('surabaya') || originLower.includes('surabaya')) {
+      packageId = 'private-jeep-surabaya';
+    } else if (titleLower.includes('batu') || originLower.includes('batu')) {
+      packageId = 'private-jeep-batu';
+    } else {
+      packageId = 'private-jeep-malang';
+    }
+  }
+
+  let pickupAreaExtra = explicitOptions?.pickupAreaExtra;
+  if (!pickupAreaExtra && packageId === 'long-jeep') {
+    if (originLower.includes('batu')) pickupAreaExtra = 'batu';
+    else if (originLower.includes('malang') && !originLower.includes('gubugklakah')) pickupAreaExtra = 'malang';
+    else pickupAreaExtra = 'none';
+  }
+
+  const tripTimeMode: 'sunrise' | 'panorama' =
+    explicitOptions?.tripTimeMode ||
+    (timeLower.includes('panorama') || titleLower.includes('panorama') ? 'panorama' : 'sunrise');
+
+  return calculateBromoTripSchedule(
+    cleanTripDate,
+    {
+      packageId,
+      startCity: explicitOptions?.startCity,
+      pickupAddress: record.tripOrigin || '',
+      pickupAreaExtra,
+      tripTimeMode,
+    },
+    'id'
+  );
+}
+
+export interface CalendarScheduleOverride {
+  packageId?: string;
+  startCity?: string;
+  pickupAreaExtra?: 'none' | 'malang' | 'batu';
+  tripTimeMode?: 'sunrise' | 'panorama';
+}
+
 export function buildCalendarEventBody(
   record: BillReconciliationRecord,
   cleanTripDate: string,
   existingEvent?: GoogleCalendarEventItem | null,
-  itemsSummary?: string[]
+  itemsSummary?: string[],
+  scheduleOverride?: CalendarScheduleOverride
 ) {
   const normalizedEnd = normalizeIsoDate(record.tripEndDate);
   const cleanEndDate = normalizedEnd && normalizedEnd >= cleanTripDate ? normalizedEnd : cleanTripDate;
   const isCancelled = record.bookingStatus === 'cancelled';
   const isRescheduled =
     !isCancelled && (record.bookingStatus === 'rescheduled' || Boolean(record.rescheduleFromDate));
+
+  const homeSchedule = inferHomeScheduleForRecord(record, cleanTripDate, scheduleOverride);
 
   const totalTagihan = Math.max(0, Math.round(Number(record.totalCustomer) || 0));
   const diskon = Math.max(0, Math.round(Number(record.discountAmount) || 0));
@@ -1144,7 +1224,7 @@ export function buildCalendarEventBody(
   }
 
   const destination = (record.tripDestination || '').trim() || 'Gunung Bromo';
-  const origin = (record.tripOrigin || '').trim() || 'Kota Malang';
+  const origin = (record.tripOrigin || '').trim() || homeSchedule.locationLabel || 'Kota Malang';
   const customer = (record.customerName || '').trim() || 'Customer';
   const packageName = extractCleanPackageName(record.title, customer);
   const pax = Math.max(1, Number(record.paxCount) || 1);
@@ -1152,20 +1232,39 @@ export function buildCalendarEventBody(
   const sisaBadge = !isCancelled && sisaTagihan > 0 ? ` | Sisa ${formatRupiah(sisaTagihan)}` : '';
   const summary = `${tags.join(' ')} ${customer} (${pax} Pax) - ${packageName}${sisaBadge}`;
 
-  const parsedTime = normalizeTripTime(record.tripTime);
+  const rawTripTime = (record.tripTime || '').trim();
+  // If tripTime is empty, derive exact clock from official Home package schedule;
+  // if tripTime is explicitly provided but invalid (e.g. "24:00", "Menyusul"), fall back to all-day event.
+  const parsedTime = rawTripTime
+    ? normalizeTripTime(rawTripTime)
+    : normalizeTripTime(homeSchedule.pickupTime);
+
   const wasAllDay = Boolean(existingEvent?.start?.date || existingEvent?.end?.date);
   const wasTimed = Boolean(existingEvent?.start?.dateTime || existingEvent?.end?.dateTime);
+
+  // Determine exact event start date following Home Booking Calculator rules:
+  // For Malang/Batu/Surabaya Sunrise trips with evening pickup (>= 20:00 WIB, e.g. 22.00 / 23.00 WIB),
+  // pickup happens the evening BEFORE Tanggal Sunrise (pickupDateStr = H-1).
+  const isPreviousNightPickup =
+    Boolean(parsedTime) &&
+    homeSchedule.tripTimeMode === 'sunrise' &&
+    Boolean(homeSchedule.sunriseTime) &&
+    Boolean(homeSchedule.pickupDateStr) &&
+    homeSchedule.pickupDateStr !== cleanTripDate &&
+    (parsedTime?.hour ?? 0) >= 20;
+
+  const eventStartDate = isPreviousNightPickup ? homeSchedule.pickupDateStr : cleanTripDate;
 
   let start: GoogleCalendarDatePoint;
   let end: GoogleCalendarDatePoint;
 
   if (parsedTime) {
-    const startDateTime = formatIsoDateTimeJakarta(cleanTripDate, parsedTime.hour, parsedTime.minute);
+    const startDateTime = formatIsoDateTimeJakarta(eventStartDate, parsedTime.hour, parsedTime.minute);
     let endDateTime: string;
     if (cleanEndDate > cleanTripDate) {
       endDateTime = formatIsoDateTimeJakarta(cleanEndDate, 16, 0);
     } else {
-      const endParts = addHoursToJakartaDateTime(cleanTripDate, parsedTime.hour, parsedTime.minute, 6);
+      const endParts = addHoursToJakartaDateTime(eventStartDate, parsedTime.hour, parsedTime.minute, 6);
       endDateTime = formatIsoDateTimeJakarta(endParts.dateIso, endParts.hour, endParts.minute);
     }
 
@@ -1197,20 +1296,30 @@ export function buildCalendarEventBody(
   const waDigits = normalizeWhatsAppPhone(rawPhone);
   const waLink = waDigits ? `https://wa.me/${waDigits}` : '';
 
-  const rawTripTimeLabel = (record.tripTime || '').trim();
+  const pickupDateFormattedLabel = isPreviousNightPickup
+    ? homeSchedule.pickupDateFormatted
+    : homeSchedule.sunriseDateFormatted || formatPaidOffDateLabel(cleanTripDate) || cleanTripDate;
   const jamKeberangkatanLabel = parsedTime
-    ? rawTripTimeLabel.toLowerCase().includes('panorama')
-      ? `${parsedTime.formatted} WIB (Panorama)`
-      : rawTripTimeLabel.toLowerCase().includes('sunrise')
-      ? `${parsedTime.formatted} WIB (Sunrise)`
-      : `${parsedTime.formatted} WIB`
-    : rawTripTimeLabel || 'Seharian (All-day)';
+    ? rawTripTime || homeSchedule.pickupTime || `${parsedTime.formatted} WIB`
+    : rawTripTime || 'Seharian (All-day)';
+  const jadwalJemputLine = parsedTime
+    ? `${pickupDateFormattedLabel} — ${jamKeberangkatanLabel}${
+        isPreviousNightPickup && !jamKeberangkatanLabel.toLowerCase().includes('h-1') && !jamKeberangkatanLabel.toLowerCase().includes('malam')
+          ? ' (Malam Sebelumnya)'
+          : ''
+      }`
+    : `${homeSchedule.sunriseDateFormatted || formatPaidOffDateLabel(cleanTripDate) || cleanTripDate} — ${jamKeberangkatanLabel}`;
 
-  const tanggalKeberangkatanLabel = `${formatPaidOffDateLabel(cleanTripDate) || cleanTripDate}${
+  const tanggalKeberangkatanMain = `${
+    homeSchedule.sunriseDateFormatted || formatPaidOffDateLabel(cleanTripDate) || cleanTripDate
+  }${
     cleanEndDate && cleanEndDate !== cleanTripDate
       ? ` s/d ${formatPaidOffDateLabel(cleanEndDate) || cleanEndDate}`
       : ''
   }`;
+
+  const isPanorama = homeSchedule.tripTimeMode === 'panorama';
+  const hasSunriseSlot = !isPanorama && Boolean(homeSchedule.sunriseTime);
 
   const statusBayarLabel = isCancelled
     ? record.cancelPolicy === 'refunded'
@@ -1245,14 +1354,23 @@ export function buildCalendarEventBody(
     `Kode Kwitansi      : ${record.publicInvoiceCode || '-'}`,
     `Status Pembayaran  : ${statusBayarLabel}`,
     '',
-    '--- DATA CUSTOMER & KEBERANGKATAN ---',
+    '--- DATA CUSTOMER ---',
     `Nama Customer      : ${customer}`,
     `WhatsApp Customer  : ${rawPhone || '-'}`,
     ...(waLink ? [`Chat WA Customer   : ${waLink}`] : []),
     `Paket Wisata       : ${packageName}`,
     `Jumlah Peserta     : ${pax} Pax`,
-    `Tanggal Berangkat  : ${tanggalKeberangkatanLabel}`,
-    `Jam Keberangkatan  : ${jamKeberangkatanLabel}`,
+    '',
+    '--- JADWAL KEBERANGKATAN (SESUAI KWITANSI & PAKET) ---',
+    ...(hasSunriseSlot
+      ? [
+          `Tanggal Sunrise    : ${tanggalKeberangkatanMain} (${homeSchedule.sunriseTime})`,
+          `Jadwal Jemput      : ${jadwalJemputLine}`,
+        ]
+      : [
+          `Tanggal Trip       : ${tanggalKeberangkatanMain}`,
+          `Jam Keberangkatan  : ${jamKeberangkatanLabel}`,
+        ]),
     `Titik Jemput       : ${origin}`,
     `Destinasi          : ${destination}`,
   ];
@@ -1366,6 +1484,7 @@ export async function syncTripToGoogleCalendar(
     accessToken?: string | null;
     previousTripDate?: string;
     itemsSummary?: string[];
+    scheduleOverride?: CalendarScheduleOverride;
   }
 ): Promise<CalendarSyncResult> {
   const cleanTripDate = normalizeIsoDate(record.tripDate);
@@ -1375,12 +1494,24 @@ export async function syncTripToGoogleCalendar(
     );
   }
 
+  const homeSchedule = inferHomeScheduleForRecord(record, cleanTripDate, options?.scheduleOverride);
+
+  // Deduplicate across reschedule previous date, H-1 pickup date, AND sunrise date
   const candidateDates: string[] = [];
+  const addCandidate = (d: string | null | undefined) => {
+    const clean = normalizeIsoDate(d);
+    if (clean && !candidateDates.includes(clean)) {
+      candidateDates.push(clean);
+    }
+  };
+
   const prevDate = normalizeIsoDate(options?.previousTripDate || record.rescheduleFromDate);
   if (prevDate && prevDate !== cleanTripDate) {
-    candidateDates.push(prevDate);
+    addCandidate(addDaysToIsoDate(prevDate, -1));
+    addCandidate(prevDate);
   }
-  candidateDates.push(cleanTripDate);
+  addCandidate(homeSchedule.pickupDateStr);
+  addCandidate(cleanTripDate);
 
   let existingEvent: GoogleCalendarEventItem | null = null;
   for (const d of candidateDates) {
@@ -1392,7 +1523,8 @@ export async function syncTripToGoogleCalendar(
     record,
     cleanTripDate,
     existingEvent,
-    options?.itemsSummary
+    options?.itemsSummary,
+    options?.scheduleOverride
   );
 
   if (existingEvent?.id) {

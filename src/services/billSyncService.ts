@@ -21,6 +21,7 @@ import {
   isAuthorizedBillAdmin,
 } from './billFirebase';
 import { KwitansiData, computeKwitansiTotals, formatRupiah } from '../utils/kwitansiExport';
+import { calculateBromoTripSchedule } from '../utils/highSeasonCalendar';
 import { OFFICIAL_VENDORS, buildVendorDirectWaUrl } from '../data/vendorDirectory';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
@@ -143,6 +144,9 @@ export interface BillExpenseInput {
 export interface SaveKwitansiToBillInput {
   formData: KwitansiData;
   packageTitle: string;
+  packageId?: string;
+  startCity?: string;
+  pickupAreaExtra?: 'none' | 'malang' | 'batu';
   paxCount: number;
   vendorName?: string;
   vendorMode?: BillVendorMode;
@@ -529,10 +533,30 @@ export async function saveKwitansiToBill(
   const combinedTitle = clampStr(`${safePackageTitle} - ${safeCustomerName}`, 200);
   const safeTripDate = clampStr(formData.tripDate, 20) || formData.receiptDate || '';
   const safeTripEndDate = safeTripDate;
-  const safeTripTime =
-    clampStr(input.tripTimeOverride, 60) ||
-    (formData.tripDateType === 'panorama' ? '08:00 WIB (Panorama)' : '00:00 WIB (Sunrise)');
   const safeTripOrigin = clampStr(formData.pickupLocation, 140) || 'Kota Malang';
+  const homeSchedule = safeTripDate
+    ? calculateBromoTripSchedule(
+        safeTripDate,
+        {
+          packageId: input.packageId,
+          startCity: input.startCity,
+          pickupAddress: safeTripOrigin,
+          pickupAreaExtra: input.pickupAreaExtra,
+          tripTimeMode: formData.tripDateType === 'panorama' ? 'panorama' : 'sunrise',
+        },
+        'id'
+      )
+    : null;
+  const defaultScheduleTime = homeSchedule?.pickupTime
+    ? formData.tripDateType === 'panorama'
+      ? `${homeSchedule.pickupTime} (Panorama)`
+      : homeSchedule.pickupDateStr && homeSchedule.pickupDateStr !== safeTripDate
+      ? `${homeSchedule.pickupTime} (Malam H-1)`
+      : `${homeSchedule.pickupTime} (Dini Hari)`
+    : formData.tripDateType === 'panorama'
+    ? '11.00 WIB (Panorama)'
+    : '23.00 WIB (Malam H-1)';
+  const safeTripTime = clampStr(input.tripTimeOverride, 60) || defaultScheduleTime;
   const safeTripDestination = 'Gunung Bromo';
   const safePaxCount = Math.max(1, Math.min(500, Math.round(Number(paxCount) || 1)));
   const safeVendorName = clampStr(input.vendorName, 140);

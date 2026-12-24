@@ -574,14 +574,29 @@ export const PublicInvoicePage: React.FC<PublicInvoicePageProps> = ({
                         </div>
                         <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', lineHeight: 1.5, fontWeight: 600 }}>
                           {[
-                            invoice.tripDate ? formatReceiptDate(invoice.tripDate, lang) : '',
-                            invoice.tripTime || '',
+                            invoice.tripDate
+                              ? `${
+                                  (invoice.tripTime || '').toLowerCase().includes('panorama')
+                                    ? labels.panoramaDateLabel
+                                    : labels.sunriseDateLabel
+                                }: ${formatReceiptDate(invoice.tripDate, lang)}`
+                              : '',
                             invoice.tripOrigin ? `${labels.pickupPrefix}: ${invoice.tripOrigin}` : '',
                             invoice.paxCount ? `${invoice.paxCount} ${copy.paxUnit}` : '',
                           ]
                             .filter(Boolean)
                             .join(' · ')}
                         </div>
+                        {invoice.tripTime && (
+                          <div style={{ fontSize: '11.5px', color: '#0369A1', marginTop: '3px', fontWeight: 700 }}>
+                            {lang === 'zh'
+                              ? '出发 / 接送时间: '
+                              : lang === 'en'
+                              ? 'Pickup / Departure: '
+                              : 'Berangkat / Jemput: '}
+                            {invoice.tripTime}
+                          </div>
+                        )}
                         {isRescheduled && invoice.rescheduleFromDate && (
                           <div style={{ fontSize: '11.5px', color: '#0369A1', marginTop: '4px', fontWeight: 700 }}>
                             {copy.rescheduleFromLabel}: {formatReceiptDate(invoice.rescheduleFromDate, lang)}

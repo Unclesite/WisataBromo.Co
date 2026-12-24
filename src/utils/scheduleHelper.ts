@@ -105,12 +105,15 @@ export function detectBromoPickupPattern(
     };
   }
 
-  // 1. Gubugklakah Kab. Malang
+  // 1. Gubugklakah / Tumpang Kab. Malang
   if (
     city === 'gubugklakah' ||
+    city === 'tumpang' ||
     pkgId.includes('gubugklakah') ||
+    pkgId.includes('tumpang') ||
     pkgId === 'long-jeep' ||
-    addr.includes('gubugklakah')
+    addr.includes('gubugklakah') ||
+    addr.includes('tumpang')
   ) {
     return {
       pattern: 'gubugklakah',
@@ -118,17 +121,27 @@ export function detectBromoPickupPattern(
     };
   }
 
-  // 2. Sukapura (Probolinggo) & Tosari (Pasuruan)
+  // 2. Sukapura (Probolinggo) & Tosari / Wonokitri (Pasuruan)
   if (
     city === 'sukapura' ||
     city === 'tosari' ||
+    city === 'wonokitri' ||
     pkgId.includes('sukapura') ||
     pkgId.includes('tosari') ||
+    pkgId.includes('wonokitri') ||
     pkgId === 'paket-sewa-trail-sukapura' ||
+    pkgId === 'sewa-trail-sukapura' ||
     addr.includes('sukapura') ||
-    addr.includes('tosari')
+    addr.includes('tosari') ||
+    addr.includes('wonokitri')
   ) {
-    const isTosari = city === 'tosari' || pkgId.includes('tosari') || addr.includes('tosari');
+    const isTosari =
+      city === 'tosari' ||
+      city === 'wonokitri' ||
+      pkgId.includes('tosari') ||
+      pkgId.includes('wonokitri') ||
+      addr.includes('tosari') ||
+      addr.includes('wonokitri');
     const tosariLabel = lang === 'zh' ? '帕苏鲁安-托萨里 (Tosari Pasuruan)' : lang === 'en' ? 'Tosari, Pasuruan' : 'Tosari Kab. Pasuruan';
     const sukapuraLabel = lang === 'zh' ? '波罗蒙-苏卡普拉 (Sukapura Probolinggo)' : lang === 'en' ? 'Sukapura, Probolinggo' : 'Sukapura Kab. Probolinggo';
     return {
@@ -287,9 +300,32 @@ export function calculateBromoSchedule(
   let pickupTime = lang === 'zh' ? '23:00 (印尼西部时间)' : lang === 'en' ? '11:00 PM WIB' : '23.00 WIB';
   let explanation = '';
 
-  if (tripTimeMode === 'panorama') {
+  const pkgIdLower = typeof optionsOrCity === 'object' ? (optionsOrCity?.packageId || '').toLowerCase() : '';
+  const isPicnicPkg = pkgIdLower.includes('picnic') || pkgIdLower.includes('piknik');
+  const isTrailPkg = pkgIdLower.includes('trail');
+
+  if (isPicnicPkg) {
     pickupDateStr = selectedTripDate;
-    const pkgIdLower = typeof optionsOrCity === 'object' ? (optionsOrCity?.packageId || '').toLowerCase() : '';
+    sunriseTime = '';
+    pickupTime = lang === 'zh' ? '07:00 – 08:00 (印尼西部时间)' : lang === 'en' ? '07:00 – 08:00 AM WIB' : '07.00 – 08.00 WIB';
+    explanation =
+      lang === 'en'
+        ? `Bromo Savana Picnic schedule on ${sunriseInfo.dateFormatted} at ${pickupTime}.`
+        : lang === 'zh'
+        ? `布罗莫草原野餐行程将于 ${sunriseInfo.dateFormatted} ${pickupTime} 开始。`
+        : `Jadwal Piknik Savana Bromo pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+  } else if (isTrailPkg) {
+    pickupDateStr = selectedTripDate;
+    sunriseTime = '';
+    pickupTime = lang === 'zh' ? '07:00 – 08:00 (印尼西部时间)' : lang === 'en' ? '07:00 – 08:00 AM WIB' : '07.00 – 08.00 WIB';
+    explanation =
+      lang === 'en'
+        ? `Trail bike handover at Sukapura Basecamp on ${sunriseInfo.dateFormatted} at ${pickupTime}.`
+        : lang === 'zh'
+        ? `越野摩托交付时间为 ${sunriseInfo.dateFormatted} ${pickupTime}（Sukapura 基地）。`
+        : `Serah terima unit motor trail di Basecamp Sukapura pada ${sunriseInfo.dateFormatted} pukul ${pickupTime}.`;
+  } else if (tripTimeMode === 'panorama') {
+    pickupDateStr = selectedTripDate;
     const cityLower = typeof optionsOrCity === 'string'
       ? optionsOrCity.toLowerCase()
       : (optionsOrCity?.startCity || '').toLowerCase();
@@ -359,8 +395,23 @@ export function calculateBromoSchedule(
       case 'malang_batu_surabaya':
       default: {
         pickupDateStr = getPreviousDayYMD(selectedTripDate);
-        pickupTime = lang === 'zh' ? '23:00 (印尼西部时间)' : lang === 'en' ? '11:00 PM WIB' : '23.00 WIB';
         const pickupInfo = parseYMD(pickupDateStr, lang);
+        const isOpenTripSbySaturday =
+          pkgIdLower === 'open-trip-surabaya' &&
+          (pickupInfo.dayName === 'Sabtu' ||
+            pickupInfo.dayName === 'Saturday' ||
+            pickupInfo.dayName === '星期六');
+        pickupTime = isOpenTripSbySaturday
+          ? lang === 'zh'
+            ? '22:00 (印尼西部时间)'
+            : lang === 'en'
+            ? '10:00 PM WIB'
+            : '22.00 WIB'
+          : lang === 'zh'
+          ? '23:00 (印尼西部时间)'
+          : lang === 'en'
+          ? '11:00 PM WIB'
+          : '23.00 WIB';
         if (lang === 'en') {
           explanation = `Pickup takes place the previous night on ${pickupInfo.dateFormatted} at ${pickupTime}. Your Mount Bromo Golden Sunrise schedule is the following morning on ${sunriseInfo.dateFormatted} at ${sunriseTime}.`;
         } else if (lang === 'zh') {
