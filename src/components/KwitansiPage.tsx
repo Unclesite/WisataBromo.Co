@@ -818,14 +818,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: passwordInput }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => null);
 
-      if (!response.ok || !result.authenticated || !result.token) {
-        setAuthError(result.message || 'Password salah. Akses ditolak.');
+      if (!response.ok || !result?.authenticated || !result?.token) {
+        setAuthError(result?.message || 'Password salah. Akses ditolak.');
         return;
       }
 
       setAuthToken(result.token);
+      if (result.ownerToken) {
+        setOwnerFinanceToken(result.ownerToken);
+        setExportFeedback({
+          type: 'success',
+          text: 'Mode Owner aktif — Pembukuan, Pengingat WA Customer & Vendor, Setoran Vendor, dan Direktori 11 Vendor terbuka.',
+        });
+      }
       setPasswordInput('');
       setAuthError(null);
     } catch {
@@ -850,10 +857,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: ownerPasswordInput }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => null);
 
-      if (!response.ok || !result.authenticated || !result.token) {
-        setOwnerAuthError(result.message || 'Password pembukuan salah. Akses Owner ditolak.');
+      if (!response.ok || !result?.authenticated || !result?.token) {
+        setOwnerAuthError(result?.message || 'Password pembukuan salah. Akses Owner ditolak.');
         return;
       }
 

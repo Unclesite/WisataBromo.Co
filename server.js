@@ -150,6 +150,10 @@ const KWITANSI_SCRYPT_SALT = 'wb_kwt_v1_727b8f664e043fda';
 const KWITANSI_SCRYPT_HASH_HEX = '05a4a64a05499745cdb4456a685fa2381ac4a0bbe455e306bad89dcef27ee5c3';
 const kwitansiAttemptMap = new Map();
 
+const FINANCE_SCRYPT_SALT = 'wb_fin_v1_492655067958058e';
+const FINANCE_SCRYPT_HASH_HEX = 'f6d66382a7008ccca2c57c3874f02f434d104164bf552a81bae26284a0531a13';
+const financeAttemptMap = new Map();
+
 const verifyKwitansiPassword = (candidate) => {
   const envOverride = process.env.KWITANSI_PASSWORD;
   if (typeof envOverride === 'string' && envOverride.length > 0) {
@@ -159,6 +163,19 @@ const verifyKwitansiPassword = (candidate) => {
   }
   const derived = crypto.scryptSync(candidate, KWITANSI_SCRYPT_SALT, 32);
   const expected = Buffer.from(KWITANSI_SCRYPT_HASH_HEX, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+};
+
+const verifyFinancePassword = (candidate) => {
+  const envOverride = process.env.FINANCE_PASSWORD;
+  if (typeof envOverride === 'string' && envOverride.length > 0) {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(envOverride).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const derived = crypto.scryptSync(candidate, FINANCE_SCRYPT_SALT, 32);
+  const expected = Buffer.from(FINANCE_SCRYPT_HASH_HEX, 'hex');
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
 };
@@ -182,8 +199,11 @@ app.post('/api/auth/kwitansi-login', (req, res) => {
     });
   }
 
-  const isMatch = verifyKwitansiPassword(rawPassword.trim());
-  if (!isMatch) {
+  const trimmed = rawPassword.trim();
+  const isStaffMatch = verifyKwitansiPassword(trimmed);
+  const isOwnerMatch = !isStaffMatch && verifyFinancePassword(trimmed);
+
+  if (!isStaffMatch && !isOwnerMatch) {
     if (!tracker || tracker.resetAt <= now) {
       kwitansiAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
     } else {
@@ -197,9 +217,64 @@ app.post('/api/auth/kwitansi-login', (req, res) => {
 
   kwitansiAttemptMap.delete(clientIp);
   const sessionToken = crypto.randomBytes(24).toString('hex');
+  if (isOwnerMatch) {
+    const ownerToken = crypto.randomBytes(24).toString('hex');
+    return res.status(200).json({
+      authenticated: true,
+      token: sessionToken,
+      ownerToken,
+      role: 'owner'
+    });
+  }
+
   return res.status(200).json({
     authenticated: true,
-    token: sessionToken
+    token: sessionToken,
+    role: 'staff'
+  });
+});
+
+/**
+ * Endpoint: POST /api/auth/finance-login
+ * Server-side password verification for Owner-Only Finance, Vendor Rates, WA Reminders & Vendor WA Directory
+ */
+app.post('/api/auth/finance-login', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const tracker = financeAttemptMap.get(clientIp);
+  if (tracker && tracker.resetAt > now && tracker.count >= 10) {
+    return res.status(429).json({
+      authenticated: false,
+      message: 'Terlalu banyak percobaan login pembukuan gagal. Silakan coba lagi dalam 15 menit.'
+    });
+  }
+
+  const rawPassword = req.body?.password;
+  if (typeof rawPassword !== 'string' || !rawPassword || rawPassword.length > 128) {
+    return res.status(400).json({
+      authenticated: false,
+      message: 'Masukkan password pembukuan owner terlebih dahulu.'
+    });
+  }
+
+  const isMatch = verifyFinancePassword(rawPassword.trim());
+  if (!isMatch) {
+    if (!tracker || tracker.resetAt <= now) {
+      financeAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      tracker.count += 1;
+    }
+    return res.status(401).json({
+      authenticated: false,
+      message: 'Password pembukuan salah. Akses area Owner ditolak.'
+    });
+  }
+
+  financeAttemptMap.delete(clientIp);
+  const ownerToken = crypto.randomBytes(24).toString('hex');
+  return res.status(200).json({
+    authenticated: true,
+    token: ownerToken
   });
 });
 
