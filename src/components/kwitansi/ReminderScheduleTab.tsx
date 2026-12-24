@@ -23,6 +23,7 @@ import {
 } from '../../services/billSyncService';
 import {
   isWorkspaceAuthError,
+  normalizeIsoDate,
   syncAllActiveTripsToGoogleCalendar,
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
@@ -40,14 +41,9 @@ interface ReminderScheduleTabProps {
 }
 
 export function getTripDayDiffFromToday(tripDateStr: string): number | null {
-  if (!tripDateStr) return null;
-  const datePart = tripDateStr.trim().split('T')[0];
-  const parts = datePart.split('-');
-  if (parts.length !== 3) return null;
-  const y = Number(parts[0]);
-  const m = Number(parts[1]);
-  const d = Number(parts[2]);
-  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+  const cleanIso = normalizeIsoDate(tripDateStr);
+  if (!cleanIso) return null;
+  const [y, m, d] = cleanIso.split('-').map(Number);
 
   const now = new Date();
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -85,9 +81,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
   const activeWithDateCount = useMemo(
     () =>
       records.filter(
-        (r) =>
-          r.bookingStatus !== 'cancelled' &&
-          Boolean((r.tripDate || '').trim().match(/^\d{4}-\d{2}-\d{2}/))
+        (r) => r.bookingStatus !== 'cancelled' && Boolean(normalizeIsoDate(r.tripDate))
       ).length,
     [records]
   );
@@ -174,8 +168,11 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         setBulkCalProgress({ current, total });
       });
       setShowBulkCalConfirm(false);
+      const succeeded = res.created + res.updated;
       onFeedback(
-        `Google Calendar tersinkron: ${res.created} acara baru dibuat, ${res.updated} diperbarui.`
+        `Google Calendar tersinkron: ${succeeded} berhasil (${res.created} baru, ${res.updated} diperbarui)${
+          res.skipped > 0 ? `, ${res.skipped} dilewati (tanggal tidak valid / gagal)` : ''
+        }.`
       );
     } catch (err) {
       setShowBulkCalConfirm(false);

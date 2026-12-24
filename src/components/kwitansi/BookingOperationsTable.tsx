@@ -29,6 +29,7 @@ import {
 import { findVendorContact } from '../../data/vendorDirectory';
 import {
   isWorkspaceAuthError,
+  normalizeIsoDate,
   syncAllActiveTripsToGoogleCalendar,
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
@@ -88,7 +89,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       if (r.bookingStatus === 'cancelled') {
         cancelled += 1;
       } else {
-        if ((r.tripDate || '').trim().match(/^\d{4}-\d{2}-\d{2}/)) activeWithDate += 1;
+        if (normalizeIsoDate(r.tripDate)) activeWithDate += 1;
         if (isMissingVendorInfo(r)) missingVendor += 1;
         if (r.customerPaidOff) paid += 1;
         else dp += 1;
@@ -178,9 +179,10 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
         setBulkCalProgress({ current, total });
       });
       setShowBulkCalConfirm(false);
+      const succeeded = res.created + res.updated;
       onFeedback(
-        `Google Calendar tersinkron: ${res.created} acara baru dibuat, ${res.updated} diperbarui${
-          res.skipped > 0 ? `, ${res.skipped} dilewati (tanpa tanggal)` : ''
+        `Google Calendar tersinkron: ${succeeded} berhasil (${res.created} baru, ${res.updated} diperbarui)${
+          res.skipped > 0 ? `, ${res.skipped} dilewati (tanggal tidak valid / gagal)` : ''
         }.`
       );
     } catch (err) {

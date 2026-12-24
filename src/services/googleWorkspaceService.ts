@@ -880,37 +880,228 @@ export async function syncAccountingToGoogleSheets(
 // GOOGLE CALENDAR API v3 SYNC (DEDUP VIA timeMin..timeMax +07:00)
 // ============================================================================
 
+interface GoogleCalendarDatePoint {
+  date?: string | null;
+  dateTime?: string | null;
+  timeZone?: string | null;
+}
+
 interface GoogleCalendarEventItem {
   id: string;
   summary?: string;
   description?: string;
   status?: string;
   htmlLink?: string;
+  start?: GoogleCalendarDatePoint;
+  end?: GoogleCalendarDatePoint;
 }
 
-function parseTripStartHours(tripTime: string | undefined): { hour: number; minute: number } {
-  const raw = (tripTime || '').trim();
-  const match = raw.match(/(\d{1,2})[:.](\d{2})/);
-  if (match) {
-    const h = Math.min(23, Math.max(0, Number(match[1])));
-    const m = Math.min(59, Math.max(0, Number(match[2])));
-    return { hour: h, minute: m };
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  januari: 1,
+  january: 1,
+  feb: 2,
+  peb: 2,
+  februari: 2,
+  pebruari: 2,
+  february: 2,
+  mar: 3,
+  maret: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  mei: 5,
+  may: 5,
+  jun: 6,
+  juni: 6,
+  june: 6,
+  jul: 7,
+  juli: 7,
+  july: 7,
+  agu: 8,
+  agt: 8,
+  agst: 8,
+  agustus: 8,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  okt: 10,
+  oktober: 10,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  nop: 11,
+  november: 11,
+  nopember: 11,
+  des: 12,
+  desember: 12,
+  dec: 12,
+  december: 12,
+};
+
+function buildValidIsoDate(year: number, month: number, day: number): string | null {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null;
   }
-  if (raw.toLowerCase().includes('panorama')) {
-    return { hour: 8, minute: 0 };
+
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
   }
-  return { hour: 0, minute: 0 };
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Normalizes various date strings into a strictly validated calendar date `YYYY-MM-DD`.
+ * Supports:
+ * - `YYYY-MM-DD` (including ISO timestamps like `2026-12-24T00:00:00Z`)
+ * - `DD/MM/YYYY`, `DD-MM-YYYY`, `DD.MM.YYYY`
+ * - Indonesian & English text dates (e.g., "24 Desember 2026", "Kamis, 24 Des 2026", "24 December 2026")
+ * Returns `null` if the string cannot be parsed into a valid calendar date.
+ */
+export function normalizeIsoDate(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = String(raw).trim().replace(/\s+/g, ' ');
+  if (!cleaned) return null;
+
+  // 1. YYYY-MM-DD or YYYY/MM/DD (with optional ISO time suffix)
+  const isoMatch = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    return buildValidIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+  }
+
+  // 2. DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY
+  const dmyMatch = cleaned.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:\s.*)?$/);
+  if (dmyMatch) {
+    return buildValidIsoDate(Number(dmyMatch[3]), Number(dmyMatch[2]), Number(dmyMatch[1]));
+  }
+
+  // 3. Indonesian / English text format: "24 Desember 2026", "Kamis, 24 Desember 2026", "24-Des-2026"
+  const textDmyMatch = cleaned.match(
+    /^(?:[a-zA-Z]+,?\s+)?(\d{1,2})[\s.\-]+([a-zA-Z]+)[\s.,\-]+(\d{4})(?:\s.*)?$/
+  );
+  if (textDmyMatch) {
+    const monthNum = MONTH_NAME_MAP[textDmyMatch[2].toLowerCase()];
+    if (monthNum) {
+      return buildValidIsoDate(Number(textDmyMatch[3]), monthNum, Number(textDmyMatch[1]));
+    }
+  }
+
+  // 4. English "December 24, 2026"
+  const textMdyMatch = cleaned.match(
+    /^(?:[a-zA-Z]+,?\s+)?([a-zA-Z]+)\s+(\d{1,2}),?\s+(\d{4})(?:\s.*)?$/
+  );
+  if (textMdyMatch) {
+    const monthNum = MONTH_NAME_MAP[textMdyMatch[1].toLowerCase()];
+    if (monthNum) {
+      return buildValidIsoDate(Number(textMdyMatch[3]), monthNum, Number(textMdyMatch[2]));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Adds a whole number of calendar days to a validated `YYYY-MM-DD` date string using pure UTC math.
+ */
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+export interface NormalizedTripTime {
+  hour: number;
+  minute: number;
+  formatted: string;
+}
+
+/**
+ * Normalizes a trip time string to valid 24-hour `00:00`..`23:59`.
+ * - Converts dot separator to colon (e.g. `23.30` -> `23:30`)
+ * - Strips timezone suffixes like `WIB`, `WITA`, `WIT`
+ * - Rejects invalid times or hours >= 24 (returns `null` so caller falls back to an all-day event)
+ */
+export function normalizeTripTime(raw: string | undefined | null): NormalizedTripTime | null {
+  if (!raw) return null;
+  const cleaned = String(raw)
+    .replace(/\b(?:WIB|WITA|WIT)\b/gi, ' ')
+    .replace(/\./g, ':')
+    .trim();
+  if (!cleaned) return null;
+
+  const match = cleaned.match(/(?:^|[^\d])(\d{1,2}):(\d{2})(?!\d)/);
+  if (!match) return null;
+
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (
+    !Number.isInteger(hour) ||
+    !Number.isInteger(minute) ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null;
+  }
+
+  return {
+    hour,
+    minute,
+    formatted: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+  };
 }
 
 function formatIsoDateTimeJakarta(dateIso: string, hour: number, minute: number): string {
-  const hh = String(Math.min(23, Math.max(0, hour))).padStart(2, '0');
-  const mm = String(Math.min(59, Math.max(0, minute))).padStart(2, '0');
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
   return `${dateIso}T${hh}:${mm}:00+07:00`;
 }
 
-function buildCalendarEventBody(record: BillReconciliationRecord) {
-  const cleanTripDate = (record.tripDate || '').trim().split('T')[0];
-  const cleanEndDate = (record.tripEndDate || '').trim().split('T')[0] || cleanTripDate;
+function addHoursToJakartaDateTime(
+  dateIso: string,
+  hour: number,
+  minute: number,
+  addHours: number
+): { dateIso: string; hour: number; minute: number } {
+  const totalMinutes = hour * 60 + minute + Math.round(addHours * 60);
+  const dayOffset = Math.floor(totalMinutes / 1440);
+  const remMinutes = ((totalMinutes % 1440) + 1440) % 1440;
+  return {
+    dateIso: dayOffset === 0 ? dateIso : addDaysToIsoDate(dateIso, dayOffset),
+    hour: Math.floor(remMinutes / 60),
+    minute: remMinutes % 60,
+  };
+}
+
+function buildCalendarEventBody(
+  record: BillReconciliationRecord,
+  cleanTripDate: string,
+  existingEvent?: GoogleCalendarEventItem | null
+) {
+  const normalizedEnd = normalizeIsoDate(record.tripEndDate);
+  const cleanEndDate = normalizedEnd && normalizedEnd >= cleanTripDate ? normalizedEnd : cleanTripDate;
   const isCancelled = record.bookingStatus === 'cancelled';
   const isRescheduled =
     !isCancelled && (record.bookingStatus === 'rescheduled' || Boolean(record.rescheduleFromDate));
@@ -929,16 +1120,41 @@ function buildCalendarEventBody(record: BillReconciliationRecord) {
   const pax = Math.max(1, Number(record.paxCount) || 1);
   const summary = `${tags.join(' ')} ${destination} - ${customer} (${pax} pax)`;
 
-  const { hour, minute } = parseTripStartHours(record.tripTime);
-  const startDateTime = formatIsoDateTimeJakarta(cleanTripDate, hour, minute);
+  const parsedTime = normalizeTripTime(record.tripTime);
+  const wasAllDay = Boolean(existingEvent?.start?.date || existingEvent?.end?.date);
+  const wasTimed = Boolean(existingEvent?.start?.dateTime || existingEvent?.end?.dateTime);
 
-  let endDateTime: string;
-  if (cleanEndDate > cleanTripDate) {
-    endDateTime = formatIsoDateTimeJakarta(cleanEndDate, 16, 0);
+  let start: GoogleCalendarDatePoint;
+  let end: GoogleCalendarDatePoint;
+
+  if (parsedTime) {
+    const startDateTime = formatIsoDateTimeJakarta(cleanTripDate, parsedTime.hour, parsedTime.minute);
+    let endDateTime: string;
+    if (cleanEndDate > cleanTripDate) {
+      endDateTime = formatIsoDateTimeJakarta(cleanEndDate, 16, 0);
+    } else {
+      const endParts = addHoursToJakartaDateTime(cleanTripDate, parsedTime.hour, parsedTime.minute, 6);
+      endDateTime = formatIsoDateTimeJakarta(endParts.dateIso, endParts.hour, endParts.minute);
+    }
+
+    // Never mix date & dateTime: explicitly clear `date` ONLY when PATCHing a previously all-day event
+    start = wasAllDay
+      ? { dateTime: startDateTime, timeZone: 'Asia/Jakarta', date: null }
+      : { dateTime: startDateTime, timeZone: 'Asia/Jakarta' };
+    end = wasAllDay
+      ? { dateTime: endDateTime, timeZone: 'Asia/Jakarta', date: null }
+      : { dateTime: endDateTime, timeZone: 'Asia/Jakarta' };
   } else {
-    const endHour = Math.min(23, hour + 8);
-    const endMinute = endHour === 23 && hour + 8 >= 24 ? 59 : minute;
-    endDateTime = formatIsoDateTimeJakarta(cleanTripDate, endHour, endMinute);
+    // Fallback to all-day event using { date } ONLY (Google Calendar end.date is exclusive: +1 day)
+    const endDateExclusive = addDaysToIsoDate(cleanEndDate, 1);
+
+    // Never mix date & dateTime: explicitly clear `dateTime`/`timeZone` ONLY when PATCHing a previously timed event
+    start = wasTimed
+      ? { date: cleanTripDate, dateTime: null, timeZone: null }
+      : { date: cleanTripDate };
+    end = wasTimed
+      ? { date: endDateExclusive, dateTime: null, timeZone: null }
+      : { date: endDateExclusive };
   }
 
   const calc = computeVendorSettlementNumbers(record);
@@ -955,7 +1171,7 @@ function buildCalendarEventBody(record: BillReconciliationRecord) {
         ? ` s/d ${formatPaidOffDateLabel(cleanEndDate) || cleanEndDate}`
         : ''
     }`,
-    `Jam Jemput: ${record.tripTime || '00:00 (Sunrise)'}`,
+    `Jam Jemput: ${parsedTime ? `${parsedTime.formatted} WIB` : (record.tripTime || '').trim() || 'Seharian (All-day)'}`,
     `Rute: ${record.tripOrigin || '-'} -> ${destination}`,
     `Peserta: ${pax} Pax`,
     `WA Customer: ${record.customerPhone || '-'}`,
@@ -978,15 +1194,19 @@ function buildCalendarEventBody(record: BillReconciliationRecord) {
           : 'DIBATALKAN (DP Hangus)'
         : record.customerPaidOff
         ? `LUNAS (${
-            record.paidOffMethod === 'cash_onsite_vendor' ? 'Tunai Driver' : 'Transfer Kita'
+            record.paidOffMethod === 'cash_onsite_vendor' ? 'Tunai/TF di Lapangan' : 'Transfer Kita'
           }${record.paidOffAt ? ` · ${formatPaidOffDateLabel(record.paidOffAt)}` : ''})`
         : 'DP / Belum Lunas'
     }`,
   ];
 
-  if (isRescheduled && record.rescheduleFromDate) {
+  const normalizedRescheduleFrom = normalizeIsoDate(record.rescheduleFromDate);
+  if (isRescheduled && (normalizedRescheduleFrom || record.rescheduleFromDate)) {
     descLines.push(
-      `Reschedule dari tanggal: ${formatPaidOffDateLabel(record.rescheduleFromDate) || record.rescheduleFromDate}`
+      `Reschedule dari tanggal: ${
+        formatPaidOffDateLabel(normalizedRescheduleFrom || record.rescheduleFromDate) ||
+        record.rescheduleFromDate
+      }`
     );
   }
   if (record.notes) {
@@ -1007,14 +1227,8 @@ function buildCalendarEventBody(record: BillReconciliationRecord) {
     summary,
     location: `${record.tripOrigin || 'Malang'} -> ${destination}`,
     description: descLines.join('\n'),
-    start: {
-      dateTime: startDateTime,
-      timeZone: 'Asia/Jakarta',
-    },
-    end: {
-      dateTime: endDateTime,
-      timeZone: 'Asia/Jakarta',
-    },
+    start,
+    end,
     colorId,
   };
 }
@@ -1024,10 +1238,11 @@ async function findMatchingCalendarEventOnDate(
   record: BillReconciliationRecord,
   accessToken?: string | null
 ): Promise<GoogleCalendarEventItem | null> {
-  if (!dateIso || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return null;
+  const cleanDate = normalizeIsoDate(dateIso);
+  if (!cleanDate) return null;
 
-  const timeMin = encodeURIComponent(`${dateIso}T00:00:00+07:00`);
-  const timeMax = encodeURIComponent(`${dateIso}T23:59:59+07:00`);
+  const timeMin = encodeURIComponent(`${cleanDate}T00:00:00+07:00`);
+  const timeMax = encodeURIComponent(`${cleanDate}T23:59:59+07:00`);
   const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${timeMin}&timeMax=${timeMax}&singleEvents=true&maxResults=100`;
 
   const list = await googleApiFetch<{ items?: GoogleCalendarEventItem[] }>(url, accessToken, {
@@ -1074,16 +1289,16 @@ export async function syncTripToGoogleCalendar(
     previousTripDate?: string;
   }
 ): Promise<CalendarSyncResult> {
-  const cleanTripDate = (record.tripDate || '').trim().split('T')[0];
-  if (!cleanTripDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanTripDate)) {
+  const cleanTripDate = normalizeIsoDate(record.tripDate);
+  if (!cleanTripDate) {
     throw new Error(
-      `Tanggal trip untuk ${record.customerName || record.receiptNumber} tidak valid (wajib YYYY-MM-DD).`
+      `Tanggal trip untuk ${record.customerName || record.receiptNumber} tidak valid ("${record.tripDate || 'kosong'}").`
     );
   }
 
   const candidateDates: string[] = [];
-  const prevDate = (options?.previousTripDate || record.rescheduleFromDate || '').trim().split('T')[0];
-  if (prevDate && /^\d{4}-\d{2}-\d{2}$/.test(prevDate) && prevDate !== cleanTripDate) {
+  const prevDate = normalizeIsoDate(options?.previousTripDate || record.rescheduleFromDate);
+  if (prevDate && prevDate !== cleanTripDate) {
     candidateDates.push(prevDate);
   }
   candidateDates.push(cleanTripDate);
@@ -1094,7 +1309,7 @@ export async function syncTripToGoogleCalendar(
     if (existingEvent) break;
   }
 
-  const eventBody = buildCalendarEventBody(record);
+  const eventBody = buildCalendarEventBody(record, cleanTripDate, existingEvent);
 
   if (existingEvent?.id) {
     const updated = await googleApiFetch<GoogleCalendarEventItem>(
@@ -1133,23 +1348,42 @@ export async function syncAllActiveTripsToGoogleCalendar(
   records: BillReconciliationRecord[],
   accessToken?: string | null,
   onProgress?: (current: number, total: number) => void
-): Promise<{ created: number; updated: number; skipped: number }> {
-  const activeWithDate = records.filter(
-    (r) =>
-      r.bookingStatus !== 'cancelled' &&
-      Boolean((r.tripDate || '').trim().match(/^\d{4}-\d{2}-\d{2}/))
-  );
+): Promise<{ created: number; updated: number; skipped: number; skippedDetails: string[] }> {
+  const activeRecords = records.filter((r) => r.bookingStatus !== 'cancelled');
+  const validTrips: BillReconciliationRecord[] = [];
+  const skippedDetails: string[] = [];
+
+  for (const rec of activeRecords) {
+    const cleanDate = normalizeIsoDate(rec.tripDate);
+    if (!cleanDate) {
+      skippedDetails.push(
+        `${rec.customerName || rec.receiptNumber || rec.id} (tanggal tidak valid: "${rec.tripDate || 'kosong'}")`
+      );
+    } else {
+      validTrips.push(rec);
+    }
+  }
 
   let created = 0;
   let updated = 0;
-  let skipped = records.filter((r) => r.bookingStatus !== 'cancelled').length - activeWithDate.length;
+  let skipped = skippedDetails.length;
 
-  for (let i = 0; i < activeWithDate.length; i++) {
-    onProgress?.(i + 1, activeWithDate.length);
-    const res = await syncTripToGoogleCalendar(activeWithDate[i], { accessToken });
-    if (res.action === 'created') created += 1;
-    else updated += 1;
+  for (let i = 0; i < validTrips.length; i++) {
+    const rec = validTrips[i];
+    onProgress?.(i + 1, validTrips.length);
+    try {
+      const res = await syncTripToGoogleCalendar(rec, { accessToken });
+      if (res.action === 'created') created += 1;
+      else updated += 1;
+    } catch (err) {
+      if (isWorkspaceAuthError(err)) {
+        throw err;
+      }
+      skipped += 1;
+      const reason = err instanceof Error ? err.message : 'Gagal sinkron';
+      skippedDetails.push(`${rec.customerName || rec.receiptNumber || rec.id} (${reason})`);
+    }
   }
 
-  return { created, updated, skipped };
+  return { created, updated, skipped, skippedDetails };
 }

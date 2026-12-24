@@ -142,15 +142,20 @@ function formatPaidMethodDisplay(method: string, lang: KwitansiLang): string {
   if (m === 'transfer_to_us') {
     return lang === 'zh' ? '银行转账至 WisataBromo.co' : lang === 'en' ? 'Bank Transfer to WisataBromo.co' : 'Transfer ke WisataBromo.co';
   }
-  if (m === 'cash_onsite_vendor' || m === 'cash_onsite' || m === 'cash_to_vendor' || m === 'cash') {
+  if (
+    m === 'cash_onsite_vendor' ||
+    m === 'cash_onsite' ||
+    m === 'cash_to_vendor' ||
+    m === 'transfer_to_vendor' ||
+    m === 'cash' ||
+    m.includes('vendor') ||
+    m.includes('driver')
+  ) {
     return lang === 'zh'
-      ? '现场现金支付给司机/车队'
+      ? '现场现金 / 转账支付'
       : lang === 'en'
-      ? 'Cash On-Site to Driver/Vendor'
-      : 'Tunai ke Driver/Vendor di Lapangan';
-  }
-  if (m === 'transfer_to_vendor') {
-    return lang === 'zh' ? '转账给当地车队/供应商' : lang === 'en' ? 'Transfer to Local Partner' : 'Transfer ke Mitra Lapangan';
+      ? 'Cash / Transfer On-Site'
+      : 'Tunai/TF di Lapangan';
   }
   if (!m || m === 'none') {
     return KWITANSI_LABELS[lang].paymentFallback;
@@ -460,6 +465,7 @@ export const PublicInvoicePage: React.FC<PublicInvoicePageProps> = ({
             {/* Auto-Scaled Live Receipt Sheet */}
             <div
               ref={previewContainerRef}
+              data-kwitansi-preview-frame="true"
               className="w-full overflow-hidden rounded-xl"
               style={{
                 height:
@@ -469,6 +475,7 @@ export const PublicInvoicePage: React.FC<PublicInvoicePageProps> = ({
               }}
             >
               <div
+                data-kwitansi-preview-scaler="true"
                 style={{
                   width: previewScale < 1 ? '680px' : '100%',
                   transform: previewScale < 1 ? `scale(${previewScale})` : 'none',

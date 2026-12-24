@@ -672,6 +672,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         : liveStatusSource.totalCustomer;
     const liveDpPaid = liveStatusSource.dpPaidAmount;
     const livePaidOffAt = liveStatusSource.paidOffAt || '';
+    const livePaidOffMethod = (liveStatusSource.paidOffMethod || '').toLowerCase();
     const liveBookingStatus = liveStatusSource.bookingStatus || 'active';
     const liveTripDate = liveStatusSource.tripDate || '';
     const liveRescheduleFrom = liveStatusSource.rescheduleFromDate || '';
@@ -686,11 +687,24 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       const nextStatus: KwitansiStatus = isPaidOff ? 'LUNAS' : 'DP';
       const nextPaidAmount = isPaidOff ? liveTotal || computeKwitansiTotals(prev).grandTotal : liveDpPaid;
       const nextTripDate = liveTripDate || prev.tripDate;
+      const isOnsitePaid =
+        isPaidOff &&
+        (livePaidOffMethod === 'cash_onsite_vendor' ||
+          livePaidOffMethod === 'cash_onsite' ||
+          livePaidOffMethod.includes('vendor'));
+      const onsiteLabel =
+        prev.language === 'zh'
+          ? '现场现金 / 转账支付'
+          : prev.language === 'en'
+          ? 'Cash / Transfer On-Site'
+          : 'Tunai/TF di Lapangan';
+      const nextPaymentMethod = isOnsitePaid ? onsiteLabel : prev.paymentMethod;
 
       const unchanged =
         prev.status === nextStatus &&
         prev.paidAmount === nextPaidAmount &&
         prev.tripDate === nextTripDate &&
+        prev.paymentMethod === nextPaymentMethod &&
         (prev.paidOffAt || '') === livePaidOffAt &&
         (prev.bookingStatus || 'active') === liveBookingStatus &&
         (prev.rescheduleFromDate || '') === liveRescheduleFrom &&
@@ -703,6 +717,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         status: nextStatus,
         paidAmount: nextPaidAmount,
+        paymentMethod: nextPaymentMethod,
         tripDate: nextTripDate,
         paidOffAt: livePaidOffAt,
         bookingStatus: liveBookingStatus,
@@ -1241,6 +1256,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       useManualTotal: false,
       manualTotal: derivedTotal,
       paidAmount: derivedPaid,
+      paymentMethod:
+        isPaid && (record.paidOffMethod || '').toLowerCase().includes('onsite')
+          ? prev.language === 'zh'
+            ? '现场现金 / 转账支付'
+            : prev.language === 'en'
+            ? 'Cash / Transfer On-Site'
+            : 'Tunai/TF di Lapangan'
+          : prev.paymentMethod,
       customTerbilang: '',
       notes: record.notes || prev.notes,
       paidOffAt: record.paidOffAt || '',

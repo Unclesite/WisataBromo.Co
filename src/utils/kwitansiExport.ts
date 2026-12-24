@@ -94,8 +94,8 @@ export const KWITANSI_PAYMENT_PRESETS: Record<
     },
     {
       id: 'cash',
-      label: 'Cash / Tunai',
-      value: 'Cash / Tunai',
+      label: 'Tunai/TF di Lapangan',
+      value: 'Tunai/TF di Lapangan',
     },
   ],
   en: [
@@ -111,8 +111,8 @@ export const KWITANSI_PAYMENT_PRESETS: Record<
     },
     {
       id: 'cash',
-      label: 'Cash / Tunai',
-      value: 'Cash Payment',
+      label: 'Cash / On-Site TF',
+      value: 'Cash / Transfer On-Site',
     },
   ],
   zh: [
@@ -128,8 +128,8 @@ export const KWITANSI_PAYMENT_PRESETS: Record<
     },
     {
       id: 'cash',
-      label: 'Cash / Tunai',
-      value: '现金支付（Cash）',
+      label: '现场现金/转账',
+      value: '现场现金 / 转账支付',
     },
   ],
 };
@@ -1106,39 +1106,151 @@ function containsNonLatinScript(data: KwitansiData): boolean {
   return cjkRegex.test(combined);
 }
 
+async function waitForImagesLoaded(root: HTMLElement): Promise<void> {
+  const images = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    images.map(async (img) => {
+      try {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            const done = () => resolve();
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+            setTimeout(done, 2500);
+          });
+        }
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
+        }
+      } catch {
+        // Ignore decode errors on individual images so export still proceeds
+      }
+    })
+  );
+}
+
 async function captureReceiptCanvas(element: HTMLElement): Promise<HTMLCanvasElement> {
   const { default: html2canvas } = await import('html2canvas');
-  return html2canvas(element, {
-    scale: 2.5,
-    useCORS: true,
-    allowTaint: false,
-    backgroundColor: '#ffffff',
-    logging: false,
-    windowWidth: 900,
-    onclone: (clonedDoc, clonedElement) => {
-      // Remove Tailwind v4 stylesheets containing oklch/oklab rules inside cloned document
-      // so html2canvas renders strictly from our inline hex styles on the receipt node.
-      const styleTags = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
-      styleTags.forEach((tag) => tag.remove());
+  const EXPORT_WIDTH = 680;
 
-      // Strip responsive mobile preview scaling so downloaded file is always crisp full 680px width
-      const scaler = clonedDoc.querySelector('[data-kwitansi-preview-scaler="true"]') as HTMLElement | null;
-      if (scaler) {
-        scaler.style.transform = 'none';
-        scaler.style.width = '680px';
-      }
-      const frame = clonedDoc.querySelector('[data-kwitansi-preview-frame="true"]') as HTMLElement | null;
-      if (frame) {
-        frame.style.height = 'auto';
-        frame.style.overflow = 'visible';
-        frame.style.width = '680px';
-      }
-      if (clonedElement) {
-        clonedElement.style.width = '680px';
-        clonedElement.style.minWidth = '680px';
-      }
-    },
-  });
+  // Wait briefly for web fonts to settle before measuring layout
+  if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
+    await Promise.race([
+      document.fonts.ready.catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  }
+
+  // Mount an isolated, completely unscaled 680px clone outside any responsive mobile transform wrapper
+  const host = document.createElement('div');
+  host.setAttribute('data-kwitansi-export-host', 'true');
+  host.style.position = 'fixed';
+  host.style.left = '-10000px';
+  host.style.top = '0';
+  host.style.width = `${EXPORT_WIDTH}px`;
+  host.style.margin = '0';
+  host.style.padding = '0';
+  host.style.backgroundColor = '#ffffff';
+  host.style.transform = 'none';
+  host.style.zIndex = '-1';
+  host.style.pointerEvents = 'none';
+  host.style.boxSizing = 'border-box';
+
+  const clone = element.cloneNode(true) as HTMLElement;
+  clone.style.width = `${EXPORT_WIDTH}px`;
+  clone.style.minWidth = `${EXPORT_WIDTH}px`;
+  clone.style.maxWidth = `${EXPORT_WIDTH}px`;
+  clone.style.margin = '0';
+  clone.style.transform = 'none';
+  clone.style.boxSizing = 'border-box';
+  clone.style.boxShadow = 'none';
+
+  host.appendChild(clone);
+  document.body.appendChild(host);
+
+  try {
+    await waitForImagesLoaded(clone);
+    // Allow 2 animation frames for browser layout engine to compute exact unscaled 680px dimensions
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+
+    const targetHeight = Math.max(
+      100,
+      Math.ceil(clone.scrollHeight || clone.getBoundingClientRect().height || 960)
+    );
+
+    return await html2canvas(clone, {
+      scale: 2,
+      width: EXPORT_WIDTH,
+      height: targetHeight,
+      windowWidth: EXPORT_WIDTH + 160,
+      windowHeight: targetHeight + 160,
+      scrollX: 0,
+      scrollY: 0,
+      x: 0,
+      y: 0,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#ffffff',
+      logging: false,
+      onclone: (clonedDoc, clonedElement) => {
+        // Remove Tailwind v4 stylesheets containing oklch/oklab rules inside cloned document
+        // so html2canvas does not throw color-parsing errors, while preserving Google Fonts links.
+        const styleTags = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
+        styleTags.forEach((tag) => {
+          const href = tag.getAttribute('href') || '';
+          if (tag.tagName === 'LINK' && href.includes('fonts.googleapis.com')) {
+            return;
+          }
+          tag.remove();
+        });
+
+        // Re-inject clean CSS baseline (box-sizing: border-box) that Tailwind Preflight normally provides,
+        // preventing padding + percentage widths from overflowing right edges in the rendered canvas.
+        const baselineStyle = clonedDoc.createElement('style');
+        baselineStyle.textContent = `
+          *, *::before, *::after { box-sizing: border-box; }
+          html, body { margin: 0; padding: 0; background: #ffffff; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+          img { max-width: 100%; }
+          table { border-collapse: collapse; }
+        `;
+        clonedDoc.head.appendChild(baselineStyle);
+
+        // Strip any CSS transform on clonedElement and every ancestor
+        let cursor: HTMLElement | null = clonedElement;
+        while (cursor && cursor !== clonedDoc.documentElement) {
+          cursor.style.transform = 'none';
+          cursor = cursor.parentElement;
+        }
+
+        const clonedHost = clonedDoc.querySelector(
+          '[data-kwitansi-export-host="true"]'
+        ) as HTMLElement | null;
+        if (clonedHost) {
+          clonedHost.style.position = 'absolute';
+          clonedHost.style.left = '0';
+          clonedHost.style.top = '0';
+          clonedHost.style.width = `${EXPORT_WIDTH}px`;
+          clonedHost.style.zIndex = '2147483647';
+          clonedHost.style.transform = 'none';
+        }
+
+        if (clonedElement) {
+          clonedElement.style.width = `${EXPORT_WIDTH}px`;
+          clonedElement.style.minWidth = `${EXPORT_WIDTH}px`;
+          clonedElement.style.maxWidth = `${EXPORT_WIDTH}px`;
+          clonedElement.style.margin = '0';
+          clonedElement.style.transform = 'none';
+          clonedElement.style.boxSizing = 'border-box';
+        }
+      },
+    });
+  } finally {
+    if (host.parentNode) {
+      host.parentNode.removeChild(host);
+    }
+  }
 }
 
 async function downloadCanvasAsA4Pdf(
@@ -1169,8 +1281,8 @@ async function downloadCanvasAsA4Pdf(
   if (drawH <= maxH) {
     doc.addImage(imgData, 'PNG', marginX, marginY, drawW, drawH, undefined, 'FAST');
   } else {
-    // Fit cleanly on a single crisp A4 page if within 1.18x height; otherwise slice cleanly across pages
-    if (drawH <= maxH * 1.18) {
+    // Fit cleanly on a single crisp A4 page if within 1.28x height; otherwise slice cleanly across pages
+    if (drawH <= maxH * 1.28) {
       drawH = maxH;
       drawW = drawH / aspectRatio;
       const offsetX = (pageWidth - drawW) / 2;
