@@ -20,12 +20,42 @@ import {
   Plane,
   UtensilsCrossed,
   Globe,
+  CloudUpload,
+  Link2,
+  Copy,
+  Check,
+  ExternalLink,
+  MessageCircle,
+  LogOut,
+  CalendarClock,
+  XCircle,
+  Loader2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
 import whiteLogoImg from '../assets/images/wisatabromo-footer-logo.png';
 import { TOUR_PACKAGES } from '../data/packagesData';
 import { PICNIC_PACKAGES, PICNIC_LOCATIONS } from '../data/picnicData';
 import { checkIsHighSeason, getOpenTripSurabayaSchedule } from '../utils/highSeasonCalendar';
+import {
+  BILL_ADMIN_EMAIL,
+  billAuth,
+  isAuthorizedBillAdmin,
+  signInBillAdminWithGoogle,
+  signOutBillAdmin,
+} from '../services/billFirebase';
+import {
+  BillPublicInvoiceRecord,
+  BillReconciliationRecord,
+  buildCustomerWhatsAppUrl,
+  buildPublicInvoiceUrl,
+  formatPaidOffDateLabel,
+  saveKwitansiToBill,
+  subscribeBillReconciliations,
+  subscribePublicInvoice,
+} from '../services/billSyncService';
 import {
   ADMIN_SIGNATURES,
   KWITANSI_LABELS,
@@ -463,10 +493,146 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Real-time 2-way sync state with wisatabromo.co bill (analog-mason-183d0)
+  const [billAuthReady, setBillAuthReady] = useState(false);
+  const [billAdminUser, setBillAdminUser] = useState<User | null>(null);
+  const [isSigningInBill, setIsSigningInBill] = useState(false);
+  const [billError, setBillError] = useState<string | null>(null);
+  const [isSyncingBill, setIsSyncingBill] = useState(false);
+  const [autoSyncOnDownload, setAutoSyncOnDownload] = useState(true);
+  const [showSyncedList, setShowSyncedList] = useState(false);
+  const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
+  const [activeSyncMeta, setActiveSyncMeta] = useState<{
+    reconciliationId: string;
+    publicInvoiceCode: string;
+  } | null>(null);
+  const [livePublicInvoice, setLivePublicInvoice] = useState<BillPublicInvoiceRecord | null>(null);
+  const [copiedPublicLink, setCopiedPublicLink] = useState(false);
+
   const receiptRef = useRef<HTMLDivElement | null>(null);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = useState(1);
   const [receiptNaturalHeight, setReceiptNaturalHeight] = useState(0);
+
+  // Subscribe to Google Admin auth state on shared bill Firebase app
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(billAuth, (user) => {
+      if (user && isAuthorizedBillAdmin(user)) {
+        setBillAdminUser(user);
+        setBillError(null);
+      } else {
+        setBillAdminUser(null);
+      }
+      setBillAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Real-time onSnapshot listener on /reconciliations (where ownerId == uid)
+  const billAdminUid = billAdminUser?.uid || null;
+  useEffect(() => {
+    if (!authToken || !billAuthReady || !billAdminUid) {
+      setSyncedRecords([]);
+      return;
+    }
+    const unsubscribe = subscribeBillReconciliations(
+      billAdminUid,
+      (records) => {
+        setSyncedRecords(records);
+      },
+      (errMsg) => {
+        setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
+      }
+    );
+    return unsubscribe;
+  }, [authToken, billAuthReady, billAdminUid]);
+
+  // Real-time onSnapshot listener on active /public_invoices/{invoiceCode}
+  const activePublicInvoiceCode = activeSyncMeta?.publicInvoiceCode || null;
+  useEffect(() => {
+    if (!activePublicInvoiceCode) {
+      setLivePublicInvoice(null);
+      return;
+    }
+    const unsubscribe = subscribePublicInvoice(
+      activePublicInvoiceCode,
+      (record) => {
+        setLivePublicInvoice(record);
+      },
+      (errMsg) => {
+        setBillError(`Gagal memuat status kwitansi publik: ${errMsg}`);
+      }
+    );
+    return unsubscribe;
+  }, [activePublicInvoiceCode]);
+
+  // Apply real-time 2-way updates from wisatabromo.co bill (LUNAS / RESCHEDULE / BATAL) onto live preview
+  const activeReconciliation = useMemo(() => {
+    if (!activeSyncMeta) return null;
+    return (
+      syncedRecords.find(
+        (r) =>
+          r.id === activeSyncMeta.reconciliationId ||
+          (activeSyncMeta.publicInvoiceCode && r.publicInvoiceCode === activeSyncMeta.publicInvoiceCode)
+      ) || null
+    );
+  }, [activeSyncMeta, syncedRecords]);
+
+  useEffect(() => {
+    const liveStatusSource = livePublicInvoice || activeReconciliation;
+    if (!liveStatusSource) return;
+
+    const isPaidOff =
+      'isPaidOff' in liveStatusSource
+        ? liveStatusSource.isPaidOff
+        : liveStatusSource.customerPaidOff;
+    const liveTotal =
+      'totalAmount' in liveStatusSource
+        ? liveStatusSource.totalAmount
+        : liveStatusSource.totalCustomer;
+    const liveDpPaid = liveStatusSource.dpPaidAmount;
+    const livePaidOffAt = liveStatusSource.paidOffAt || '';
+    const liveBookingStatus = liveStatusSource.bookingStatus || 'active';
+    const liveTripDate = liveStatusSource.tripDate || '';
+    const liveRescheduleFrom = liveStatusSource.rescheduleFromDate || '';
+    const liveCancelPolicy = liveStatusSource.cancelPolicy || 'none';
+    const liveRefundAmount = Number(liveStatusSource.refundAmount) || 0;
+    const liveInvoiceCode =
+      'invoiceCode' in liveStatusSource
+        ? liveStatusSource.invoiceCode
+        : liveStatusSource.publicInvoiceCode;
+
+    setFormData((prev) => {
+      const nextStatus: KwitansiStatus = isPaidOff ? 'LUNAS' : 'DP';
+      const nextPaidAmount = isPaidOff ? liveTotal || computeKwitansiTotals(prev).grandTotal : liveDpPaid;
+      const nextTripDate = liveTripDate || prev.tripDate;
+
+      const unchanged =
+        prev.status === nextStatus &&
+        prev.paidAmount === nextPaidAmount &&
+        prev.tripDate === nextTripDate &&
+        (prev.paidOffAt || '') === livePaidOffAt &&
+        (prev.bookingStatus || 'active') === liveBookingStatus &&
+        (prev.rescheduleFromDate || '') === liveRescheduleFrom &&
+        (prev.cancelPolicy || 'none') === liveCancelPolicy &&
+        (prev.refundAmount || 0) === liveRefundAmount &&
+        (prev.publicInvoiceCode || '') === liveInvoiceCode;
+
+      if (unchanged) return prev;
+      return {
+        ...prev,
+        status: nextStatus,
+        paidAmount: nextPaidAmount,
+        tripDate: nextTripDate,
+        paidOffAt: livePaidOffAt,
+        bookingStatus: liveBookingStatus,
+        rescheduleFromDate: liveRescheduleFrom,
+        cancelPolicy: liveCancelPolicy,
+        refundAmount: liveRefundAmount,
+        publicInvoiceCode: liveInvoiceCode,
+      };
+    });
+  }, [livePublicInvoice, activeReconciliation]);
 
   // Ensure light full-bleed background & zero horizontal overflow on mobile while on /kwitansi
   useEffect(() => {
@@ -771,19 +937,169 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     const freshCalc = createInitialCalculator();
     setCalcState(freshCalc);
     setFormData(createInitialData(freshCalc));
+    setActiveSyncMeta(null);
+    setLivePublicInvoice(null);
     setExportFeedback(null);
+    setBillError(null);
+  };
+
+  const handleBillGoogleSignIn = async () => {
+    setIsSigningInBill(true);
+    setBillError(null);
+    try {
+      await signInBillAdminWithGoogle();
+    } catch (err) {
+      setBillError(err instanceof Error ? err.message : 'Gagal login Google Admin.');
+    } finally {
+      setIsSigningInBill(false);
+    }
+  };
+
+  const handleBillGoogleSignOut = async () => {
+    try {
+      await signOutBillAdmin();
+      setActiveSyncMeta(null);
+      setLivePublicInvoice(null);
+    } catch {
+      // ignore sign-out error
+    }
+  };
+
+  const handleSaveToBill = async (silentOnAlreadySynced = false): Promise<string | null> => {
+    if (!billAdminUser) {
+      if (!silentOnAlreadySynced) {
+        setBillError(`Silakan login Google Admin (${BILL_ADMIN_EMAIL}) terlebih dahulu.`);
+      }
+      return null;
+    }
+
+    setIsSyncingBill(true);
+    setBillError(null);
+    try {
+      const packageTitle =
+        calcState.customPackageTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey);
+      const totalPax = Math.max(1, (Number(calcState.paxCount) || 1) + (Number(calcState.wnaCount) || 0));
+      const result = await saveKwitansiToBill({
+        formData,
+        packageTitle,
+        paxCount: totalPax,
+        existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
+        existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
+      });
+
+      setActiveSyncMeta({
+        reconciliationId: result.reconciliationId,
+        publicInvoiceCode: result.publicInvoiceCode,
+      });
+      setFormData((prev) => ({
+        ...prev,
+        publicInvoiceCode: result.publicInvoiceCode,
+      }));
+      if (!silentOnAlreadySynced) {
+        setExportFeedback({
+          type: 'success',
+          text: `Kwitansi berhasil disinkronkan ke pembukuan (Kode Publik: ${result.publicInvoiceCode}).`,
+        });
+      }
+      return result.publicInvoiceCode;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan ke database pembukuan.';
+      setBillError(msg);
+      return null;
+    } finally {
+      setIsSyncingBill(false);
+    }
+  };
+
+  const handleLoadSyncedRecord = (record: BillReconciliationRecord) => {
+    const isPanorama = record.tripTime.toLowerCase().includes('panorama');
+    const isPaid = Boolean(record.customerPaidOff);
+    const derivedTotal = Math.max(0, record.totalCustomer);
+    const derivedPaid = isPaid ? derivedTotal : Math.max(0, record.dpPaidAmount);
+    const pkgTitle = record.title.includes(' - ')
+      ? record.title.split(' - ').slice(0, -1).join(' - ')
+      : record.title || 'Paket Wisata Bromo';
+
+    setCalcState((prev) => ({
+      ...prev,
+      customPackageTitle: pkgTitle,
+      paxCount: Math.max(1, record.paxCount || 1),
+      wnaCount: 0,
+    }));
+
+    setFormData((prev) => ({
+      ...prev,
+      receiptNumber: record.receiptNumber || prev.receiptNumber,
+      status: isPaid ? 'LUNAS' : 'DP',
+      customerName: record.customerName || '',
+      customerPhone: record.customerPhone || '',
+      tripDateType: isPanorama ? 'panorama' : 'sunrise',
+      tripDate: record.tripDate || prev.tripDate,
+      pickupLocation: record.tripOrigin || prev.pickupLocation,
+      items: [
+        {
+          id: `synced-${record.id}`,
+          description: `${pkgTitle} (${record.paxCount || 1} Pax)`,
+          qty: 1,
+          unitPrice: derivedTotal + (record.discountAmount || 0),
+          source: 'custom',
+        },
+      ],
+      discount: record.discountAmount || 0,
+      useManualTotal: false,
+      manualTotal: derivedTotal,
+      paidAmount: derivedPaid,
+      customTerbilang: '',
+      notes: record.notes || prev.notes,
+      paidOffAt: record.paidOffAt || '',
+      bookingStatus: record.bookingStatus || 'active',
+      rescheduleFromDate: record.rescheduleFromDate || '',
+      cancelPolicy: record.cancelPolicy || 'none',
+      refundAmount: record.refundAmount || 0,
+      publicInvoiceCode: record.publicInvoiceCode || '',
+    }));
+
+    setActiveSyncMeta({
+      reconciliationId: record.id,
+      publicInvoiceCode: record.publicInvoiceCode || '',
+    });
+    setShowSyncedList(false);
+    setExportFeedback({
+      type: 'success',
+      text: `Kwitansi ${record.receiptNumber || record.customerName} dimuat dengan sinkronisasi real-time aktif.`,
+    });
+  };
+
+  const handleCopyPublicLink = async (code: string) => {
+    const url = buildPublicInvoiceUrl(code);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedPublicLink(true);
+      setTimeout(() => setCopiedPublicLink(false), 2200);
+    } catch {
+      setExportFeedback({ type: 'success', text: `Link publik: ${url}` });
+    }
   };
 
   const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     setExportFeedback(null);
     try {
+      let syncedCode: string | null = activeSyncMeta?.publicInvoiceCode ?? null;
+      if (billAdminUser && autoSyncOnDownload && !activeSyncMeta) {
+        syncedCode = await handleSaveToBill(true);
+      }
       await downloadKwitansiPDF(
         formData,
         whiteLogoImg || '/wisatabromo-footer-logo.png',
         receiptRef.current
       );
-      setExportFeedback({ type: 'success', text: 'Kwitansi PDF berhasil diunduh.' });
+      setExportFeedback({
+        type: 'success',
+        text: syncedCode
+          ? `Kwitansi PDF diunduh & tersinkron ke pembukuan (${syncedCode}).`
+          : 'Kwitansi PDF berhasil diunduh.',
+      });
     } catch {
       setExportFeedback({ type: 'error', text: 'Gagal membuat file PDF. Silakan coba lagi.' });
     } finally {
@@ -796,8 +1112,17 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsExportingPng(true);
     setExportFeedback(null);
     try {
+      let syncedCode: string | null = activeSyncMeta?.publicInvoiceCode ?? null;
+      if (billAdminUser && autoSyncOnDownload && !activeSyncMeta) {
+        syncedCode = await handleSaveToBill(true);
+      }
       await downloadKwitansiPNG(receiptRef.current, formData.receiptNumber, formData.language);
-      setExportFeedback({ type: 'success', text: 'Kwitansi PNG berhasil diunduh.' });
+      setExportFeedback({
+        type: 'success',
+        text: syncedCode
+          ? `Kwitansi PNG diunduh & tersinkron ke pembukuan (${syncedCode}).`
+          : 'Kwitansi PNG berhasil diunduh.',
+      });
     } catch {
       setExportFeedback({ type: 'error', text: 'Gagal membuat file PNG. Silakan coba lagi.' });
     } finally {
@@ -897,16 +1222,50 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const labels = KWITANSI_LABELS[formData.language];
   const activePaymentPresets = KWITANSI_PAYMENT_PRESETS[formData.language];
 
-  const statusBadgeStyle =
-    formData.status === 'LUNAS'
-      ? { backgroundColor: '#DCFCE7', color: '#166534', borderColor: '#BBF7D0', label: labels.statusBadge.LUNAS }
-      : formData.status === 'DP'
-      ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: labels.statusBadge.DP }
-      : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: labels.statusBadge.CICILAN };
+  const isBookingCancelled = formData.bookingStatus === 'cancelled';
+  const isBookingRescheduled =
+    !isBookingCancelled &&
+    (formData.bookingStatus === 'rescheduled' || Boolean(formData.rescheduleFromDate));
+
+  const statusBadgeStyle = isBookingCancelled
+    ? {
+        backgroundColor: '#FEE2E2',
+        color: '#B91C1C',
+        borderColor: '#FECACA',
+        label: formData.language === 'zh' ? '已取消' : formData.language === 'en' ? 'CANCELLED' : 'DIBATALKAN',
+      }
+    : formData.status === 'LUNAS'
+    ? { backgroundColor: '#DCFCE7', color: '#166534', borderColor: '#BBF7D0', label: labels.statusBadge.LUNAS }
+    : formData.status === 'DP'
+    ? { backgroundColor: '#FEF3C7', color: '#92400E', borderColor: '#FDE68A', label: labels.statusBadge.DP }
+    : { backgroundColor: '#E0F2FE', color: '#075985', borderColor: '#BAE6FD', label: labels.statusBadge.CICILAN };
 
   const tripDateDisplayLabel = formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise';
   const receiptTripDateLabel =
     formData.tripDateType === 'panorama' ? labels.panoramaDateLabel : labels.sunriseDateLabel;
+
+  const activePublicUrl = activeSyncMeta?.publicInvoiceCode
+    ? buildPublicInvoiceUrl(activeSyncMeta.publicInvoiceCode)
+    : null;
+
+  const activeWhatsAppUrl = activeSyncMeta?.publicInvoiceCode
+    ? buildCustomerWhatsAppUrl({
+        customerPhone: formData.customerPhone,
+        customerName: formData.customerName,
+        receiptNumber: formData.receiptNumber,
+        tripTitle:
+          calcState.customPackageTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey),
+        tripDate: formData.tripDate,
+        totalAmount: totals.grandTotal,
+        dpPaidAmount: totals.paidAmount,
+        remainingBalance: totals.remainingAmount,
+        isPaidOff: formData.status === 'LUNAS' && !isBookingCancelled,
+        paidOffAt: formData.paidOffAt,
+        bookingStatus: formData.bookingStatus,
+        rescheduleFromDate: formData.rescheduleFromDate,
+        publicInvoiceCode: activeSyncMeta.publicInvoiceCode,
+      })
+    : null;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col">
@@ -995,6 +1354,226 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* LEFT: Structured Receipt Editor + Calculator */}
           <section className="lg:col-span-5 xl:col-span-5 space-y-4 sm:space-y-5 min-w-0">
+            {/* Real-Time Sync Panel: wisatabromo.co bill */}
+            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CloudUpload className="w-4 h-4 text-[#0996F5] shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-900 truncate">
+                    Sinkronisasi Pembukuan (wisatabromo.co bill)
+                  </h2>
+                </div>
+                {billAdminUser && (
+                  <button
+                    type="button"
+                    onClick={handleBillGoogleSignOut}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600 cursor-pointer"
+                    title="Putuskan sesi Google Admin"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Keluar</span>
+                  </button>
+                )}
+              </div>
+
+              {!billAdminUser ? (
+                <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    Masuk dengan akun Google Admin{' '}
+                    <span className="font-mono font-bold text-slate-900">{BILL_ADMIN_EMAIL}</span> untuk
+                    menyimpan kwitansi secara real-time ke aplikasi pembukuan &amp; membuat link kwitansi publik.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleBillGoogleSignIn}
+                    disabled={isSigningInBill || !billAuthReady}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                  >
+                    {isSigningInBill ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4 text-sky-300" />
+                    )}
+                    <span>
+                      {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-emerald-950 truncate">
+                          Terhubung: {billAdminUser.email}
+                        </div>
+                        <div className="text-[11px] text-emerald-700">
+                          Real-time 2 arah aktif ({syncedRecords.length} data pembukuan)
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveToBill(false)}
+                      disabled={isSyncingBill}
+                      className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                    >
+                      {isSyncingBill ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CloudUpload className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isSyncingBill
+                          ? 'Menyimpan...'
+                          : activeSyncMeta
+                          ? 'Perbarui di Pembukuan'
+                          : 'Simpan ke Pembukuan'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowSyncedList((prev) => !prev)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <span>Daftar ({syncedRecords.length})</span>
+                      {showSyncedList ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-600 cursor-pointer">
+                    <span>Otomatis simpan ke pembukuan saat unduh PNG / PDF</span>
+                    <input
+                      type="checkbox"
+                      checked={autoSyncOnDownload}
+                      onChange={(e) => setAutoSyncOnDownload(e.target.checked)}
+                      className="h-4 w-4 rounded border-neutral-300 accent-[#0996F5]"
+                    />
+                  </label>
+
+                  {/* Active Synced Link Box */}
+                  {activeSyncMeta && activePublicUrl && (
+                    <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                          <Link2 className="w-3.5 h-3.5 text-[#0996F5]" />
+                          <span>Link Kwitansi Publik Real-Time</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500 truncate max-w-[160px]">
+                          {activeSyncMeta.publicInvoiceCode}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPublicLink(activeSyncMeta.publicInvoiceCode)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                        >
+                          {copiedPublicLink ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          )}
+                          <span>{copiedPublicLink ? 'Tersalin!' : 'Salin Link'}</span>
+                        </button>
+                        <a
+                          href={activePublicUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0996F5]"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Buka</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Synced Reconciliations Real-Time List */}
+                  {showSyncedList && (
+                    <div className="rounded-lg border border-neutral-200 divide-y divide-neutral-200 max-h-64 overflow-y-auto">
+                      {syncedRecords.length === 0 ? (
+                        <div className="p-3 text-xs text-slate-500 text-center">
+                          Belum ada data kwitansi di pembukuan.
+                        </div>
+                      ) : (
+                        syncedRecords.map((rec) => {
+                          const isSelected = activeSyncMeta?.reconciliationId === rec.id;
+                          const recCancelled = rec.bookingStatus === 'cancelled';
+                          const recRescheduled =
+                            !recCancelled &&
+                            (rec.bookingStatus === 'rescheduled' || Boolean(rec.rescheduleFromDate));
+                          return (
+                            <button
+                              key={rec.id}
+                              type="button"
+                              onClick={() => handleLoadSyncedRecord(rec)}
+                              className={`w-full text-left p-2.5 transition-colors cursor-pointer ${
+                                isSelected ? 'bg-sky-50' : 'bg-white hover:bg-neutral-50'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-900 truncate">
+                                    {rec.customerName || rec.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate">
+                                    {rec.receiptNumber || rec.publicInvoiceCode} · {rec.tripDate || '-'}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                    recCancelled
+                                      ? 'bg-red-100 text-red-700'
+                                      : rec.customerPaidOff
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {recCancelled ? 'BATAL' : rec.customerPaidOff ? 'LUNAS' : 'DP'}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-mono font-semibold text-slate-700">
+                                  {formatRupiah(rec.totalCustomer)}
+                                </span>
+                                {recRescheduled && (
+                                  <span className="text-[10px] font-semibold text-sky-700">
+                                    Rescheduled
+                                  </span>
+                                )}
+                                {!recCancelled && rec.customerPaidOff && rec.paidOffAt && (
+                                  <span className="text-[10px] font-semibold text-emerald-700">
+                                    Lunas {formatPaidOffDateLabel(rec.paidOffAt)}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {billError && (
+                <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{billError}</span>
+                </div>
+              )}
+            </div>
+
             {/* Block 1: Bahasa Output, Identitas & Stempel Status */}
             <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -2029,6 +2608,73 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </div>
             </div>
 
+            {/* Live 2-Way Sync Status Bar + Kirim Kwitansi Lunas ke WA Customer */}
+            {activeSyncMeta && (
+              <div
+                className={`mb-3 rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                  isBookingCancelled
+                    ? 'border-red-200 bg-red-50'
+                    : formData.status === 'LUNAS'
+                    ? 'border-emerald-200 bg-emerald-50'
+                    : isBookingRescheduled
+                    ? 'border-sky-200 bg-sky-50'
+                    : 'border-amber-200 bg-amber-50'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {isBookingCancelled ? (
+                    <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                  ) : formData.status === 'LUNAS' ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : isBookingRescheduled ? (
+                    <CalendarClock className="w-5 h-5 text-[#0996F5] shrink-0 mt-0.5" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 text-xs">
+                    <div className="font-bold text-slate-900">
+                      {isBookingCancelled
+                        ? 'Status Pembukuan: DIBATALKAN'
+                        : formData.status === 'LUNAS'
+                        ? 'Status Pembukuan: LUNAS (Sinkron Real-Time)'
+                        : isBookingRescheduled
+                        ? 'Status Pembukuan: RESCHEDULED'
+                        : 'Tersinkron Real-Time dengan wisatabromo.co bill'}
+                    </div>
+                    <div className="text-slate-600 mt-0.5">
+                      {isBookingCancelled && formData.refundAmount
+                        ? `Refund: ${formatRupiah(formData.refundAmount)}`
+                        : formData.status === 'LUNAS' && formData.paidOffAt
+                        ? `Tanggal Pelunasan: ${formatPaidOffDateLabel(formData.paidOffAt)}`
+                        : isBookingRescheduled && formData.rescheduleFromDate
+                        ? `Dipindah dari ${formatPaidOffDateLabel(formData.rescheduleFromDate)} → ${formatPaidOffDateLabel(formData.tripDate)}`
+                        : `Kode Publik: ${activeSyncMeta.publicInvoiceCode}`}
+                    </div>
+                  </div>
+                </div>
+
+                {activeWhatsAppUrl && (
+                  <a
+                    href={activeWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors ${
+                      formData.status === 'LUNAS' && !isBookingCancelled
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-[#071A2B] hover:bg-[#0f2c47]'
+                    }`}
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {formData.status === 'LUNAS' && !isBookingCancelled
+                        ? 'Kirim Kwitansi Lunas ke WA Customer'
+                        : 'Kirim Link Kwitansi ke WA Customer'}
+                    </span>
+                  </a>
+                )}
+              </div>
+            )}
+
             {/* Responsive Auto-Scaled Frame: Fits 100% full-width on Mobile with Zero Overflow */}
             <div
               ref={previewContainerRef}
@@ -2163,6 +2809,12 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                             .join(' · ')}
                         </div>
                       )}
+                      {isBookingRescheduled && formData.rescheduleFromDate && (
+                        <div style={{ fontSize: '11px', color: '#0369A1', marginTop: '3px', fontWeight: 700 }}>
+                          Reschedule: {formatReceiptDate(formData.rescheduleFromDate, formData.language)} →{' '}
+                          {formatReceiptDate(formData.tripDate, formData.language)}
+                        </div>
+                      )}
                     </div>
 
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -2187,6 +2839,16 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       >
                         {statusBadgeStyle.label}
                       </span>
+                      {!isBookingCancelled && formData.status === 'LUNAS' && formData.paidOffAt && (
+                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#166534', marginTop: '6px' }}>
+                          {formData.language === 'zh'
+                            ? '付清日期: '
+                            : formData.language === 'en'
+                            ? 'Paid off: '
+                            : 'Tgl. Pelunasan: '}
+                          {formatReceiptDate(formData.paidOffAt.split('T')[0], formData.language)}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2459,7 +3121,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           margin: '4px 0',
                         }}
                       >
-                        {securityStampDataUrl && (
+                        {securityStampDataUrl && !isBookingCancelled && (
                           <img
                             src={securityStampDataUrl}
                             alt={`Stempel Resmi ${labels.stampText[formData.status].title}`}

@@ -36,6 +36,13 @@ export interface KwitansiData {
   adminKey: KwitansiAdminKey;
   issuerName: string;
   issuerTitle: string;
+  // Optional real-time sync metadata from wisatabromo.co bill
+  paidOffAt?: string;
+  bookingStatus?: string;
+  rescheduleFromDate?: string;
+  cancelPolicy?: string;
+  refundAmount?: number;
+  publicInvoiceCode?: string;
 }
 
 export const KWITANSI_LANGUAGE_OPTIONS: Array<{
@@ -1320,12 +1327,18 @@ export async function downloadKwitansiPDF(
   doc.setFontSize(9.5);
   doc.text(formatReceiptDate(data.receiptDate, lang), pageWidth - margin - 5, y + 12.2, { align: 'right' });
 
-  const statusColor =
-    data.status === 'LUNAS'
-      ? { bg: [220, 252, 231] as [number, number, number], text: [22, 101, 52] as [number, number, number], label: labels.statusBadge.LUNAS }
-      : data.status === 'DP'
-      ? { bg: [254, 243, 199] as [number, number, number], text: [146, 64, 14] as [number, number, number], label: labels.statusBadge.DP }
-      : { bg: [224, 242, 254] as [number, number, number], text: [7, 89, 133] as [number, number, number], label: labels.statusBadge.CICILAN };
+  const isCancelledBooking = data.bookingStatus === 'cancelled';
+  const statusColor = isCancelledBooking
+    ? {
+        bg: [254, 226, 226] as [number, number, number],
+        text: [185, 28, 28] as [number, number, number],
+        label: lang === 'en' ? 'CANCELLED' : 'DIBATALKAN',
+      }
+    : data.status === 'LUNAS'
+    ? { bg: [220, 252, 231] as [number, number, number], text: [22, 101, 52] as [number, number, number], label: labels.statusBadge.LUNAS }
+    : data.status === 'DP'
+    ? { bg: [254, 243, 199] as [number, number, number], text: [146, 64, 14] as [number, number, number], label: labels.statusBadge.DP }
+    : { bg: [224, 242, 254] as [number, number, number], text: [7, 89, 133] as [number, number, number], label: labels.statusBadge.CICILAN };
 
   const badgeW = 38;
   const badgeH = 7;
@@ -1337,6 +1350,16 @@ export async function downloadKwitansiPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.text(statusColor.label, badgeX + badgeW / 2, badgeY + 4.8, { align: 'center' });
+
+  if (!isCancelledBooking && data.status === 'LUNAS' && data.paidOffAt) {
+    doc.setTextColor(22, 101, 52);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    const paidPrefix = lang === 'en' ? 'Paid off: ' : 'Lunas tgl: ';
+    doc.text(`${paidPrefix}${formatReceiptDate(data.paidOffAt.split('T')[0], lang)}`, pageWidth - margin - 5, y + 27.8, {
+      align: 'right',
+    });
+  }
 
   // Terbilang Highlight Box
   y += 35;
@@ -1652,4 +1675,12 @@ export async function downloadKwitansiPNG(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+export async function downloadKwitansiElementPDF(
+  element: HTMLElement,
+  receiptNumber: string,
+  lang: KwitansiLang = 'id'
+): Promise<void> {
+  await downloadCanvasAsA4Pdf(element, receiptNumber, lang);
 }

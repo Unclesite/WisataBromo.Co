@@ -77,11 +77,25 @@ const AdminLayout = lazyWithRetry(() =>
 const KwitansiPage = lazyWithRetry(() =>
   import('./components/KwitansiPage').then((m) => ({ default: m.KwitansiPage }))
 );
+const PublicInvoicePage = lazyWithRetry(() =>
+  import('./components/PublicInvoicePage').then((m) => ({ default: m.PublicInvoicePage }))
+);
 
-type AppView = 'home' | 'package-detail' | 'about' | 'blogs' | 'picnic' | 'admin' | 'kwitansi';
+type AppView = 'home' | 'package-detail' | 'about' | 'blogs' | 'picnic' | 'admin' | 'kwitansi' | 'public-invoice';
 
-const parseInitialRoute = (): { view: AppView; pkg: TourPackage | null; adminLogin: boolean; articleId?: string } => {
+const parseInitialRoute = (): {
+  view: AppView;
+  pkg: TourPackage | null;
+  adminLogin: boolean;
+  articleId?: string;
+  invoiceCode?: string;
+} => {
   if (typeof window === 'undefined') return { view: 'home', pkg: null, adminLogin: false };
+  const params = new URLSearchParams(window.location.search);
+  const invoiceParam = params.get('invoice')?.trim();
+  if (invoiceParam) {
+    return { view: 'public-invoice', pkg: null, adminLogin: false, invoiceCode: invoiceParam };
+  }
   const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
   const hash = window.location.hash.toLowerCase();
 
@@ -237,6 +251,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
   const [selectedPackage, setSelectedPackage] = useState<TourPackage | null>(initialRoute.pkg);
   const [selectedArticlePostId, setSelectedArticlePostId] = useState<string | undefined>(initialRoute.articleId);
+  const [publicInvoiceCode, setPublicInvoiceCode] = useState<string | undefined>(initialRoute.invoiceCode);
   
   // Filter states
   const [selectedCategory, setSelectedCategory] = useState<TripCategory>('all');
@@ -278,6 +293,15 @@ export default function App() {
   // Path-based and Hash-based routing handler for Google Ads Sitelinks compatibility
   useEffect(() => {
     const handleRoute = () => {
+      const params = new URLSearchParams(window.location.search);
+      const invoiceParam = params.get('invoice')?.trim();
+      if (invoiceParam) {
+        setPublicInvoiceCode(invoiceParam);
+        setCurrentView('public-invoice');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       const pathname = window.location.pathname.toLowerCase().replace(/\/$/, '');
       const hash = window.location.hash.toLowerCase();
 
@@ -487,6 +511,22 @@ export default function App() {
   };
 
   const isAnyModalOpen = isBookingModalOpen || isPicnicBookingOpen || isLiveStatusModalOpen || !!detailModalPackage || isAdminLoginOpen;
+
+  // Render Public Live Invoice View (/?invoice={invoiceCode} — no login required)
+  if (currentView === 'public-invoice' && publicInvoiceCode) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+        <PublicInvoicePage
+          invoiceCode={publicInvoiceCode}
+          onBackToHome={() => {
+            setPublicInvoiceCode(undefined);
+            setCurrentView('home');
+            window.history.pushState({}, '', '/');
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Render Kwitansi View (Password-Protected Receipt Generator)
   if (currentView === 'kwitansi') {
