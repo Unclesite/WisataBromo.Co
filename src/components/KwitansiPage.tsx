@@ -558,6 +558,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   // Optional operational booking fields synced to reconciliations
   const [showOperationalFields, setShowOperationalFields] = useState(false);
   const [vendorName, setVendorName] = useState('');
+  const [calendarVendorNote, setCalendarVendorNote] = useState('');
   const [vendorMode, setVendorMode] = useState<BillVendorMode>('lump_sum');
   const [vendorLumpSum, setVendorLumpSum] = useState<number>(0);
   const [paymentSchemeChoice, setPaymentSchemeChoice] = useState<'auto' | BillPaymentScheme>('auto');
@@ -1236,6 +1237,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setCalcState(freshCalc);
     setFormData(createInitialData(freshCalc));
     setVendorName('');
+    setCalendarVendorNote('');
     setVendorMode('lump_sum');
     setVendorLumpSum(0);
     setPaymentSchemeChoice('auto');
@@ -1346,6 +1348,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 pickupAreaExtra: calcState.longJeepPickupExtra,
                 tripTimeMode: formData.tripDateType,
               },
+              calendarVendorNote: calendarVendorNote.trim() || undefined,
             });
             setExportFeedback({
               type: 'success',
@@ -1443,6 +1446,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           pickupAreaExtra: calcState.longJeepPickupExtra,
           tripTimeMode: formData.tripDateType,
         },
+        calendarVendorNote: calendarVendorNote.trim() || undefined,
       });
 
       setExportFeedback({
@@ -2092,6 +2096,42 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       </button>
                     )}
                   </div>
+
+                  {isOwnerUnlocked && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-950">
+                          <Truck className="w-3.5 h-3.5 text-amber-700" />
+                          <span>Catatan Vendor (Khusus Google Calendar)</span>
+                        </span>
+                        <span className="text-[10px] font-semibold text-amber-800">
+                          Tidak tampil di kwitansi
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          list="calendar-vendor-quick-list"
+                          value={vendorName}
+                          onChange={(e) => setVendorName(e.target.value)}
+                          placeholder="Pilih / ketik vendor (mis. Bagus Malang)"
+                          className="w-full rounded-md border border-amber-300/80 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={calendarVendorNote}
+                          onChange={(e) => setCalendarVendorNote(e.target.value)}
+                          placeholder="Catatan vendor opsional (hanya di Calendar)"
+                          className="w-full rounded-md border border-amber-300/80 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+                        />
+                      </div>
+                      <datalist id="calendar-vendor-quick-list">
+                        {OFFICIAL_VENDORS.map((v) => (
+                          <option key={v.id} value={v.name} />
+                        ))}
+                      </datalist>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -2916,7 +2956,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      No. WhatsApp (Opsional)
+                      No. Telp / WhatsApp Cust (Jadi link klik WA di Calendar)
                     </label>
                     <input
                       type="text"

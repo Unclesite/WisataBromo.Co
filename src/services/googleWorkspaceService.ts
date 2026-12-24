@@ -1184,12 +1184,29 @@ export interface CalendarScheduleOverride {
   tripTimeMode?: 'sunrise' | 'panorama';
 }
 
+function extractCustomerPhoneForCalendar(record: BillReconciliationRecord): string {
+  const direct = (record.customerPhone || '').trim();
+  if (direct && normalizeWhatsAppPhone(direct).length >= 8) {
+    return direct;
+  }
+  // Fallback: detect phone number inside notes if customerPhone field was left empty on older bookings
+  const notes = (record.notes || '').trim();
+  if (notes) {
+    const match = notes.match(/(?:\+?62|0)[\s\-().]?8[\d\s\-().]{7,15}/);
+    if (match && normalizeWhatsAppPhone(match[0]).length >= 9) {
+      return match[0].trim();
+    }
+  }
+  return direct;
+}
+
 export function buildCalendarEventBody(
   record: BillReconciliationRecord,
   cleanTripDate: string,
   existingEvent?: GoogleCalendarEventItem | null,
   itemsSummary?: string[],
-  scheduleOverride?: CalendarScheduleOverride
+  scheduleOverride?: CalendarScheduleOverride,
+  calendarVendorNote?: string
 ) {
   const normalizedEnd = normalizeIsoDate(record.tripEndDate);
   const cleanEndDate = normalizedEnd && normalizedEnd >= cleanTripDate ? normalizedEnd : cleanTripDate;
@@ -1292,9 +1309,9 @@ export function buildCalendarEventBody(
     ? buildCanonicalPublicInvoiceUrl(record.publicInvoiceCode)
     : '-';
 
-  const rawPhone = (record.customerPhone || '').trim();
+  const rawPhone = extractCustomerPhoneForCalendar(record);
   const waDigits = normalizeWhatsAppPhone(rawPhone);
-  const waLink = waDigits ? `https://wa.me/${waDigits}` : '';
+  const waLink = waDigits.length >= 8 ? `https://wa.me/${waDigits}` : '';
 
   const pickupDateFormattedLabel = isPreviousNightPickup
     ? homeSchedule.pickupDateFormatted
@@ -1348,6 +1365,9 @@ export function buildCalendarEventBody(
     ? 'Rp 0 (LUNAS)'
     : formatRupiah(sisaTagihan);
 
+  const cleanVendorName = (record.vendorName || '').trim();
+  const cleanCalendarVendorNote = (calendarVendorNote || '').trim();
+
   const descLines: string[] = [
     '=== KWITANSI & JADWAL TRIP WISATABROMO.CO ===',
     `No. Kwitansi       : ${record.receiptNumber || '-'}`,
@@ -1356,8 +1376,8 @@ export function buildCalendarEventBody(
     '',
     '--- DATA CUSTOMER ---',
     `Nama Customer      : ${customer}`,
-    `WhatsApp Customer  : ${rawPhone || '-'}`,
-    ...(waLink ? [`Chat WA Customer   : ${waLink}`] : []),
+    `No. Telp / WA Cust : ${rawPhone || '-'}`,
+    `Link WhatsApp Cust : ${waLink || '(No. WhatsApp belum diisi)'}`,
     `Paket Wisata       : ${packageName}`,
     `Jumlah Peserta     : ${pax} Pax`,
     '',
@@ -1402,10 +1422,14 @@ export function buildCalendarEventBody(
   }
 
   descLines.push('');
-  descLines.push('--- OPERASIONAL & LINK KWITANSI ---');
-  if ((record.vendorName || '').trim()) {
-    descLines.push(`Vendor / Armada    : ${record.vendorName.trim()}`);
+  descLines.push('--- CATATAN VENDOR (KHUSUS GOOGLE CALENDAR) ---');
+  descLines.push(`Vendor / Armada    : ${cleanVendorName || 'Belum ditentukan'}`);
+  if (cleanCalendarVendorNote) {
+    descLines.push(`Catatan Vendor     : ${cleanCalendarVendorNote}`);
   }
+
+  descLines.push('');
+  descLines.push('--- CATATAN & LINK KWITANSI ---');
   if ((record.notes || '').trim()) {
     descLines.push(`Catatan Kwitansi   : ${record.notes.trim()}`);
   }
@@ -1485,6 +1509,7 @@ export async function syncTripToGoogleCalendar(
     previousTripDate?: string;
     itemsSummary?: string[];
     scheduleOverride?: CalendarScheduleOverride;
+    calendarVendorNote?: string;
   }
 ): Promise<CalendarSyncResult> {
   const cleanTripDate = normalizeIsoDate(record.tripDate);
@@ -1524,7 +1549,8 @@ export async function syncTripToGoogleCalendar(
     cleanTripDate,
     existingEvent,
     options?.itemsSummary,
-    options?.scheduleOverride
+    options?.scheduleOverride,
+    options?.calendarVendorNote
   );
 
   if (existingEvent?.id) {

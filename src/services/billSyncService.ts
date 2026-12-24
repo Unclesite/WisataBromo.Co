@@ -251,6 +251,7 @@ export function buildPublicInvoiceUrl(publicInvoiceCode: string): string {
 export function normalizeWhatsAppPhone(rawPhone: string): string {
   const digits = (rawPhone || '').replace(/\D/g, '');
   if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
   if (digits.startsWith('8')) return `62${digits}`;
   return digits;
@@ -1088,7 +1089,9 @@ export function subscribeBillReconciliations(
           ownerId: String(d.ownerId || ''),
           title: String(d.title || ''),
           customerName: String(d.customerName || ''),
-          customerPhone: String(d.customerPhone || ''),
+          customerPhone: String(
+            d.customerPhone || d.customerWhatsapp || d.whatsapp || d.phone || ''
+          ),
           receiptNumber: String(d.receiptNumber || ''),
           vendorName: String(d.vendorName || ''),
           tripDate: String(d.tripDate || ''),
