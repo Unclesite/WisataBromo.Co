@@ -157,6 +157,8 @@ export interface SaveKwitansiToBillResult {
   reconciliationId: string;
   publicInvoiceCode: string;
   publicUrl: string;
+  record: BillReconciliationRecord;
+  itemsSummary: string[];
 }
 
 export interface VendorSettlementCalc {
@@ -529,7 +531,7 @@ export async function saveKwitansiToBill(
   const safeTripEndDate = safeTripDate;
   const safeTripTime =
     clampStr(input.tripTimeOverride, 60) ||
-    (formData.tripDateType === 'panorama' ? '08:00 (Panorama)' : '00:00 (Sunrise)');
+    (formData.tripDateType === 'panorama' ? '08:00 WIB (Panorama)' : '00:00 WIB (Sunrise)');
   const safeTripOrigin = clampStr(formData.pickupLocation, 140) || 'Kota Malang';
   const safeTripDestination = 'Gunung Bromo';
   const safePaxCount = Math.max(1, Math.min(500, Math.round(Number(paxCount) || 1)));
@@ -549,7 +551,9 @@ export async function saveKwitansiToBill(
       : 'dp_onsite');
   const isPaidOff = paymentScheme === 'full_to_us';
   const paidOffMethod = isPaidOff ? 'transfer_to_us' : 'none';
-  const paidOffAt = '';
+  const paidOffAt = isPaidOff
+    ? clampStr(formData.paidOffAt, 32) || clampStr(formData.receiptDate, 20) || getTodayIsoDate()
+    : '';
 
   const totalVendor = safeVendorLumpSum;
   const netMargin = totalCustomer - totalVendor;
@@ -660,10 +664,58 @@ export async function saveKwitansiToBill(
     );
   }
 
+  const nowMs = Date.now();
+  const savedRecord: BillReconciliationRecord = {
+    id: reconciliationId,
+    ownerId: user.uid,
+    title: combinedTitle,
+    customerName: safeCustomerName,
+    customerPhone: safeCustomerPhone,
+    receiptNumber: safeReceiptNumber,
+    vendorName: safeVendorName,
+    tripDate: safeTripDate,
+    tripEndDate: safeTripEndDate,
+    tripTime: safeTripTime,
+    tripOrigin: safeTripOrigin,
+    tripDestination: safeTripDestination,
+    paxCount: safePaxCount,
+    vendorMode: safeVendorMode,
+    vendorLumpSum: safeVendorLumpSum,
+    paymentScheme,
+    dpPaidAmount,
+    taxRate: 0,
+    discountAmount,
+    extraCost: 0,
+    totalCustomer,
+    totalVendor,
+    netMargin,
+    itemCount: 1,
+    matchedCount: 1,
+    status: 'reconciled',
+    sourceApp: 'wisatabromo_web',
+    bookingStatus: 'active',
+    customerPaidOff: isPaidOff,
+    paidOffMethod,
+    paidOffAt,
+    vendorSettled: false,
+    vendorSettledAt: '',
+    cancelPolicy: 'none',
+    refundAmount: 0,
+    rescheduleFromDate: '',
+    publicInvoiceCode,
+    customerFileNames: [],
+    vendorFileNames: [],
+    notes: clampStr(formData.notes, 500),
+    createdAtMs: nowMs,
+    updatedAtMs: nowMs,
+  };
+
   return {
     reconciliationId,
     publicInvoiceCode,
     publicUrl: buildCanonicalPublicInvoiceUrl(publicInvoiceCode),
+    record: savedRecord,
+    itemsSummary,
   };
 }
 

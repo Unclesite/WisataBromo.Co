@@ -28,6 +28,8 @@ import {
   MessageCircle,
   LogOut,
   CalendarClock,
+  CalendarPlus,
+  Clock,
   XCircle,
   Loader2,
   ChevronDown,
@@ -79,6 +81,10 @@ import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
 import { ReminderScheduleTab, countUrgentReminders } from './kwitansi/ReminderScheduleTab';
 import { AccountingLedgerTab } from './kwitansi/AccountingLedgerTab';
 import { OFFICIAL_VENDORS, findVendorContact } from '../data/vendorDirectory';
+import {
+  isWorkspaceAuthError,
+  syncTripToGoogleCalendar,
+} from '../services/googleWorkspaceService';
 import {
   ADMIN_SIGNATURES,
   KWITANSI_LABELS,
@@ -532,6 +538,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [isConnectingWorkspace, setIsConnectingWorkspace] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
   const [isSyncingBill, setIsSyncingBill] = useState(false);
+  const [isSyncingCurrentCalendar, setIsSyncingCurrentCalendar] = useState(false);
   const [autoSyncOnDownload, setAutoSyncOnDownload] = useState(true);
   const [showSyncedList, setShowSyncedList] = useState(false);
   const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
@@ -1167,6 +1174,29 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     }
   };
 
+  const getSuggestedTripTime = (tripDateType: TripDateType, pickupLoc: string): string => {
+    if (tripDateType === 'panorama') {
+      return '08:00 WIB (Panorama)';
+    }
+    const loc = (pickupLoc || '').toLowerCase();
+    if (loc.includes('surabaya') || loc.includes('juanda') || loc.includes('gubeng') || loc.includes('sidoarjo')) {
+      return '23:30 WIB (Sunrise Surabaya)';
+    }
+    if (
+      loc.includes('tosari') ||
+      loc.includes('wonokitri') ||
+      loc.includes('sukapura') ||
+      loc.includes('probolinggo') ||
+      loc.includes('cemoro')
+    ) {
+      return '02:30 WIB (Sunrise Bromo)';
+    }
+    return '00:00 WIB (Sunrise)';
+  };
+
+  const effectiveTripTime =
+    tripTimeCustom.trim() || getSuggestedTripTime(formData.tripDateType, formData.pickupLocation);
+
   const handleSaveToBill = async (silentOnAlreadySynced = false): Promise<string | null> => {
     if (!billAdminUser) {
       if (!silentOnAlreadySynced) {
@@ -1189,7 +1219,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         vendorMode,
         vendorLumpSum,
         paymentSchemeOverride: paymentSchemeChoice === 'auto' ? undefined : paymentSchemeChoice,
-        tripTimeOverride: tripTimeCustom.trim() || undefined,
+        tripTimeOverride: effectiveTripTime,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
       });
@@ -1202,10 +1232,27 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: result.publicInvoiceCode,
       }));
+
+      let calendarNote = '';
+      if (!silentOnAlreadySynced && workspaceAccessToken && result.record.tripDate) {
+        try {
+          const calRes = await syncTripToGoogleCalendar(result.record, {
+            accessToken: workspaceAccessToken,
+            itemsSummary: result.itemsSummary,
+          });
+          calendarNote =
+            calRes.action === 'updated'
+              ? ' & Google Calendar otomatis diperbarui'
+              : ' & otomatis masuk Google Calendar';
+        } catch {
+          // Keep Firestore save successful even if Workspace token needs re-consent
+        }
+      }
+
       if (!silentOnAlreadySynced) {
         setExportFeedback({
           type: 'success',
-          text: `Kwitansi berhasil disinkronkan ke pembukuan (Kode Publik: ${result.publicInvoiceCode}).`,
+          text: `Kwitansi berhasil disinkronkan ke pembukuan (Kode Publik: ${result.publicInvoiceCode})${calendarNote}.`,
         });
       }
       return result.publicInvoiceCode;
@@ -1215,6 +1262,77 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       return null;
     } finally {
       setIsSyncingBill(false);
+    }
+  };
+
+  const handleSyncCurrentKwitansiToCalendar = async () => {
+    setBillError(null);
+    if (!billAdminUser) {
+      setBillError(`Silakan login Google Admin (${BILL_ADMIN_EMAIL}) terlebih dahulu.`);
+      return;
+    }
+    if (!formData.tripDate) {
+      setBillError('Isi Tanggal Keberangkatan (Sunrise / Panorama) terlebih dahulu sebelum sinkron ke Google Calendar.');
+      return;
+    }
+
+    let token = workspaceAccessToken;
+    if (!token) {
+      token = await handleConnectGoogleWorkspace();
+      if (!token) return;
+    }
+
+    setIsSyncingCurrentCalendar(true);
+    try {
+      const packageTitle =
+        calcState.customPackageTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey);
+      const totalPax = Math.max(1, (Number(calcState.paxCount) || 1) + (Number(calcState.wnaCount) || 0));
+      const saved = await saveKwitansiToBill({
+        formData,
+        packageTitle,
+        paxCount: totalPax,
+        vendorName,
+        vendorMode,
+        vendorLumpSum,
+        paymentSchemeOverride: paymentSchemeChoice === 'auto' ? undefined : paymentSchemeChoice,
+        tripTimeOverride: effectiveTripTime,
+        existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
+        existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
+      });
+
+      setActiveSyncMeta({
+        reconciliationId: saved.reconciliationId,
+        publicInvoiceCode: saved.publicInvoiceCode,
+      });
+      setFormData((prev) => ({
+        ...prev,
+        publicInvoiceCode: saved.publicInvoiceCode,
+      }));
+
+      const calRes = await syncTripToGoogleCalendar(saved.record, {
+        accessToken: token,
+        itemsSummary: saved.itemsSummary,
+      });
+
+      setExportFeedback({
+        type: 'success',
+        text:
+          calRes.action === 'updated'
+            ? `Kwitansi & jadwal keberangkatan ${saved.record.customerName} (${saved.record.tripDate} · ${saved.record.tripTime}) berhasil diperbarui di Google Calendar.`
+            : `Kwitansi & jadwal keberangkatan ${saved.record.customerName} (${saved.record.tripDate} · ${saved.record.tripTime}) berhasil masuk ke Google Calendar.`,
+      });
+    } catch (err) {
+      if (isWorkspaceAuthError(err)) {
+        setBillError(err.message);
+      } else {
+        setBillError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyinkronkan kwitansi ke Google Calendar.'
+        );
+      }
+    } finally {
+      setIsSyncingCurrentCalendar(false);
     }
   };
 
@@ -1843,8 +1961,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     <button
                       type="button"
                       onClick={() => void handleSaveToBill(false)}
-                      disabled={isSyncingBill}
-                      className="flex-1 min-w-[170px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                      disabled={isSyncingBill || isSyncingCurrentCalendar}
+                      className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
                     >
                       {isSyncingBill ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1857,6 +1975,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           : activeSyncMeta
                           ? 'Perbarui di Pembukuan'
                           : 'Simpan ke Pembukuan'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncCurrentKwitansiToCalendar()}
+                      disabled={isSyncingCurrentCalendar || isSyncingBill || isConnectingWorkspace}
+                      className="flex-1 min-w-[165px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                    >
+                      {isSyncingCurrentCalendar ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+                      ) : (
+                        <CalendarPlus className="w-3.5 h-3.5 text-sky-300" />
+                      )}
+                      <span>
+                        {isSyncingCurrentCalendar ? 'Menyinkron...' : 'Sinkron ke Calendar'}
                       </span>
                     </button>
 
@@ -2211,7 +2345,44 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                     />
                   </div>
-                  <label className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 cursor-pointer">
+                  <div>
+                    <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1">
+                      <Clock className="w-3 h-3 text-[#0996F5]" />
+                      <span>Jam Keberangkatan / Jemput (WIB)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={tripTimeCustom}
+                      onChange={(e) => setTripTimeCustom(e.target.value)}
+                      placeholder={getSuggestedTripTime(formData.tripDateType, formData.pickupLocation)}
+                      className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '00:00 (Malang)', val: '00:00 WIB (Sunrise)' },
+                      { label: '23:30 (Surabaya)', val: '23:30 WIB (Sunrise Surabaya)' },
+                      { label: '02:30 (Tosari/Sukapura)', val: '02:30 WIB (Sunrise Bromo)' },
+                      { label: '08:00 (Panorama)', val: '08:00 WIB (Panorama)' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setTripTimeCustom(preset.val)}
+                        className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                          effectiveTripTime === preset.val
+                            ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                            : 'bg-white text-slate-600 border-neutral-200 hover:bg-neutral-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 cursor-pointer shrink-0">
                     <span className="text-xs font-semibold text-slate-700">
                       Tarif High Season
                     </span>
@@ -3368,6 +3539,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                             formData.tripDate
                               ? `${receiptTripDateLabel}: ${formatReceiptDate(formData.tripDate, formData.language)}`
                               : '',
+                            effectiveTripTime || '',
                             formData.pickupLocation.trim()
                               ? `${labels.pickupPrefix}: ${formData.pickupLocation.trim()}`
                               : '',

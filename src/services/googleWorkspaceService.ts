@@ -10,6 +10,7 @@ import {
   computeVendorSettlementNumbers,
   formatPaidOffDateLabel,
   getTodayIsoDate,
+  normalizeWhatsAppPhone,
 } from './billSyncService';
 import { formatRupiah } from '../utils/kwitansiExport';
 
@@ -1095,10 +1096,22 @@ function addHoursToJakartaDateTime(
   };
 }
 
-function buildCalendarEventBody(
+function extractCleanPackageName(title: string | undefined, customerName: string): string {
+  const rawTitle = (title || '').trim();
+  if (!rawTitle) return 'Paket Wisata Bromo';
+  const suffix = ` - ${customerName.trim()}`;
+  if (customerName.trim() && rawTitle.toLowerCase().endsWith(suffix.toLowerCase())) {
+    const trimmed = rawTitle.slice(0, rawTitle.length - suffix.length).trim();
+    if (trimmed) return trimmed;
+  }
+  return rawTitle;
+}
+
+export function buildCalendarEventBody(
   record: BillReconciliationRecord,
   cleanTripDate: string,
-  existingEvent?: GoogleCalendarEventItem | null
+  existingEvent?: GoogleCalendarEventItem | null,
+  itemsSummary?: string[]
 ) {
   const normalizedEnd = normalizeIsoDate(record.tripEndDate);
   const cleanEndDate = normalizedEnd && normalizedEnd >= cleanTripDate ? normalizedEnd : cleanTripDate;
@@ -1106,19 +1119,38 @@ function buildCalendarEventBody(
   const isRescheduled =
     !isCancelled && (record.bookingStatus === 'rescheduled' || Boolean(record.rescheduleFromDate));
 
+  const totalTagihan = Math.max(0, Math.round(Number(record.totalCustomer) || 0));
+  const diskon = Math.max(0, Math.round(Number(record.discountAmount) || 0));
+  const subtotalSebelumDiskon = totalTagihan + diskon;
+  const dpAwal = Math.max(0, Math.round(Number(record.dpPaidAmount) || 0));
+  const isPaidOff =
+    !isCancelled && (Boolean(record.customerPaidOff) || (totalTagihan > 0 && dpAwal >= totalTagihan));
+  const sudahDibayar = isCancelled
+    ? record.customerPaidOff
+      ? totalTagihan
+      : dpAwal
+    : isPaidOff
+    ? totalTagihan
+    : Math.min(totalTagihan, dpAwal);
+  const sisaTagihan = isCancelled || isPaidOff ? 0 : Math.max(0, totalTagihan - dpAwal);
+
   const tags: string[] = [];
   if (isCancelled) {
     tags.push('[BATAL]');
   } else {
-    if (record.customerPaidOff) tags.push('[LUNAS]');
+    if (isPaidOff) tags.push('[LUNAS]');
+    else tags.push('[DP]');
     if (isRescheduled) tags.push('[RESCHEDULE]');
-    if (tags.length === 0) tags.push('[DP]');
   }
 
   const destination = (record.tripDestination || '').trim() || 'Gunung Bromo';
+  const origin = (record.tripOrigin || '').trim() || 'Kota Malang';
   const customer = (record.customerName || '').trim() || 'Customer';
+  const packageName = extractCleanPackageName(record.title, customer);
   const pax = Math.max(1, Number(record.paxCount) || 1);
-  const summary = `${tags.join(' ')} ${destination} - ${customer} (${pax} pax)`;
+
+  const sisaBadge = !isCancelled && sisaTagihan > 0 ? ` | Sisa ${formatRupiah(sisaTagihan)}` : '';
+  const summary = `${tags.join(' ')} ${customer} (${pax} Pax) - ${packageName}${sisaBadge}`;
 
   const parsedTime = normalizeTripTime(record.tripTime);
   const wasAllDay = Boolean(existingEvent?.start?.date || existingEvent?.end?.date);
@@ -1157,67 +1189,113 @@ function buildCalendarEventBody(
       : { date: endDateExclusive };
   }
 
-  const calc = computeVendorSettlementNumbers(record);
   const publicUrl = record.publicInvoiceCode
     ? buildCanonicalPublicInvoiceUrl(record.publicInvoiceCode)
     : '-';
 
+  const rawPhone = (record.customerPhone || '').trim();
+  const waDigits = normalizeWhatsAppPhone(rawPhone);
+  const waLink = waDigits ? `https://wa.me/${waDigits}` : '';
+
+  const rawTripTimeLabel = (record.tripTime || '').trim();
+  const jamKeberangkatanLabel = parsedTime
+    ? rawTripTimeLabel.toLowerCase().includes('panorama')
+      ? `${parsedTime.formatted} WIB (Panorama)`
+      : rawTripTimeLabel.toLowerCase().includes('sunrise')
+      ? `${parsedTime.formatted} WIB (Sunrise)`
+      : `${parsedTime.formatted} WIB`
+    : rawTripTimeLabel || 'Seharian (All-day)';
+
+  const tanggalKeberangkatanLabel = `${formatPaidOffDateLabel(cleanTripDate) || cleanTripDate}${
+    cleanEndDate && cleanEndDate !== cleanTripDate
+      ? ` s/d ${formatPaidOffDateLabel(cleanEndDate) || cleanEndDate}`
+      : ''
+  }`;
+
+  const statusBayarLabel = isCancelled
+    ? record.cancelPolicy === 'refunded'
+      ? `DIBATALKAN (Refund ${formatRupiah(record.refundAmount)})`
+      : 'DIBATALKAN (DP Hangus)'
+    : isPaidOff
+    ? `LUNAS (${
+        record.paidOffMethod === 'cash_onsite_vendor'
+          ? 'Tunai/TF di Lapangan'
+          : 'Transfer ke WisataBromo.co'
+      }${record.paidOffAt ? ` · ${formatPaidOffDateLabel(record.paidOffAt)}` : ''})`
+    : 'DP / BELUM LUNAS';
+
+  const sudahDpDetail =
+    isPaidOff && dpAwal > 0 && dpAwal < totalTagihan
+      ? `${formatRupiah(totalTagihan)} (DP Awal ${formatRupiah(dpAwal)} + Pelunasan ${formatRupiah(
+          totalTagihan - dpAwal
+        )})`
+      : isPaidOff
+      ? `${formatRupiah(sudahDibayar)} (LUNAS)`
+      : formatRupiah(sudahDibayar);
+
+  const sisaTagihanLabel = isCancelled
+    ? 'Rp 0 (Dibatalkan)'
+    : sisaTagihan <= 0
+    ? 'Rp 0 (LUNAS)'
+    : formatRupiah(sisaTagihan);
+
   const descLines: string[] = [
-    `No. Kwitansi: ${record.receiptNumber || '-'}`,
-    `Kode Publik: ${record.publicInvoiceCode || '-'}`,
-    `Paket: ${record.title || '-'}`,
-    `Tanggal Trip: ${formatPaidOffDateLabel(cleanTripDate) || cleanTripDate}${
-      cleanEndDate && cleanEndDate !== cleanTripDate
-        ? ` s/d ${formatPaidOffDateLabel(cleanEndDate) || cleanEndDate}`
-        : ''
-    }`,
-    `Jam Jemput: ${parsedTime ? `${parsedTime.formatted} WIB` : (record.tripTime || '').trim() || 'Seharian (All-day)'}`,
-    `Rute: ${record.tripOrigin || '-'} -> ${destination}`,
-    `Peserta: ${pax} Pax`,
-    `WA Customer: ${record.customerPhone || '-'}`,
-    `Vendor / Armada: ${(record.vendorName || '').trim() || 'Belum diisi'}`,
+    '=== KWITANSI & JADWAL TRIP WISATABROMO.CO ===',
+    `No. Kwitansi       : ${record.receiptNumber || '-'}`,
+    `Kode Kwitansi      : ${record.publicInvoiceCode || '-'}`,
+    `Status Pembayaran  : ${statusBayarLabel}`,
     '',
-    '--- RINCIAN PEMBAYARAN ---',
-    `Total Tagihan: ${formatRupiah(record.totalCustomer)}`,
-    `DP Dibayar: ${formatRupiah(record.dpPaidAmount)}`,
-    `Pelunasan Lapangan: ${formatRupiah(calc.pelunasanLapangan)}`,
-    `Harga Vendor: ${formatRupiah(calc.hargaVendor)}`,
-    `Sisa Bayar ke Vendor: ${
-      calc.sisaBayarVendor < 0
-        ? `-${formatRupiah(Math.abs(calc.sisaBayarVendor))} (Komisi kembali)`
-        : formatRupiah(calc.sisaBayarVendor)
-    }`,
-    `Status Bayar: ${
-      isCancelled
-        ? record.cancelPolicy === 'refunded'
-          ? `DIBATALKAN (Refund ${formatRupiah(record.refundAmount)})`
-          : 'DIBATALKAN (DP Hangus)'
-        : record.customerPaidOff
-        ? `LUNAS (${
-            record.paidOffMethod === 'cash_onsite_vendor' ? 'Tunai/TF di Lapangan' : 'Transfer Kita'
-          }${record.paidOffAt ? ` · ${formatPaidOffDateLabel(record.paidOffAt)}` : ''})`
-        : 'DP / Belum Lunas'
-    }`,
+    '--- DATA CUSTOMER & KEBERANGKATAN ---',
+    `Nama Customer      : ${customer}`,
+    `WhatsApp Customer  : ${rawPhone || '-'}`,
+    ...(waLink ? [`Chat WA Customer   : ${waLink}`] : []),
+    `Paket Wisata       : ${packageName}`,
+    `Jumlah Peserta     : ${pax} Pax`,
+    `Tanggal Berangkat  : ${tanggalKeberangkatanLabel}`,
+    `Jam Keberangkatan  : ${jamKeberangkatanLabel}`,
+    `Titik Jemput       : ${origin}`,
+    `Destinasi          : ${destination}`,
   ];
 
   const normalizedRescheduleFrom = normalizeIsoDate(record.rescheduleFromDate);
   if (isRescheduled && (normalizedRescheduleFrom || record.rescheduleFromDate)) {
     descLines.push(
-      `Reschedule dari tanggal: ${
+      `Reschedule Dari    : ${
         formatPaidOffDateLabel(normalizedRescheduleFrom || record.rescheduleFromDate) ||
         record.rescheduleFromDate
       }`
     );
   }
-  if (record.notes) {
-    descLines.push(`Catatan: ${record.notes}`);
-  }
+
   descLines.push('');
-  descLines.push(`Kwitansi Publik Online: ${publicUrl}`);
+  descLines.push('--- RINCIAN BIAYA (SESUAI KWITANSI) ---');
+  if (diskon > 0) {
+    descLines.push(`Subtotal           : ${formatRupiah(subtotalSebelumDiskon)}`);
+    descLines.push(`Diskon / Potongan  : -${formatRupiah(diskon)}`);
+  }
+  descLines.push(`Total Tagihan      : ${formatRupiah(totalTagihan)}`);
+  descLines.push(`Sudah DP / Dibayar : ${sudahDpDetail}`);
+  descLines.push(`Sisa Tagihan       : ${sisaTagihanLabel}`);
+
+  if (itemsSummary && itemsSummary.length > 0) {
+    descLines.push('');
+    descLines.push('--- RINCIAN ITEM KWITANSI ---');
+    itemsSummary.forEach((line) => descLines.push(line));
+  }
+
+  descLines.push('');
+  descLines.push('--- OPERASIONAL & LINK KWITANSI ---');
+  if ((record.vendorName || '').trim()) {
+    descLines.push(`Vendor / Armada    : ${record.vendorName.trim()}`);
+  }
+  if ((record.notes || '').trim()) {
+    descLines.push(`Catatan Kwitansi   : ${record.notes.trim()}`);
+  }
+  descLines.push(`Link Kwitansi Live : ${publicUrl}`);
 
   const colorId = isCancelled
     ? '11' // Red
-    : record.customerPaidOff
+    : isPaidOff
     ? '10' // Green
     : isRescheduled
     ? '9' // Blue
@@ -1225,7 +1303,7 @@ function buildCalendarEventBody(
 
   return {
     summary,
-    location: `${record.tripOrigin || 'Malang'} -> ${destination}`,
+    location: `${origin} -> ${destination}`,
     description: descLines.join('\n'),
     start,
     end,
@@ -1287,6 +1365,7 @@ export async function syncTripToGoogleCalendar(
   options?: {
     accessToken?: string | null;
     previousTripDate?: string;
+    itemsSummary?: string[];
   }
 ): Promise<CalendarSyncResult> {
   const cleanTripDate = normalizeIsoDate(record.tripDate);
@@ -1309,7 +1388,12 @@ export async function syncTripToGoogleCalendar(
     if (existingEvent) break;
   }
 
-  const eventBody = buildCalendarEventBody(record, cleanTripDate, existingEvent);
+  const eventBody = buildCalendarEventBody(
+    record,
+    cleanTripDate,
+    existingEvent,
+    options?.itemsSummary
+  );
 
   if (existingEvent?.id) {
     const updated = await googleApiFetch<GoogleCalendarEventItem>(
