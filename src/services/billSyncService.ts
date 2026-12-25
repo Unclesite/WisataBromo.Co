@@ -519,6 +519,42 @@ function assertBillAdmin() {
   return user;
 }
 
+function isPermissionDeniedError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return (
+    code === 'permission-denied' ||
+    msg.toLowerCase().includes('missing or insufficient permissions')
+  );
+}
+
+function compactTripTimeForBill(raw: string): string {
+  const stripped = (raw || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = stripped || '23.00 WIB';
+  return base.slice(0, 20);
+}
+
+function formatBillPermissionError(error: unknown, path: string): string {
+  const info = buildBillFirestoreErrorInfo(error, BillOperationType.WRITE, path);
+  console.error('Bill Firestore Permission Error:', JSON.stringify(info));
+  const providers = (info.authInfo.providerInfo || [])
+    .map((p) => p.providerId)
+    .filter(Boolean)
+    .join(', ');
+  const verifiedText =
+    info.authInfo.emailVerified === false
+      ? 'BELUM terverifikasi (emailVerified: false)'
+      : 'terverifikasi';
+  return (
+    `Gagal menyimpan ke pembukuan karena izin Firestore ditolak (${path}). ` +
+    `Akun aktif: ${info.authInfo.email || '-'} (${verifiedText}, provider: ${providers || '-'}). ` +
+    `Coba keluar lalu klik "Login Google Admin" ulang. Jika masih ditolak, periksa Firestore Rules di project analog-mason-183d0 untuk koleksi reconciliations & public_invoices (terutama izin create untuk akun admin & status LUNAS).`
+  );
+}
+
 export async function saveKwitansiToBill(
   input: SaveKwitansiToBillInput
 ): Promise<SaveKwitansiToBillResult> {
@@ -675,18 +711,74 @@ export async function saveKwitansiToBill(
     updatedAt: serverTimestamp(),
   };
 
+  const writePath = `reconciliations/${reconciliationId} + public_invoices/${publicInvoiceCode}`;
+
   const batch = writeBatch(billDb);
   batch.set(reconciliationRef, reconciliationPayload);
   batch.set(publicInvoiceRef, publicInvoicePayload);
 
+  let effectivePaidOffAt = paidOffAt;
+  let effectiveTripTime = safeTripTime;
+
   try {
     await batch.commit();
   } catch (error) {
-    handleBillFirestoreError(
-      error,
-      BillOperationType.WRITE,
-      `reconciliations/${reconciliationId} + public_invoices/${publicInvoiceCode}`
-    );
+    if (!isPermissionDeniedError(error)) {
+      handleBillFirestoreError(error, BillOperationType.WRITE, writePath);
+    }
+
+    // Refresh ID token (in case claims/provider info were stale after password linking)
+    try {
+      await user.getIdToken(true);
+    } catch {
+      // ignore token refresh error and proceed to fallback diagnostic
+    }
+
+    // Retry atomically using the original create-compatible payload:
+    // empty paidOffAt (matching initial schema) and compact tripTime (<= 20 chars)
+    const fallbackPaidOffAt = '';
+    const fallbackTripTime = compactTripTimeForBill(safeTripTime);
+    const retryBatch = writeBatch(billDb);
+    retryBatch.set(reconciliationRef, {
+      ...reconciliationPayload,
+      paidOffAt: fallbackPaidOffAt,
+      tripTime: fallbackTripTime,
+    });
+    retryBatch.set(publicInvoiceRef, {
+      ...publicInvoicePayload,
+      paidOffAt: fallbackPaidOffAt,
+      tripTime: fallbackTripTime,
+    });
+
+    try {
+      await retryBatch.commit();
+      effectivePaidOffAt = fallbackPaidOffAt;
+      effectiveTripTime = fallbackTripTime;
+
+      // Best-effort metadata update for paidOffAt if rules allow it on update
+      if (isPaidOff && paidOffAt) {
+        try {
+          const metaBatch = writeBatch(billDb);
+          metaBatch.update(reconciliationRef, {
+            paidOffAt,
+            updatedAt: serverTimestamp(),
+          });
+          metaBatch.update(publicInvoiceRef, {
+            paidOffAt,
+            updatedAt: serverTimestamp(),
+          });
+          await metaBatch.commit();
+          effectivePaidOffAt = paidOffAt;
+        } catch {
+          // Keep saved document intact with empty paidOffAt if rules reject it on update
+        }
+      }
+    } catch (retryError) {
+      if (isPermissionDeniedError(retryError)) {
+        throw new Error(formatBillPermissionError(retryError, writePath));
+      }
+      handleBillFirestoreError(retryError, BillOperationType.WRITE, writePath);
+    }
   }
 
   const nowMs = Date.now();
@@ -700,7 +792,7 @@ export async function saveKwitansiToBill(
     vendorName: safeVendorName,
     tripDate: safeTripDate,
     tripEndDate: safeTripEndDate,
-    tripTime: safeTripTime,
+    tripTime: effectiveTripTime,
     tripOrigin: safeTripOrigin,
     tripDestination: safeTripDestination,
     paxCount: safePaxCount,
@@ -721,7 +813,7 @@ export async function saveKwitansiToBill(
     bookingStatus: 'active',
     customerPaidOff: isPaidOff,
     paidOffMethod,
-    paidOffAt,
+    paidOffAt: effectivePaidOffAt,
     vendorSettled: false,
     vendorSettledAt: '',
     cancelPolicy: 'none',

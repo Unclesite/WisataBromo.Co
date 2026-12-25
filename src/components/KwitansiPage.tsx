@@ -1763,9 +1763,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </button>
               {billError && (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 space-y-2">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{billError}</span>
+                    <span className="min-w-0 break-words whitespace-pre-wrap leading-relaxed">{billError}</span>
                   </div>
                   {billError.includes('Email/Password belum diaktifkan') && (
                     <a
@@ -2483,9 +2483,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
               {billError && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-2">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{billError}</span>
+                    <span className="min-w-0 break-words whitespace-pre-wrap leading-relaxed">{billError}</span>
                   </div>
                   {billError.includes('Email/Password belum diaktifkan') && (
                     <a
@@ -4473,9 +4473,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
             {billError && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 text-left space-y-2">
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{billError}</span>
+                  <span className="min-w-0 break-words whitespace-pre-wrap leading-relaxed">{billError}</span>
                 </div>
                 {billError.includes('Email/Password belum diaktifkan') && (
                   <a
