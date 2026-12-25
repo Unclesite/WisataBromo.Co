@@ -195,10 +195,12 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
 
   const handleCreateNewSpreadsheet = async () => {
     setSheetError(null);
-    let token = workspaceAccessToken;
+    const token = workspaceAccessToken;
     if (!token) {
-      token = await onConnectWorkspace();
-      if (!token) return;
+      setSheetError(
+        'Token Google Sheets & Calendar belum tersedia di sesi ini. Klik tombol "Hubungkan Google Sheets & Calendar" terlebih dahulu untuk memicu login Google sekali.'
+      );
+      return;
     }
     setIsCreatingSheet(true);
     try {
@@ -232,10 +234,13 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
       );
       return;
     }
-    let token = workspaceAccessToken;
+    const token = workspaceAccessToken;
     if (!token) {
-      token = await onConnectWorkspace();
-      if (!token) return;
+      setShowSheetSyncConfirm(false);
+      setSheetError(
+        'Token Google Sheets & Calendar belum tersedia di sesi ini. Klik tombol "Hubungkan Google Sheets & Calendar" terlebih dahulu untuk memicu login Google sekali.'
+      );
+      return;
     }
     setIsSyncingSheet(true);
     try {

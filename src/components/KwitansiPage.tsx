@@ -543,6 +543,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [billAuthReady, setBillAuthReady] = useState(false);
   const [billAdminUser, setBillAdminUser] = useState<User | null>(null);
   const [isSigningInBill, setIsSigningInBill] = useState(false);
+  const [billEmailInput, setBillEmailInput] = useState<string>(BILL_ADMIN_EMAIL);
   const [billPasswordInput, setBillPasswordInput] = useState('');
   const [showBillPassword, setShowBillPassword] = useState(false);
   const [isSigningInBillPass, setIsSigningInBillPass] = useState(false);
@@ -1277,34 +1278,36 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   const handleBillPasswordSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = billEmailInput.trim() || BILL_ADMIN_EMAIL;
     if (!billPasswordInput.trim()) {
-      setBillError(`Masukkan password admin untuk ${BILL_ADMIN_EMAIL}.`);
+      setBillError(`Masukkan password admin untuk ${cleanEmail}.`);
       return;
     }
     setIsSigningInBillPass(true);
     setBillError(null);
     try {
-      await signInBillAdminWithPassword(billPasswordInput);
+      await signInBillAdminWithPassword(billPasswordInput, cleanEmail);
       setBillPasswordInput('');
       setExportFeedback({
         type: 'success',
-        text: `Berhasil terhubung ke pembukuan (${BILL_ADMIN_EMAIL}) via password tanpa popup Google.`,
+        text: `Berhasil terhubung ke pembukuan (${cleanEmail}) via Email & Password tanpa popup Google.`,
       });
     } catch (err) {
-      setBillError(err instanceof Error ? err.message : 'Gagal login dengan password.');
+      setBillError(err instanceof Error ? err.message : 'Gagal login dengan Email & Password.');
     } finally {
       setIsSigningInBillPass(false);
     }
   };
 
   const handleSendBillPasswordReset = async () => {
+    const cleanEmail = billEmailInput.trim() || BILL_ADMIN_EMAIL;
     setIsSendingBillReset(true);
     setBillError(null);
     try {
-      await sendBillAdminPasswordResetEmail();
+      await sendBillAdminPasswordResetEmail(cleanEmail);
       setExportFeedback({
         type: 'success',
-        text: `Link atur/reset password telah dikirim ke ${BILL_ADMIN_EMAIL}. Cek kotak masuk / spam email tersebut.`,
+        text: `Link atur/reset password telah dikirim ke ${cleanEmail}. Cek kotak masuk / spam email tersebut.`,
       });
     } catch (err) {
       setBillError(err instanceof Error ? err.message : 'Gagal mengirim email reset password.');
@@ -1478,11 +1481,12 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setExportFeedback(null);
 
     try {
-      let token = workspaceAccessToken;
+      const token = workspaceAccessToken;
       if (!token) {
-        token = await handleConnectGoogleWorkspace();
-      }
-      if (!token) {
+        const msg =
+          'Token Google Sheets & Calendar belum tersedia di sesi ini. Klik tombol "Hubungkan Google Sheets & Calendar" terlebih dahulu untuk memicu login Google sekali.';
+        setBillError(msg);
+        setExportFeedback({ type: 'error', text: msg });
         return;
       }
 
@@ -1541,7 +1545,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       });
     } catch (err) {
       if (isWorkspaceAuthError(err)) {
-        const msg = `${err.message} Klik "Hubungkan Sheets & Calendar" lalu coba lagi.`;
+        const msg = `${err.message} Klik "Hubungkan Google Sheets & Calendar" lalu coba lagi.`;
         setBillError(msg);
         setExportFeedback({ type: 'error', text: msg });
       } else {
@@ -2156,19 +2160,30 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       <ShieldCheck className="w-4 h-4 text-sky-300" />
                     )}
                     <span>
-                      {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
+                      {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin'}
                     </span>
                   </button>
 
                   <div className="flex items-center gap-2">
                     <div className="h-px flex-1 bg-sky-200/80" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      atau login di HP tanpa popup
+                      atau Email &amp; Password (HP)
                     </span>
                     <div className="h-px flex-1 bg-sky-200/80" />
                   </div>
 
                   <form onSubmit={handleBillPasswordSignIn} className="space-y-2">
+                    <input
+                      type="email"
+                      value={billEmailInput}
+                      onChange={(e) => {
+                        setBillEmailInput(e.target.value);
+                        if (billError) setBillError(null);
+                      }}
+                      placeholder={BILL_ADMIN_EMAIL}
+                      autoComplete="email"
+                      className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+                    />
                     <div className="relative">
                       <input
                         type={showBillPassword ? 'text' : 'password'}
@@ -2177,7 +2192,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           setBillPasswordInput(e.target.value);
                           if (billError) setBillError(null);
                         }}
-                        placeholder={`Password ${BILL_ADMIN_EMAIL}`}
+                        placeholder="Password admin pembukuan"
                         autoComplete="current-password"
                         className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 pr-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
                       />
@@ -2201,7 +2216,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         <KeyRound className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Password Pembukuan'}
+                        {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Email & Password'}
                       </span>
                     </button>
                     <button
@@ -2210,9 +2225,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       disabled={isSendingBillReset || !billAuthReady}
                       className="w-full text-center text-[10.5px] font-semibold text-sky-800 hover:underline disabled:opacity-60 cursor-pointer"
                     >
-                      {isSendingBillReset
-                        ? 'Mengirim link reset...'
-                        : `Belum atur / lupa password? Kirim link ke ${BILL_ADMIN_EMAIL}`}
+                      {isSendingBillReset ? 'Mengirim link reset...' : 'Lupa / Reset Password?'}
                     </button>
                   </form>
                 </div>
@@ -2258,7 +2271,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         >
                           {isConnectingWorkspace
                             ? 'Menghubungkan...'
-                            : 'Hubungkan Sheets & Calendar'}
+                            : 'Hubungkan Google Sheets & Calendar'}
                         </button>
                       )}
                     </div>
@@ -4489,19 +4502,30 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 <ShieldCheck className="w-4 h-4 text-sky-300" />
               )}
               <span>
-                {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
+                {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin'}
               </span>
             </button>
 
             <div className="flex items-center gap-3">
               <div className="h-px flex-1 bg-neutral-200" />
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                atau password admin (HP)
+                atau Email &amp; Password (HP)
               </span>
               <div className="h-px flex-1 bg-neutral-200" />
             </div>
 
             <form onSubmit={handleBillPasswordSignIn} className="space-y-3 text-left">
+              <input
+                type="email"
+                value={billEmailInput}
+                onChange={(e) => {
+                  setBillEmailInput(e.target.value);
+                  if (billError) setBillError(null);
+                }}
+                placeholder={BILL_ADMIN_EMAIL}
+                autoComplete="email"
+                className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+              />
               <div className="relative">
                 <input
                   type={showBillPassword ? 'text' : 'password'}
@@ -4510,7 +4534,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     setBillPasswordInput(e.target.value);
                     if (billError) setBillError(null);
                   }}
-                  placeholder={`Password untuk ${BILL_ADMIN_EMAIL}`}
+                  placeholder="Password admin pembukuan"
                   autoComplete="current-password"
                   className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                 />
@@ -4534,7 +4558,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   <KeyRound className="w-4 h-4" />
                 )}
                 <span>
-                  {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Password Pembukuan'}
+                  {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Email & Password'}
                 </span>
               </button>
               <button
@@ -4543,9 +4567,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 disabled={isSendingBillReset || !billAuthReady}
                 className="w-full text-center text-[11px] font-semibold text-sky-700 hover:underline disabled:opacity-60 cursor-pointer"
               >
-                {isSendingBillReset
-                  ? 'Mengirim link reset...'
-                  : `Kirim link atur/reset password ke ${BILL_ADMIN_EMAIL}`}
+                {isSendingBillReset ? 'Mengirim link reset...' : 'Lupa / Reset Password?'}
               </button>
             </form>
           </div>

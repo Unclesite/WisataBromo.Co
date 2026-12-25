@@ -137,10 +137,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
   const handleSyncSingleCalendar = async (rec: BillReconciliationRecord) => {
     setCalError(null);
-    let token = workspaceAccessToken;
+    const token = workspaceAccessToken;
     if (!token) {
-      token = await onConnectWorkspace();
-      if (!token) return;
+      setCalError(
+        'Token Google Sheets & Calendar belum tersedia di sesi ini. Klik tombol "Hubungkan Google Sheets & Calendar" terlebih dahulu untuk memicu login Google sekali.'
+      );
+      return;
     }
 
     setSyncingCalId(rec.id);
@@ -166,10 +168,13 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
   const handleConfirmBulkCalendarSync = async () => {
     setCalError(null);
-    let token = workspaceAccessToken;
+    const token = workspaceAccessToken;
     if (!token) {
-      token = await onConnectWorkspace();
-      if (!token) return;
+      setShowBulkCalConfirm(false);
+      setCalError(
+        'Token Google Sheets & Calendar belum tersedia di sesi ini. Klik tombol "Hubungkan Google Sheets & Calendar" terlebih dahulu untuk memicu login Google sekali.'
+      );
+      return;
     }
 
     setIsBulkSyncingCal(true);

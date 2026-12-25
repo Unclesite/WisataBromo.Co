@@ -249,13 +249,23 @@ export async function signInBillAdminWithGoogle(options?: {
   }
 }
 
-export async function signInBillAdminWithPassword(password: string): Promise<{ user: User }> {
+export async function signInBillAdminWithPassword(
+  password: string,
+  email?: string
+): Promise<{ user: User }> {
+  const cleanEmail = (email ?? BILL_ADMIN_EMAIL).trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Masukkan email admin pembukuan terlebih dahulu.');
+  }
+  if (cleanEmail !== BILL_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error(`Akses ditolak. Gunakan email admin resmi ${BILL_ADMIN_EMAIL}.`);
+  }
   const cleanPassword = (password || '').trim();
   if (!cleanPassword) {
     throw new Error('Masukkan password admin pembukuan terlebih dahulu.');
   }
   try {
-    const result = await signInWithEmailAndPassword(billAuth, BILL_ADMIN_EMAIL, cleanPassword);
+    const result = await signInWithEmailAndPassword(billAuth, cleanEmail, cleanPassword);
     if (!isAuthorizedBillAdmin(result.user)) {
       await signOut(billAuth);
       throw new Error(`Akses ditolak. Gunakan akun ${BILL_ADMIN_EMAIL}.`);
@@ -310,9 +320,16 @@ export async function setOrLinkBillAdminPassword(newPassword: string): Promise<v
   }
 }
 
-export async function sendBillAdminPasswordResetEmail(): Promise<void> {
+export async function sendBillAdminPasswordResetEmail(email?: string): Promise<void> {
+  const cleanEmail = (email ?? BILL_ADMIN_EMAIL).trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Masukkan email admin terlebih dahulu.');
+  }
+  if (cleanEmail !== BILL_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error(`Reset password hanya tersedia untuk akun admin resmi ${BILL_ADMIN_EMAIL}.`);
+  }
   try {
-    await sendPasswordResetEmail(billAuth, BILL_ADMIN_EMAIL);
+    await sendPasswordResetEmail(billAuth, cleanEmail);
   } catch (err) {
     const code =
       typeof err === 'object' && err !== null && 'code' in err
