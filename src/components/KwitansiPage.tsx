@@ -56,11 +56,16 @@ import {
 } from '../utils/highSeasonCalendar';
 import {
   BILL_ADMIN_EMAIL,
+  FIREBASE_PROVIDERS_CONSOLE_URL,
   billAuth,
   clearGoogleWorkspaceAccessToken,
   connectGoogleWorkspaceWithConsent,
+  hasBillPasswordProvider,
   isAuthorizedBillAdmin,
+  sendBillAdminPasswordResetEmail,
+  setOrLinkBillAdminPassword,
   signInBillAdminWithGoogle,
+  signInBillAdminWithPassword,
   signOutBillAdmin,
   subscribeGoogleWorkspaceAccessToken,
 } from '../services/billFirebase';
@@ -538,6 +543,16 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [billAuthReady, setBillAuthReady] = useState(false);
   const [billAdminUser, setBillAdminUser] = useState<User | null>(null);
   const [isSigningInBill, setIsSigningInBill] = useState(false);
+  const [billPasswordInput, setBillPasswordInput] = useState('');
+  const [showBillPassword, setShowBillPassword] = useState(false);
+  const [isSigningInBillPass, setIsSigningInBillPass] = useState(false);
+  const [isSendingBillReset, setIsSendingBillReset] = useState(false);
+  const [showBillSetupModal, setShowBillSetupModal] = useState(false);
+  const [billSetupPassword, setBillSetupPassword] = useState('');
+  const [billSetupConfirm, setBillSetupConfirm] = useState('');
+  const [showBillSetupPassword, setShowBillSetupPassword] = useState(false);
+  const [isSettingBillPass, setIsSettingBillPass] = useState(false);
+  const [billSetupError, setBillSetupError] = useState<string | null>(null);
   const [workspaceAccessToken, setWorkspaceAccessToken] = useState<string | null>(null);
   const [isConnectingWorkspace, setIsConnectingWorkspace] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
@@ -1260,6 +1275,73 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     }
   };
 
+  const handleBillPasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!billPasswordInput.trim()) {
+      setBillError(`Masukkan password admin untuk ${BILL_ADMIN_EMAIL}.`);
+      return;
+    }
+    setIsSigningInBillPass(true);
+    setBillError(null);
+    try {
+      await signInBillAdminWithPassword(billPasswordInput);
+      setBillPasswordInput('');
+      setExportFeedback({
+        type: 'success',
+        text: `Berhasil terhubung ke pembukuan (${BILL_ADMIN_EMAIL}) via password tanpa popup Google.`,
+      });
+    } catch (err) {
+      setBillError(err instanceof Error ? err.message : 'Gagal login dengan password.');
+    } finally {
+      setIsSigningInBillPass(false);
+    }
+  };
+
+  const handleSendBillPasswordReset = async () => {
+    setIsSendingBillReset(true);
+    setBillError(null);
+    try {
+      await sendBillAdminPasswordResetEmail();
+      setExportFeedback({
+        type: 'success',
+        text: `Link atur/reset password telah dikirim ke ${BILL_ADMIN_EMAIL}. Cek kotak masuk / spam email tersebut.`,
+      });
+    } catch (err) {
+      setBillError(err instanceof Error ? err.message : 'Gagal mengirim email reset password.');
+    } finally {
+      setIsSendingBillReset(false);
+    }
+  };
+
+  const handleSetBillAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBillSetupError(null);
+    const clean = billSetupPassword.trim();
+    if (clean.length < 6) {
+      setBillSetupError('Password minimal 6 karakter.');
+      return;
+    }
+    if (clean !== billSetupConfirm.trim()) {
+      setBillSetupError('Konfirmasi password tidak sama.');
+      return;
+    }
+    setIsSettingBillPass(true);
+    try {
+      await setOrLinkBillAdminPassword(clean);
+      setBillSetupPassword('');
+      setBillSetupConfirm('');
+      setShowBillSetupModal(false);
+      setExportFeedback({
+        type: 'success',
+        text: `Password login admin (${BILL_ADMIN_EMAIL}) berhasil diaktifkan! Sekarang HP lain bisa masuk tanpa popup Google.`,
+      });
+    } catch (err) {
+      setBillSetupError(err instanceof Error ? err.message : 'Gagal menyimpan password admin.');
+    } finally {
+      setIsSettingBillPass(false);
+    }
+  };
+
   const handleConnectGoogleWorkspace = async (): Promise<string | null> => {
     setIsConnectingWorkspace(true);
     setBillError(null);
@@ -1676,9 +1758,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 </span>
               </button>
               {billError && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{billError}</span>
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{billError}</span>
+                  </div>
+                  {billError.includes('Email/Password belum diaktifkan') && (
+                    <a
+                      href={FIREBASE_PROVIDERS_CONSOLE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-[11px] font-bold text-red-800 hover:bg-red-100"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Buka Firebase Console (Aktifkan Email/Password)</span>
+                    </a>
+                  )}
                 </div>
               )}
             </div>
@@ -2043,16 +2138,16 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </div>
 
               {!billAdminUser ? (
-                <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
+                <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 space-y-3">
                   <p className="text-xs text-slate-700 leading-relaxed">
-                    Masuk dengan akun Google Admin{' '}
+                    Hubungkan akun pembukuan{' '}
                     <span className="font-mono font-bold text-slate-900">{BILL_ADMIN_EMAIL}</span> untuk
-                    menyimpan kwitansi secara real-time ke aplikasi pembukuan &amp; membuat link kwitansi publik.
+                    menyimpan kwitansi real-time &amp; membuat link publik.
                   </p>
                   <button
                     type="button"
                     onClick={handleBillGoogleSignIn}
-                    disabled={isSigningInBill || !billAuthReady}
+                    disabled={isSigningInBill || isSigningInBillPass || !billAuthReady}
                     className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
                   >
                     {isSigningInBill ? (
@@ -2064,6 +2159,62 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
                     </span>
                   </button>
+
+                  <div className="flex items-center gap-2">
+                    <div className="h-px flex-1 bg-sky-200/80" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      atau login di HP tanpa popup
+                    </span>
+                    <div className="h-px flex-1 bg-sky-200/80" />
+                  </div>
+
+                  <form onSubmit={handleBillPasswordSignIn} className="space-y-2">
+                    <div className="relative">
+                      <input
+                        type={showBillPassword ? 'text' : 'password'}
+                        value={billPasswordInput}
+                        onChange={(e) => {
+                          setBillPasswordInput(e.target.value);
+                          if (billError) setBillError(null);
+                        }}
+                        placeholder={`Password ${BILL_ADMIN_EMAIL}`}
+                        autoComplete="current-password"
+                        className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 pr-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowBillPassword((p) => !p)}
+                        aria-label={showBillPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {showBillPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSigningInBillPass || isSigningInBill || !billAuthReady}
+                      className="w-full inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                    >
+                      {isSigningInBillPass ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <KeyRound className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Password Pembukuan'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSendBillPasswordReset()}
+                      disabled={isSendingBillReset || !billAuthReady}
+                      className="w-full text-center text-[10.5px] font-semibold text-sky-800 hover:underline disabled:opacity-60 cursor-pointer"
+                    >
+                      {isSendingBillReset
+                        ? 'Mengirim link reset...'
+                        : `Belum atur / lupa password? Kirim link ke ${BILL_ADMIN_EMAIL}`}
+                    </button>
+                  </form>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -2079,22 +2230,38 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         </div>
                       </div>
                     </div>
-                    {workspaceAccessToken ? (
-                      <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 shrink-0">
-                        Sheets &amp; Calendar Aktif
-                      </span>
-                    ) : (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => void handleConnectGoogleWorkspace()}
-                        disabled={isConnectingWorkspace}
-                        className="px-2.5 py-1 rounded-md bg-white hover:bg-sky-50 border border-sky-300 text-[10.5px] font-bold text-sky-900 cursor-pointer shrink-0"
+                        onClick={() => {
+                          setBillSetupError(null);
+                          setBillSetupPassword('');
+                          setBillSetupConfirm('');
+                          setShowBillSetupModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white hover:bg-amber-50 border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer"
+                        title="Atur / ubah password agar bisa login di HP lain tanpa popup Google"
                       >
-                        {isConnectingWorkspace
-                          ? 'Menghubungkan...'
-                          : 'Hubungkan Sheets & Calendar'}
+                        <KeyRound className="w-3 h-3" />
+                        <span>{hasBillPasswordProvider(billAdminUser) ? 'Ubah Password HP' : 'Atur Password HP'}</span>
                       </button>
-                    )}
+                      {workspaceAccessToken ? (
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 shrink-0">
+                          Sheets &amp; Calendar Aktif
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleConnectGoogleWorkspace()}
+                          disabled={isConnectingWorkspace}
+                          className="px-2.5 py-1 rounded-md bg-white hover:bg-sky-50 border border-sky-300 text-[10.5px] font-bold text-sky-900 cursor-pointer shrink-0"
+                        >
+                          {isConnectingWorkspace
+                            ? 'Menghubungkan...'
+                            : 'Hubungkan Sheets & Calendar'}
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {isOwnerUnlocked && (
@@ -2302,9 +2469,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               )}
 
               {billError && (
-                <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{billError}</span>
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{billError}</span>
+                  </div>
+                  {billError.includes('Email/Password belum diaktifkan') && (
+                    <a
+                      href={FIREBASE_PROVIDERS_CONSOLE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-[11px] font-bold text-red-800 hover:bg-red-100"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Buka Firebase Console (Aktifkan Email/Password)</span>
+                    </a>
+                  )}
                 </div>
               )}
             </div>
@@ -4272,22 +4452,35 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Hubungkan Akun Google Admin Pembukuan
+                Hubungkan Akun Admin Pembukuan
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
-                Masuk dengan akun <span className="font-mono font-bold text-slate-800">{BILL_ADMIN_EMAIL}</span> untuk mengakses data real-time dari Firestore wisatabromo.co bill.
+                Masuk dengan akun <span className="font-mono font-bold text-slate-800">{BILL_ADMIN_EMAIL}</span> via Google atau Password (khusus HP tanpa popup) untuk mengakses data real-time Firestore wisatabromo.co bill.
               </p>
             </div>
             {billError && (
-              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 text-left">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{billError}</span>
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 text-left space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{billError}</span>
+                </div>
+                {billError.includes('Email/Password belum diaktifkan') && (
+                  <a
+                    href={FIREBASE_PROVIDERS_CONSOLE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-[11px] font-bold text-red-800 hover:bg-red-100"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Buka Firebase Console (Aktifkan Email/Password)</span>
+                  </a>
+                )}
               </div>
             )}
             <button
               type="button"
               onClick={handleBillGoogleSignIn}
-              disabled={isSigningInBill || !billAuthReady}
+              disabled={isSigningInBill || isSigningInBillPass || !billAuthReady}
               className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
             >
               {isSigningInBill ? (
@@ -4299,6 +4492,62 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 {isSigningInBill ? 'Menghubungkan Google...' : 'Login Google Admin (wisatabromo.co bill)'}
               </span>
             </button>
+
+            <div className="flex items-center gap-3">
+              <div className="h-px flex-1 bg-neutral-200" />
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                atau password admin (HP)
+              </span>
+              <div className="h-px flex-1 bg-neutral-200" />
+            </div>
+
+            <form onSubmit={handleBillPasswordSignIn} className="space-y-3 text-left">
+              <div className="relative">
+                <input
+                  type={showBillPassword ? 'text' : 'password'}
+                  value={billPasswordInput}
+                  onChange={(e) => {
+                    setBillPasswordInput(e.target.value);
+                    if (billError) setBillError(null);
+                  }}
+                  placeholder={`Password untuk ${BILL_ADMIN_EMAIL}`}
+                  autoComplete="current-password"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowBillPassword((p) => !p)}
+                  aria-label={showBillPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showBillPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={isSigningInBillPass || isSigningInBill || !billAuthReady}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isSigningInBillPass ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <KeyRound className="w-4 h-4" />
+                )}
+                <span>
+                  {isSigningInBillPass ? 'Memverifikasi...' : 'Masuk dengan Password Pembukuan'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSendBillPasswordReset()}
+                disabled={isSendingBillReset || !billAuthReady}
+                className="w-full text-center text-[11px] font-semibold text-sky-700 hover:underline disabled:opacity-60 cursor-pointer"
+              >
+                {isSendingBillReset
+                  ? 'Mengirim link reset...'
+                  : `Kirim link atur/reset password ke ${BILL_ADMIN_EMAIL}`}
+              </button>
+            </form>
           </div>
         ) : activeTab === 'vendor' ? (
           <VendorSettlementTab
@@ -4417,6 +4666,125 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   <span>{isAuthenticatingOwner ? 'Memverifikasi...' : 'Buka Mode Owner'}</span>
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Atur / Ubah Password Login Admin HP (Firebase Email/Password) */}
+      {showBillSetupModal && billAdminUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bill-setup-pass-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-200 text-[#0996F5] flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 id="bill-setup-pass-title" className="text-base font-extrabold text-slate-900">
+                    {hasBillPasswordProvider(billAdminUser)
+                      ? 'Ubah Password Login HP'
+                      : 'Atur Password Login Admin'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 font-mono">{BILL_ADMIN_EMAIL}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBillSetupModal(false)}
+                aria-label="Tutup modal atur password"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11.5px] text-amber-900 leading-relaxed">
+              Password ini dipakai untuk masuk sinkron pembukuan di HP lain tanpa popup Google. Pastikan fitur{' '}
+              <strong>Email/Password</strong> sudah di-<strong>Enable</strong> di Firebase Console project{' '}
+              <span className="font-mono font-bold">analog-mason-183d0</span>.
+            </div>
+
+            <form onSubmit={handleSetBillAdminPassword} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Password Baru (minimal 6 karakter)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showBillSetupPassword ? 'text' : 'password'}
+                    value={billSetupPassword}
+                    onChange={(e) => {
+                      setBillSetupPassword(e.target.value);
+                      if (billSetupError) setBillSetupError(null);
+                    }}
+                    placeholder="Masukkan password baru"
+                    className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowBillSetupPassword((p) => !p)}
+                    aria-label={showBillSetupPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showBillSetupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Ulangi Password Baru
+                </label>
+                <input
+                  type={showBillSetupPassword ? 'text' : 'password'}
+                  value={billSetupConfirm}
+                  onChange={(e) => {
+                    setBillSetupConfirm(e.target.value);
+                    if (billSetupError) setBillSetupError(null);
+                  }}
+                  placeholder="Ketik ulang password baru"
+                  className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                />
+              </div>
+
+              {billSetupError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{billSetupError}</span>
+                  </div>
+                  {billSetupError.includes('Email/Password belum diaktifkan') && (
+                    <a
+                      href={FIREBASE_PROVIDERS_CONSOLE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-[11px] font-bold text-red-800 hover:bg-red-100"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Aktifkan Email/Password di Firebase Console</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSettingBillPass}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isSettingBillPass ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-sky-300" />
+                )}
+                <span>{isSettingBillPass ? 'Menyimpan...' : 'Aktifkan Password Admin'}</span>
+              </button>
             </form>
           </div>
         </div>

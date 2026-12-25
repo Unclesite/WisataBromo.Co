@@ -1,19 +1,26 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   Auth,
+  EmailAuthProvider,
   GoogleAuthProvider,
   browserLocalPersistence,
   browserPopupRedirectResolver,
   getAuth,
   initializeAuth,
+  linkWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, Firestore } from 'firebase/firestore';
 
 export const BILL_FIREBASE_APP_NAME = 'wisatabromo-bill-sync';
 export const BILL_ADMIN_EMAIL = 'wisatabromo.co@gmail.com';
+export const FIREBASE_PROVIDERS_CONSOLE_URL =
+  'https://console.firebase.google.com/project/analog-mason-183d0/authentication/providers';
 
 export const billFirebaseConfig = {
   projectId: 'analog-mason-183d0',
@@ -161,6 +168,48 @@ export function isAuthorizedBillAdmin(user: User | null): boolean {
   return user.email.toLowerCase() === BILL_ADMIN_EMAIL.toLowerCase();
 }
 
+export function hasBillPasswordProvider(user: User | null): boolean {
+  if (!user) return false;
+  return user.providerData.some((p) => p.providerId === 'password');
+}
+
+export function formatBillAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Login Email/Password belum diaktifkan di Firebase Console (project analog-mason-183d0 → Authentication → Sign-in method → Email/Password → Enable).';
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return `Password salah atau belum diatur untuk ${BILL_ADMIN_EMAIL}. Login Google sekali lalu klik "Atur Password HP" untuk mengaktifkan login tanpa popup.`;
+    case 'auth/user-not-found':
+      return `Akun ${BILL_ADMIN_EMAIL} belum memiliki password login. Login Google sekali lalu atur password di tombol "Atur Password HP".`;
+    case 'auth/popup-closed-by-user':
+      return 'Popup login Google ditutup sebelum selesai (sering terjadi di browser HP). Silakan gunakan login Email & Password di bawah agar bisa masuk tanpa popup.';
+    case 'auth/popup-blocked':
+      return 'Popup login Google diblokir oleh browser. Izinkan popup atau gunakan login Email & Password di bawah.';
+    case 'auth/cancelled-popup-request':
+      return 'Permintaan popup Google dibatalkan. Silakan coba lagi atau gunakan login Email & Password di bawah.';
+    case 'auth/unauthorized-domain':
+      return 'Domain ini belum masuk daftar Authorized Domains di Firebase Console (project analog-mason-183d0 → Authentication → Settings → Authorized domains).';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.';
+    case 'auth/weak-password':
+      return 'Password minimal 6 karakter.';
+    case 'auth/requires-recent-login':
+      return 'Demi keamanan, silakan login ulang dengan Google terlebih dahulu sebelum menyimpan/mengubah password.';
+    case 'auth/provider-already-linked':
+      return 'Password sudah terhubung ke akun ini.';
+    case 'auth/network-request-failed':
+      return 'Koneksi internet bermasalah. Periksa jaringan lalu coba lagi.';
+    default:
+      return error instanceof Error ? error.message : 'Gagal masuk ke pembukuan Firebase.';
+  }
+}
+
 export async function signInBillAdminWithGoogle(options?: {
   forceConsent?: boolean;
 }): Promise<{ user: User; accessToken: string | null }> {
@@ -172,21 +221,108 @@ export async function signInBillAdminWithGoogle(options?: {
     login_hint: BILL_ADMIN_EMAIL,
     prompt: options?.forceConsent ? 'consent' : 'select_account',
   });
-  const result = await signInWithPopup(billAuth, provider, browserPopupRedirectResolver);
-  const user = result.user;
-  if (!isAuthorizedBillAdmin(user)) {
-    clearGoogleWorkspaceAccessToken();
-    await signOut(billAuth);
-    throw new Error(
-      `Akun ${user.email || '(tidak diketahui)'} bukan admin resmi. Gunakan akun Google ${BILL_ADMIN_EMAIL}.`
-    );
+  try {
+    const result = await signInWithPopup(billAuth, provider, browserPopupRedirectResolver);
+    const user = result.user;
+    if (!isAuthorizedBillAdmin(user)) {
+      clearGoogleWorkspaceAccessToken();
+      await signOut(billAuth);
+      throw new Error(
+        `Akun ${user.email || '(tidak diketahui)'} bukan admin resmi. Gunakan akun Google ${BILL_ADMIN_EMAIL}.`
+      );
+    }
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken ?? null;
+    if (accessToken) {
+      setGoogleWorkspaceAccessToken(accessToken);
+    }
+    return { user, accessToken };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code) {
+      throw new Error(formatBillAuthError(err));
+    }
+    throw err;
   }
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const accessToken = credential?.accessToken ?? null;
-  if (accessToken) {
-    setGoogleWorkspaceAccessToken(accessToken);
+}
+
+export async function signInBillAdminWithPassword(password: string): Promise<{ user: User }> {
+  const cleanPassword = (password || '').trim();
+  if (!cleanPassword) {
+    throw new Error('Masukkan password admin pembukuan terlebih dahulu.');
   }
-  return { user, accessToken };
+  try {
+    const result = await signInWithEmailAndPassword(billAuth, BILL_ADMIN_EMAIL, cleanPassword);
+    if (!isAuthorizedBillAdmin(result.user)) {
+      await signOut(billAuth);
+      throw new Error(`Akses ditolak. Gunakan akun ${BILL_ADMIN_EMAIL}.`);
+    }
+    return { user: result.user };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code) {
+      throw new Error(formatBillAuthError(err));
+    }
+    throw err;
+  }
+}
+
+export async function setOrLinkBillAdminPassword(newPassword: string): Promise<void> {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    throw new Error(`Login sebagai ${BILL_ADMIN_EMAIL} terlebih dahulu untuk mengatur password HP.`);
+  }
+  const cleanPassword = (newPassword || '').trim();
+  if (cleanPassword.length < 6) {
+    throw new Error('Password minimal 6 karakter.');
+  }
+
+  try {
+    if (hasBillPasswordProvider(user)) {
+      await updatePassword(user, cleanPassword);
+    } else {
+      const cred = EmailAuthProvider.credential(BILL_ADMIN_EMAIL, cleanPassword);
+      await linkWithCredential(user, cred);
+    }
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/provider-already-linked') {
+      try {
+        await updatePassword(user, cleanPassword);
+        return;
+      } catch (updateErr) {
+        throw new Error(formatBillAuthError(updateErr));
+      }
+    }
+    if (code) {
+      throw new Error(formatBillAuthError(err));
+    }
+    throw err;
+  }
+}
+
+export async function sendBillAdminPasswordResetEmail(): Promise<void> {
+  try {
+    await sendPasswordResetEmail(billAuth, BILL_ADMIN_EMAIL);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code) {
+      throw new Error(formatBillAuthError(err));
+    }
+    throw err;
+  }
 }
 
 export async function connectGoogleWorkspaceWithConsent(): Promise<{
