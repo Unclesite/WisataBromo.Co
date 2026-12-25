@@ -17,6 +17,7 @@ import {
   billDb,
   BillOperationType,
   buildBillFirestoreErrorInfo,
+  ensureFreshBillAdminToken,
   handleBillFirestoreError,
   isAuthorizedBillAdmin,
 } from './billFirebase';
@@ -519,11 +520,16 @@ function assertBillAdmin() {
   return user;
 }
 
+function extractFirestoreCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const c = String((error as { code?: unknown }).code || '').trim();
+    if (c) return c;
+  }
+  return 'unknown';
+}
+
 function isPermissionDeniedError(error: unknown): boolean {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code || '')
-      : '';
+  const code = extractFirestoreCode(error);
   const msg = error instanceof Error ? error.message : String(error || '');
   return (
     code === 'permission-denied' ||
@@ -531,15 +537,64 @@ function isPermissionDeniedError(error: unknown): boolean {
   );
 }
 
-function compactTripTimeForBill(raw: string): string {
-  const stripped = (raw || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
-  const base = stripped || '23.00 WIB';
-  return base.slice(0, 20);
+export function sanitizeBillDocId(raw: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 128);
+}
+
+export function normalizeTripTimeHHMM(raw: string, fallback = '23:00'): string {
+  const text = (raw || '').trim();
+  const safeFallback = /^\d{2}:\d{2}$/.test(fallback) ? fallback : '23:00';
+  if (!text) return safeFallback;
+
+  // Handle 12-hour AM/PM strings such as "11:00 PM WIB" or "5:00 AM WIB"
+  const ampmMatch = text.match(/\b(\d{1,2})[:.](\d{2})\s*(AM|PM)\b/i);
+  if (ampmMatch) {
+    let h = parseInt(ampmMatch[1], 10);
+    const m = parseInt(ampmMatch[2], 10);
+    const mer = ampmMatch[3].toUpperCase();
+    if (mer === 'PM' && h < 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+  }
+
+  // Handle 24-hour strings such as "23.00 WIB (Malam H-1)", "10.00 - 11.00 WIB", "03:00"
+  const match24 = text.match(/\b(\d{1,2})[:.](\d{2})\b/);
+  if (match24) {
+    const h = parseInt(match24[1], 10);
+    const m = parseInt(match24[2], 10);
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+  }
+
+  return safeFallback;
+}
+
+export function normalizeIsoDateOrEmpty(raw?: string): string {
+  const clean = (raw || '').trim().slice(0, 40);
+  if (!clean) return '';
+  const isoPrefix = clean.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoPrefix) return isoPrefix[1];
+  const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, '0');
+    const mm = dmy[2].padStart(2, '0');
+    return `${dmy[3]}-${mm}-${dd}`;
+  }
+  return '';
 }
 
 function formatBillPermissionError(error: unknown, path: string): string {
   const info = buildBillFirestoreErrorInfo(error, BillOperationType.WRITE, path);
-  console.error('Bill Firestore Permission Error:', JSON.stringify(info));
+  const code = extractFirestoreCode(error);
+  console.error('Bill Firestore Permission Error:', JSON.stringify({ code, ...info }));
   const providers = (info.authInfo.providerInfo || [])
     .map((p) => p.providerId)
     .filter(Boolean)
@@ -549,16 +604,21 @@ function formatBillPermissionError(error: unknown, path: string): string {
       ? 'BELUM terverifikasi (emailVerified: false)'
       : 'terverifikasi';
   return (
-    `Gagal menyimpan ke pembukuan karena izin Firestore ditolak (${path}). ` +
-    `Akun aktif: ${info.authInfo.email || '-'} (${verifiedText}, provider: ${providers || '-'}). ` +
-    `Coba keluar lalu klik "Login Google Admin" ulang. Jika masih ditolak, periksa Firestore Rules di project analog-mason-183d0 untuk koleksi reconciliations & public_invoices (terutama izin create untuk akun admin & status LUNAS).`
+    `Gagal menyimpan ke pembukuan (${code}: ${info.error}). ` +
+    `Path: ${path}. UID: ${info.authInfo.userId || '-'} | Email: ${info.authInfo.email || '-'} (${verifiedText}, provider: ${providers || '-'}). ` +
+    `Coba keluar lalu klik "Login Google Admin" ulang atau periksa Firestore Rules di analog-mason-183d0.`
   );
 }
 
 export async function saveKwitansiToBill(
   input: SaveKwitansiToBillInput
 ): Promise<SaveKwitansiToBillResult> {
-  const user = assertBillAdmin();
+  const { user, emailVerified } = await ensureFreshBillAdminToken();
+  if (!emailVerified) {
+    throw new Error(
+      `Email akun (${user.email || user.uid}) belum terverifikasi (emailVerified: false). Klik "Kirim Email Verifikasi" atau login ulang dengan Google Admin.`
+    );
+  }
 
   const { formData, packageTitle, paxCount } = input;
   const totals = computeKwitansiTotals(formData);
@@ -568,7 +628,10 @@ export async function saveKwitansiToBill(
   const safeReceiptNumber = clampStr(formData.receiptNumber, 64) || `KWT-${Date.now()}`;
   const safePackageTitle = clampStr(packageTitle, 140) || 'Paket Wisata Bromo';
   const combinedTitle = clampStr(`${safePackageTitle} - ${safeCustomerName}`, 200);
-  const safeTripDate = clampStr(formData.tripDate, 20) || formData.receiptDate || '';
+  const safeTripDate =
+    normalizeIsoDateOrEmpty(formData.tripDate) ||
+    normalizeIsoDateOrEmpty(formData.receiptDate) ||
+    getTodayIsoDate();
   const safeTripEndDate = safeTripDate;
   const safeTripOrigin = clampStr(formData.pickupLocation, 140) || 'Kota Malang';
   const homeSchedule = safeTripDate
@@ -584,18 +647,13 @@ export async function saveKwitansiToBill(
         'id'
       )
     : null;
-  const defaultScheduleTime = homeSchedule?.pickupTime
-    ? formData.tripDateType === 'panorama'
-      ? `${homeSchedule.pickupTime} (Panorama)`
-      : homeSchedule.pickupDateStr && homeSchedule.pickupDateStr !== safeTripDate
-      ? `${homeSchedule.pickupTime} (Malam H-1)`
-      : `${homeSchedule.pickupTime} (Dini Hari)`
-    : formData.tripDateType === 'panorama'
-    ? '11.00 WIB (Panorama)'
-    : '23.00 WIB (Malam H-1)';
-  const safeTripTime = clampStr(input.tripTimeOverride, 60) || defaultScheduleTime;
+  const fallbackHHMM = formData.tripDateType === 'panorama' ? '11:00' : '23:00';
+  const safeTripTime = normalizeTripTimeHHMM(
+    input.tripTimeOverride || homeSchedule?.pickupTime || '',
+    fallbackHHMM
+  ).slice(0, 20);
   const safeTripDestination = 'Gunung Bromo';
-  const safePaxCount = Math.max(1, Math.min(500, Math.round(Number(paxCount) || 1)));
+  const safePaxCount = Math.round(Math.max(1, Math.min(500, Number(paxCount) || 1)));
   const safeVendorName = clampStr(input.vendorName, 140);
   const safeVendorMode: BillVendorMode = input.vendorMode === 'itemized' ? 'itemized' : 'lump_sum';
   const safeVendorLumpSum = Math.max(0, Math.round(Number(input.vendorLumpSum) || 0));
@@ -613,8 +671,13 @@ export async function saveKwitansiToBill(
   const isPaidOff = paymentScheme === 'full_to_us';
   const paidOffMethod = isPaidOff ? 'transfer_to_us' : 'none';
   const paidOffAt = isPaidOff
-    ? clampStr(formData.paidOffAt, 32) || clampStr(formData.receiptDate, 20) || getTodayIsoDate()
+    ? (
+        normalizeIsoDateOrEmpty(formData.paidOffAt) ||
+        normalizeIsoDateOrEmpty(formData.receiptDate) ||
+        getTodayIsoDate()
+      ).slice(0, 40)
     : '';
+  const safeRescheduleFromDate = '';
 
   const totalVendor = safeVendorLumpSum;
   const netMargin = totalCustomer - totalVendor;
@@ -626,15 +689,21 @@ export async function saveKwitansiToBill(
     return clampStr(`${idx + 1}. ${desc} (${qty}x) — ${formatRupiah(subtotal)}`, 160);
   });
 
-  const reconciliationRef = input.existingReconciliationId
-    ? doc(billDb, 'reconciliations', input.existingReconciliationId)
+  const existingRecId = input.existingReconciliationId
+    ? sanitizeBillDocId(input.existingReconciliationId)
+    : '';
+  const reconciliationRef = existingRecId
+    ? doc(billDb, 'reconciliations', existingRecId)
     : doc(collection(billDb, 'reconciliations'));
 
   const reconciliationId = reconciliationRef.id;
+  const existingPubCode = input.existingPublicInvoiceCode
+    ? sanitizeBillDocId(input.existingPublicInvoiceCode).slice(0, 96)
+    : '';
   const publicInvoiceCode =
-    input.existingPublicInvoiceCode && /^[a-zA-Z0-9_-]{4,96}$/.test(input.existingPublicInvoiceCode)
-      ? input.existingPublicInvoiceCode
-      : generatePublicInvoiceCode(safeReceiptNumber);
+    existingPubCode && /^[a-zA-Z0-9_-]{4,96}$/.test(existingPubCode)
+      ? existingPubCode
+      : sanitizeBillDocId(generatePublicInvoiceCode(safeReceiptNumber)).slice(0, 96);
 
   const publicInvoiceRef = doc(billDb, 'public_invoices', publicInvoiceCode);
 
@@ -661,8 +730,8 @@ export async function saveKwitansiToBill(
     totalCustomer,
     totalVendor,
     netMargin,
-    itemCount: 1,
-    matchedCount: 1,
+    itemCount: Math.round(1),
+    matchedCount: Math.round(1),
     status: 'reconciled',
     sourceApp: 'wisatabromo_web',
     bookingStatus: 'active',
@@ -673,7 +742,7 @@ export async function saveKwitansiToBill(
     vendorSettledAt: '',
     cancelPolicy: 'none',
     refundAmount: 0,
-    rescheduleFromDate: '',
+    rescheduleFromDate: safeRescheduleFromDate,
     publicInvoiceCode,
     customerFileNames: [] as string[],
     vendorFileNames: [] as string[],
@@ -705,7 +774,7 @@ export async function saveKwitansiToBill(
     bookingStatus: 'active',
     cancelPolicy: 'none',
     refundAmount: 0,
-    rescheduleFromDate: '',
+    rescheduleFromDate: safeRescheduleFromDate,
     itemsSummary,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -735,9 +804,9 @@ export async function saveKwitansiToBill(
     }
 
     // Retry atomically using the original create-compatible payload:
-    // empty paidOffAt (matching initial schema) and compact tripTime (<= 20 chars)
+    // empty paidOffAt (matching initial schema) and strict HH:MM tripTime
     const fallbackPaidOffAt = '';
-    const fallbackTripTime = compactTripTimeForBill(safeTripTime);
+    const fallbackTripTime = normalizeTripTimeHHMM(safeTripTime, fallbackHHMM);
     const retryBatch = writeBatch(billDb);
     retryBatch.set(reconciliationRef, {
       ...reconciliationPayload,
@@ -889,12 +958,17 @@ export async function rescheduleBooking(
     newTripTime?: string;
   }
 ): Promise<void> {
-  assertBillAdmin();
-  const safeNewDate = clampStr(params.newTripDate, 20);
-  if (!safeNewDate) throw new Error('Tanggal trip baru wajib diisi.');
-  const safeEndDate = clampStr(params.newTripEndDate, 20) || safeNewDate;
-  const safeTime = clampStr(params.newTripTime, 60) || record.tripTime;
-  const oldDate = record.tripDate || '';
+  const { user, emailVerified } = await ensureFreshBillAdminToken();
+  if (!emailVerified) {
+    throw new Error(
+      `Email akun (${user.email || user.uid}) belum terverifikasi (emailVerified: false). Verifikasi email atau login ulang dengan Google Admin.`
+    );
+  }
+  const safeNewDate = normalizeIsoDateOrEmpty(params.newTripDate);
+  if (!safeNewDate) throw new Error('Tanggal trip baru wajib diisi (format YYYY-MM-DD).');
+  const safeEndDate = normalizeIsoDateOrEmpty(params.newTripEndDate) || safeNewDate;
+  const safeTime = normalizeTripTimeHHMM(params.newTripTime || record.tripTime || '23:00');
+  const oldDate = normalizeIsoDateOrEmpty(record.tripDate).slice(0, 40);
 
   const batch = writeBatch(billDb);
   const recRef = doc(billDb, 'reconciliations', record.id);
@@ -1169,7 +1243,12 @@ export function subscribeBillReconciliations(
   onError?: (errMsg: string) => void
 ): () => void {
   const path = 'reconciliations';
-  const q = query(collection(billDb, path), where('ownerId', '==', ownerUid), limit(250));
+  const cleanUid = (ownerUid || billAuth.currentUser?.uid || '').trim();
+  if (!cleanUid) {
+    if (onError) onError('UID akun admin belum tersedia. Silakan login ulang.');
+    return () => {};
+  }
+  const q = query(collection(billDb, path), where('ownerId', '==', cleanUid), limit(250));
 
   return onSnapshot(
     q,
@@ -1230,9 +1309,12 @@ export function subscribeBillReconciliations(
       onData(list);
     },
     (error) => {
+      const code = extractFirestoreCode(error);
       const info = buildBillFirestoreErrorInfo(error, BillOperationType.LIST, path);
-      console.error('Bill Firestore Error:', JSON.stringify(info));
-      if (onError) onError(info.error);
+      console.error('Bill Firestore Error:', JSON.stringify({ code, ...info }));
+      if (onError) {
+        onError(`${code}: ${info.error} (UID: ${cleanUid})`);
+      }
     }
   );
 }
@@ -1243,7 +1325,12 @@ export function subscribeBillExpenses(
   onError?: (errMsg: string) => void
 ): () => void {
   const path = 'expenses';
-  const q = query(collection(billDb, path), where('ownerId', '==', ownerUid), limit(250));
+  const cleanUid = (ownerUid || billAuth.currentUser?.uid || '').trim();
+  if (!cleanUid) {
+    if (onError) onError('UID akun admin belum tersedia. Silakan login ulang.');
+    return () => {};
+  }
+  const q = query(collection(billDb, path), where('ownerId', '==', cleanUid), limit(250));
 
   return onSnapshot(
     q,
@@ -1289,9 +1376,12 @@ export function subscribeBillExpenses(
       onData(list);
     },
     (error) => {
+      const code = extractFirestoreCode(error);
       const info = buildBillFirestoreErrorInfo(error, BillOperationType.LIST, path);
-      console.error('Bill Firestore Error:', JSON.stringify(info));
-      if (onError) onError(info.error);
+      console.error('Bill Firestore Error:', JSON.stringify({ code, ...info }));
+      if (onError) {
+        onError(`${code}: ${info.error} (UID: ${cleanUid})`);
+      }
     }
   );
 }

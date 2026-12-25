@@ -8,6 +8,7 @@ import {
   getAuth,
   initializeAuth,
   linkWithCredential,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -340,6 +341,43 @@ export async function sendBillAdminPasswordResetEmail(email?: string): Promise<v
     }
     throw err;
   }
+}
+
+export async function sendBillAdminVerificationEmail(): Promise<void> {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    throw new Error(`Login sebagai ${BILL_ADMIN_EMAIL} terlebih dahulu.`);
+  }
+  try {
+    await sendEmailVerification(user);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code) {
+      throw new Error(formatBillAuthError(err));
+    }
+    throw err;
+  }
+}
+
+export async function ensureFreshBillAdminToken(): Promise<{
+  user: User;
+  emailVerified: boolean;
+}> {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    throw new Error(
+      `Silakan login Google Admin (${BILL_ADMIN_EMAIL}) terlebih dahulu untuk sinkronisasi ke pembukuan.`
+    );
+  }
+  await user.getIdToken(true);
+  await user.reload().catch(() => {
+    // ignore reload error and keep token check result
+  });
+  const current = billAuth.currentUser || user;
+  return { user: current, emailVerified: Boolean(current.emailVerified) };
 }
 
 export async function connectGoogleWorkspaceWithConsent(): Promise<{

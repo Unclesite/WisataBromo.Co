@@ -60,9 +60,11 @@ import {
   billAuth,
   clearGoogleWorkspaceAccessToken,
   connectGoogleWorkspaceWithConsent,
+  ensureFreshBillAdminToken,
   hasBillPasswordProvider,
   isAuthorizedBillAdmin,
   sendBillAdminPasswordResetEmail,
+  sendBillAdminVerificationEmail,
   setOrLinkBillAdminPassword,
   signInBillAdminWithGoogle,
   signInBillAdminWithPassword,
@@ -548,6 +550,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [showBillPassword, setShowBillPassword] = useState(false);
   const [isSigningInBillPass, setIsSigningInBillPass] = useState(false);
   const [isSendingBillReset, setIsSendingBillReset] = useState(false);
+  const [isBillEmailUnverified, setIsBillEmailUnverified] = useState(false);
+  const [isSendingBillVerify, setIsSendingBillVerify] = useState(false);
   const [showBillSetupModal, setShowBillSetupModal] = useState(false);
   const [billSetupPassword, setBillSetupPassword] = useState('');
   const [billSetupConfirm, setBillSetupConfirm] = useState('');
@@ -624,33 +628,69 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     if (!isKwitansiUnlocked || !billAuthReady || !billAdminUid) {
       setSyncedRecords([]);
       setExpenses([]);
+      setIsBillEmailUnverified(false);
       return;
     }
-    const unsubReconciliations = subscribeBillReconciliations(
-      billAdminUid,
-      (records) => {
-        setSyncedRecords(records);
-      },
-      (errMsg) => {
-        setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
-      }
-    );
+
+    let cancelled = false;
+    let unsubReconciliations: (() => void) | null = null;
     let unsubExpenses: (() => void) | null = null;
-    if (isOwnerUnlocked) {
-      unsubExpenses = subscribeBillExpenses(
-        billAdminUid,
-        (expenseList) => {
-          setExpenses(expenseList);
-        },
-        (errMsg) => {
-          setBillError(`Gagal sinkronisasi daftar pengeluaran: ${errMsg}`);
+
+    const startListeners = async () => {
+      try {
+        const { user, emailVerified } = await ensureFreshBillAdminToken();
+        if (cancelled) return;
+
+        if (!emailVerified) {
+          setIsBillEmailUnverified(true);
+          setSyncedRecords([]);
+          setExpenses([]);
+          setBillError(
+            `Email akun (${user.email || user.uid}) belum terverifikasi (emailVerified: false). Klik "Kirim Email Verifikasi" atau login ulang dengan Google Admin agar data pembukuan & pengeluaran dapat dimuat. (UID: ${user.uid})`
+          );
+          return;
         }
-      );
-    } else {
-      setExpenses([]);
-    }
+
+        setIsBillEmailUnverified(false);
+        const verifiedUid = user.uid;
+
+        unsubReconciliations = subscribeBillReconciliations(
+          verifiedUid,
+          (records) => {
+            setSyncedRecords(records);
+          },
+          (errMsg) => {
+            setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
+          }
+        );
+
+        if (isOwnerUnlocked) {
+          unsubExpenses = subscribeBillExpenses(
+            verifiedUid,
+            (expenseList) => {
+              setExpenses(expenseList);
+            },
+            (errMsg) => {
+              setBillError(`Gagal sinkronisasi daftar pengeluaran: ${errMsg}`);
+            }
+          );
+        } else {
+          setExpenses([]);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setBillError(
+          `Gagal menyegarkan token login Firebase sebelum membaca pembukuan: ${msg} (UID: ${billAdminUid})`
+        );
+      }
+    };
+
+    void startListeners();
+
     return () => {
-      unsubReconciliations();
+      cancelled = true;
+      if (unsubReconciliations) unsubReconciliations();
       if (unsubExpenses) unsubExpenses();
     };
   }, [isKwitansiUnlocked, isOwnerUnlocked, billAuthReady, billAdminUid]);
@@ -1313,6 +1353,22 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       setBillError(err instanceof Error ? err.message : 'Gagal mengirim email reset password.');
     } finally {
       setIsSendingBillReset(false);
+    }
+  };
+
+  const handleSendBillEmailVerification = async () => {
+    setIsSendingBillVerify(true);
+    setBillError(null);
+    try {
+      await sendBillAdminVerificationEmail();
+      setExportFeedback({
+        type: 'success',
+        text: `Email verifikasi telah dikirim ke ${billAdminUser?.email || BILL_ADMIN_EMAIL}. Buka kotak masuk / spam, klik link verifikasi, lalu muat ulang halaman atau login ulang dengan Google.`,
+      });
+    } catch (err) {
+      setBillError(err instanceof Error ? err.message : 'Gagal mengirim email verifikasi.');
+    } finally {
+      setIsSendingBillVerify(false);
     }
   };
 
@@ -2239,7 +2295,12 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           Terhubung: {billAdminUser.email}
                         </div>
                         <div className="text-[11px] text-emerald-700">
-                          Real-time 2 arah aktif ({syncedRecords.length} data pembukuan)
+                          {isBillEmailUnverified
+                            ? 'Email belum terverifikasi — data belum dimuat'
+                            : `Real-time 2 arah aktif (${syncedRecords.length} data pembukuan)`}
+                        </div>
+                        <div className="text-[10px] font-mono text-emerald-800/80 truncate">
+                          UID: {billAdminUser.uid}
                         </div>
                       </div>
                     </div>
@@ -2276,6 +2337,33 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       )}
                     </div>
                   </div>
+
+                  {isBillEmailUnverified && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs text-amber-950">
+                      <p className="font-semibold leading-relaxed">
+                        Email akun <span className="font-mono">{billAdminUser.email}</span> belum terverifikasi (<span className="font-mono">emailVerified: false</span>). Verifikasi email atau login ulang dengan Google agar data pembukuan &amp; pengeluaran tampil normal.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleSendBillEmailVerification()}
+                          disabled={isSendingBillVerify}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-[11px] font-bold text-white cursor-pointer"
+                        >
+                          {isSendingBillVerify && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>{isSendingBillVerify ? 'Mengirim...' : 'Kirim Email Verifikasi'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleBillGoogleSignIn()}
+                          disabled={isSigningInBill}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white hover:bg-slate-50 border border-amber-300 text-[11px] font-bold text-amber-950 cursor-pointer"
+                        >
+                          <span>Login Ulang dengan Google</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {isOwnerUnlocked && (
                     <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2">
