@@ -29,7 +29,12 @@ import {
   formatRupiah,
 } from '../utils/kwitansiExport';
 import { calculateBromoTripSchedule } from '../utils/highSeasonCalendar';
-import { OFFICIAL_VENDORS, buildVendorDirectWaUrl } from '../data/vendorDirectory';
+import {
+  OFFICIAL_VENDORS,
+  buildApiWhatsAppUrl,
+  buildVendorDirectWaUrl,
+  normalizeWaDigits,
+} from '../data/vendorDirectory';
 import type { StoredBookingRecord } from './firestoreBookingService';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
@@ -258,12 +263,22 @@ export function buildPublicInvoiceUrl(publicInvoiceCode: string): string {
 }
 
 export function normalizeWhatsAppPhone(rawPhone: string): string {
-  const digits = (rawPhone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('00')) return digits.slice(2);
-  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
-  if (digits.startsWith('8')) return `62${digits}`;
-  return digits;
+  return normalizeWaDigits(rawPhone);
+}
+
+export function resolveCustomerPhone(
+  record: Pick<BillReconciliationRecord, 'customerPhone' | 'notes' | 'title'>
+): string {
+  const direct = (record.customerPhone || '').trim();
+  if (direct && normalizeWhatsAppPhone(direct).length >= 8) {
+    return direct;
+  }
+  const haystack = `${record.notes || ''} ${record.title || ''}`;
+  const match = haystack.match(/(?:\+?62|0)[\s\-().]?8[\d\s\-().]{7,15}/);
+  if (match && normalizeWhatsAppPhone(match[0]).length >= 9) {
+    return match[0].trim();
+  }
+  return direct;
 }
 
 export function formatPaidOffDateLabel(rawDate: string | undefined | null): string {
@@ -441,12 +456,10 @@ export function buildCustomerWhatsAppUrl(params: {
   lines.push(`Salam hangat,`);
   lines.push(`*WisataBromo.co — PT Global Travel Healing*`);
 
-  const encodedText = encodeURIComponent(lines.join('\n'));
-  return phone ? `https://wa.me/${phone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+  return buildApiWhatsAppUrl(phone, lines.join('\n'));
 }
 
-export function buildCustomerReminderWaUrl(record: BillReconciliationRecord): string {
-  const phone = normalizeWhatsAppPhone(record.customerPhone);
+export function buildCustomerReminderMessage(record: BillReconciliationRecord): string {
   const publicUrl = record.publicInvoiceCode
     ? buildCanonicalPublicInvoiceUrl(record.publicInvoiceCode)
     : '';
@@ -481,8 +494,15 @@ export function buildCustomerReminderWaUrl(record: BillReconciliationRecord): st
   lines.push(`Sampai bertemu di Gunung Bromo! 🌋`);
   lines.push(`*WisataBromo.co*`);
 
-  const encodedText = encodeURIComponent(lines.join('\n'));
-  return phone ? `https://wa.me/${phone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+  return lines.join('\n');
+}
+
+export function buildCustomerReminderWaUrl(
+  record: BillReconciliationRecord,
+  overridePhone?: string | null
+): string {
+  const phone = normalizeWhatsAppPhone(overridePhone || resolveCustomerPhone(record));
+  return buildApiWhatsAppUrl(phone, buildCustomerReminderMessage(record));
 }
 
 function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
@@ -542,10 +562,23 @@ function extractCustomInvoiceNote(rawNote?: string | null): string {
   ) {
     return '';
   }
-  return clean;
+
+  // Strip auto-appended web booking metadata tags so only genuine custom notes remain
+  const filteredParts = clean
+    .split('·')
+    .map((p) => p.trim())
+    .filter((p) => {
+      if (!p) return false;
+      if (/^dokumentasi\s*:\s*(ya|tidak)$/i.test(p)) return false;
+      if (/^(wni|wna(\s*:\s*\d+\s*pax)?)$/i.test(p)) return false;
+      if (/^bukti\s+tf\s*:/i.test(p)) return false;
+      return true;
+    });
+
+  return filteredParts.join(' · ').trim();
 }
 
-export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): string {
+export function buildVendorBriefingMessage(record: BillReconciliationRecord): string {
   const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(record);
   const isPaidOff = Boolean(record.customerPaidOff) || isFullTransferToUs || pelunasanLapangan <= 0;
 
@@ -555,15 +588,12 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
   const combinedText = `${titleLower} ${notesLower} ${timeLower}`;
 
   // Trip type (Open Trip / Private Trip)
-  const tripTypeLabel = titleLower.includes('open trip') || titleLower.includes('gabungan')
-    ? 'Open Trip'
-    : titleLower.includes('private') ||
-      titleLower.includes('long jeep') ||
-      titleLower.includes('vip') ||
-      titleLower.includes('sewa jeep') ||
-      titleLower.includes('charter')
-    ? 'Private Trip'
-    : 'Open Trip / Private Trip (pilih salah satu)';
+  const tripTypeLabel =
+    titleLower.includes('open trip') || titleLower.includes('gabungan')
+      ? 'Open Trip'
+      : titleLower.trim()
+      ? 'Private Trip'
+      : 'Open Trip / Private Trip';
 
   // Detect Panorama vs Sunrise
   const startCityKey = getCityKeyFromOrigin(record.tripOrigin, record.title);
@@ -613,18 +643,22 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
   );
   const wniWnaLabel = hasWna ? 'WNA' : 'WNI';
 
-  // Dokumentasi — infer from title/notes while respecting explicit "tanpa dokumentasi"
-  const explicitNoDoc = /tanpa dokumentasi|no doc|without doc|dokumentasi\s*:\s*tidak/i.test(
+  // Dokumentasi — matches invoice & package cards (Surabaya packages include documentation by default)
+  const explicitNoDoc = /tanpa dokumentasi|tanpa doc|no doc|without doc|dokumentasi\s*:\s*tidak/i.test(
     combinedText
   );
+  const isSurabayaIncludedDoc =
+    (titleLower.includes('surabaya') || /\bsby\b/.test(titleLower)) &&
+    (titleLower.includes('open trip') || titleLower.includes('private'));
   const hasDoc =
     !explicitNoDoc &&
-    /dokumentasi\s*:\s*ya|plus\s+foto|dokumentasi|fotografer|photographer|drone|foto\s*&\s*video|\bvip\b/i.test(
-      combinedText
-    );
+    (isSurabayaIncludedDoc ||
+      /dokumentasi\s*:\s*ya|plus\s+doc|plus\s+foto|dokumentasi|fotografer|photographer|drone|foto\s*&\s*video|\bvip\b/i.test(
+        combinedText
+      ));
   const dokumentasiLabel = hasDoc ? 'Ya' : 'Tidak';
 
-  // Custom note only (omit default legal receipt disclaimer)
+  // Custom note only (omit default legal disclaimer and auto-metadata tags)
   const customNote = extractCustomInvoiceNote(record.notes);
 
   // Tagih dilapangan: exact dot format e.g. 1.470.000, or "lunas agen"
@@ -632,11 +666,10 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
     ? 'lunas agen'
     : Math.round(pelunasanLapangan).toLocaleString('id-ID');
 
+  const resolvedCustomerWa = resolveCustomerPhone(record) || '-';
+
   const lines: string[] = [
-    `Kak, biar saya bisa kunci jadwal, bantu isi data singkat ini ya 🙏`,
-    '',
     tripTypeLabel,
-    '',
     `Periode Service: ${periodeServiceText}`,
   ];
 
@@ -648,10 +681,9 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
     lines.push(`Panorama : -`);
   }
 
-  lines.push('');
   lines.push(`Nama Peserta : ${record.customerName || '-'}`);
   lines.push(`Tempat Penjemputan : ${record.tripOrigin || '-'}`);
-  lines.push(`No WhatsApp : ${record.customerPhone || '-'}`);
+  lines.push(`No WhatsApp : ${resolvedCustomerWa}`);
   lines.push(`Jumlah peserta : ${record.paxCount || 1} Pax`);
   lines.push(`WNI/WNA : ${wniWnaLabel}`);
   lines.push(`Dokumentasi : ${dokumentasiLabel}`);
@@ -660,7 +692,14 @@ export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): stri
   }
   lines.push(`Tagih dilapangan : ${tagihLapanganText}`);
 
-  return buildVendorDirectWaUrl(record.vendorName, lines.join('\n'));
+  return lines.join('\n');
+}
+
+export function buildVendorBriefingWaUrl(
+  record: BillReconciliationRecord,
+  overridePhone?: string | null
+): string {
+  return buildVendorDirectWaUrl(record.vendorName, buildVendorBriefingMessage(record), overridePhone);
 }
 
 function assertBillAdmin() {
@@ -1527,6 +1566,24 @@ export async function updateBookingVendorInfo(
   }
 }
 
+export async function updateBookingCustomerPhone(
+  recordId: string,
+  customerPhone: string
+): Promise<void> {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) return;
+  const safePhone = clampStr(customerPhone, 40);
+  if (!safePhone) return;
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', recordId), {
+      customerPhone: safePhone,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Could not persist customerPhone to Firestore:', error);
+  }
+}
+
 // ============================================================================
 // EXPENSES COLLECTION (EXACT FIELD SCHEMA)
 // { ownerId, title, merchant, category, paymentMethod, expenseDate, amount,
@@ -1627,7 +1684,16 @@ export function subscribeBillReconciliations(
           title: String(d.title || ''),
           customerName: String(d.customerName || ''),
           customerPhone: String(
-            d.customerPhone || d.customerWhatsapp || d.whatsapp || d.phone || ''
+            d.customerPhone ||
+              d.whatsappNumber ||
+              d.customerWhatsapp ||
+              d.customer_phone ||
+              d.whatsapp ||
+              d.phoneNumber ||
+              d.phone ||
+              d.noWa ||
+              d.noHp ||
+              ''
           ),
           receiptNumber: String(d.receiptNumber || ''),
           vendorName: String(d.vendorName || ''),

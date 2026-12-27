@@ -102,6 +102,28 @@ function normalizeVendorKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+export function normalizeWaDigits(rawPhone?: string | null): string {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (!digits || digits.length < 8) return '';
+  if (digits.startsWith('00')) {
+    const stripped = digits.slice(2);
+    return stripped.length >= 8 ? stripped : '';
+  }
+  if (digits.startsWith('620')) return `62${digits.slice(3)}`;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+export function buildApiWhatsAppUrl(rawPhone: string | undefined | null, message: string): string {
+  const phone = normalizeWaDigits(rawPhone);
+  const encodedText = encodeURIComponent(message);
+  if (phone) {
+    return `https://api.whatsapp.com/send?phone=${phone}&text=${encodedText}`;
+  }
+  return `https://api.whatsapp.com/send?text=${encodedText}`;
+}
+
 export function findVendorContact(vendorName?: string | null): OfficialVendorContact | null {
   const clean = normalizeVendorKey(vendorName || '');
   if (!clean) return null;
@@ -111,10 +133,13 @@ export function findVendorContact(vendorName?: string | null): OfficialVendorCon
     if (normalizeVendorKey(v.name) === clean) return v;
   }
 
-  // 2. Partial match where full vendor name is contained in input or vice-versa
-  for (const v of OFFICIAL_VENDORS) {
-    const vNorm = normalizeVendorKey(v.name);
-    if (clean.includes(vNorm) || vNorm.includes(clean)) return v;
+  // 2. Partial match where full vendor name is contained in input or vice-versa (ignore bare area names)
+  const bareAreas = new Set(['malang', 'tosari', 'sukapura', 'surabaya', 'piknik', 'bromo', 'jeep']);
+  if (!bareAreas.has(clean)) {
+    for (const v of OFFICIAL_VENDORS) {
+      const vNorm = normalizeVendorKey(v.name);
+      if (clean.includes(vNorm) || vNorm.includes(clean)) return v;
+    }
   }
 
   // 3. Alias match
@@ -129,13 +154,24 @@ export function findVendorContact(vendorName?: string | null): OfficialVendorCon
   return null;
 }
 
-export function buildVendorDirectWaUrl(vendorName: string | undefined | null, message: string): string {
+export function resolveVendorWaDigits(vendorName?: string | null): string {
   const contact = findVendorContact(vendorName);
-  const encodedText = encodeURIComponent(message);
-  if (contact?.waDigits) {
-    return `https://wa.me/${contact.waDigits}?text=${encodedText}`;
+  if (contact?.waDigits) return contact.waDigits;
+  // Fallback: if vendorName contains an explicit phone number (e.g. "Pak Budi 0812-3456-7890")
+  const match = (vendorName || '').match(/(?:\+?62|0)[\s\-().]?8[\d\s\-().]{7,15}/);
+  if (match) {
+    return normalizeWaDigits(match[0]);
   }
-  return `https://wa.me/?text=${encodedText}`;
+  return '';
+}
+
+export function buildVendorDirectWaUrl(
+  vendorName: string | undefined | null,
+  message: string,
+  overridePhone?: string | null
+): string {
+  const digits = normalizeWaDigits(overridePhone) || resolveVendorWaDigits(vendorName);
+  return buildApiWhatsAppUrl(digits, message);
 }
 
 export function buildVendorQuickChatWaUrl(vendor: OfficialVendorContact): string {
@@ -144,7 +180,7 @@ export function buildVendorQuickChatWaUrl(vendor: OfficialVendorContact): string
     '',
     `Koordinasi operasional trip *WisataBromo.co*. Mohon info kesiapan armada & jadwal terbaru. Terima kasih! 🙏`,
   ];
-  return `https://wa.me/${vendor.waDigits}?text=${encodeURIComponent(lines.join('\n'))}`;
+  return buildApiWhatsAppUrl(vendor.waDigits, lines.join('\n'));
 }
 
 export function buildVendorSettlementWaUrl(params: {

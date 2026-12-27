@@ -4,25 +4,37 @@ import {
   BellRing,
   CalendarDays,
   CalendarPlus,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Loader2,
   MapPin,
   MessageCircle,
+  Phone,
   Search,
+  Send,
   Truck,
   Users,
   X,
 } from 'lucide-react';
 import {
   BillReconciliationRecord,
+  buildCustomerReminderMessage,
   buildCustomerReminderWaUrl,
+  buildVendorBriefingMessage,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
   extractStartCityLabel,
   formatPaidOffDateLabel,
   getKnownVendorNames,
+  isVendorBriefingSent,
   markVendorBriefingSent,
+  normalizeWhatsAppPhone,
+  resolveCustomerPhone,
+  updateBookingCustomerPhone,
+  updateBookingVendorInfo,
 } from '../../services/billSyncService';
 import {
   isWorkspaceAuthError,
@@ -30,7 +42,13 @@ import {
   syncAllActiveTripsToGoogleCalendar,
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
-import { findVendorContact } from '../../data/vendorDirectory';
+import {
+  OFFICIAL_VENDORS,
+  buildApiWhatsAppUrl,
+  findVendorContact,
+  normalizeWaDigits,
+  resolveVendorWaDigits,
+} from '../../data/vendorDirectory';
 import { formatRupiah } from '../../utils/kwitansiExport';
 import { VendorWaDirectoryCard } from './VendorWaDirectoryCard';
 
@@ -83,6 +101,60 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     null
   );
   const [calError, setCalError] = useState<string | null>(null);
+  const [waPreviewModal, setWaPreviewModal] = useState<{
+    mode: 'customer' | 'vendor';
+    record: BillReconciliationRecord;
+  } | null>(null);
+  const [manualPhoneInput, setManualPhoneInput] = useState('');
+  const [selectedVendorName, setSelectedVendorName] = useState('');
+  const [copiedModalText, setCopiedModalText] = useState(false);
+  const [localSentIds, setLocalSentIds] = useState<Record<string, boolean>>({});
+
+  const openWaModal = (mode: 'customer' | 'vendor', rec: BillReconciliationRecord) => {
+    setCopiedModalText(false);
+    setWaPreviewModal({ mode, record: rec });
+    if (mode === 'customer') {
+      setManualPhoneInput(resolveCustomerPhone(rec) || '');
+      setSelectedVendorName('');
+    } else {
+      const matched = findVendorContact(rec.vendorName);
+      setSelectedVendorName(matched?.name || rec.vendorName || '');
+      setManualPhoneInput(matched?.phoneDisplay || resolveVendorWaDigits(rec.vendorName) || '');
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedModalText(true);
+      setTimeout(() => setCopiedModalText(false), 2000);
+      onFeedback(`Format pesan ${label} berhasil disalin ke clipboard.`);
+    } catch {
+      onFeedback(`Gagal menyalin otomatis. Silakan salin manual dari kotak teks.`);
+    }
+  };
+
+  const handleVendorSentMark = async (rec: BillReconciliationRecord, vendorNameToSave?: string) => {
+    setLocalSentIds((prev) => ({ ...prev, [rec.id]: true }));
+    if (
+      vendorNameToSave &&
+      vendorNameToSave.trim() &&
+      vendorNameToSave.trim().toLowerCase() !== (rec.vendorName || '').trim().toLowerCase() &&
+      rec.status !== 'finalized' &&
+      rec.bookingStatus !== 'cancelled'
+    ) {
+      try {
+        await updateBookingVendorInfo(rec, {
+          vendorName: vendorNameToSave.trim(),
+          vendorLumpSum: rec.vendorLumpSum || rec.totalVendor || 0,
+        });
+      } catch {
+        // Ignore vendor save error if locked
+      }
+    }
+    await markVendorBriefingSent(rec, true);
+    onFeedback(`"${rec.customerName || rec.receiptNumber}" ditandai: Sudah Kirim ke Vendor.`);
+  };
 
   const vendorOptions = useMemo(() => getKnownVendorNames(records), [records]);
 
@@ -246,8 +318,13 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
   const renderTripCard = (rec: BillReconciliationRecord, diff: number) => {
     const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(rec);
     const isPaidOff = rec.customerPaidOff || isFullTransferToUs;
-    const customerWaUrl = buildCustomerReminderWaUrl(rec);
-    const vendorWaUrl = buildVendorBriefingWaUrl(rec);
+    const resolvedCustomerWa = resolveCustomerPhone(rec);
+    const customerDigits = normalizeWhatsAppPhone(resolvedCustomerWa);
+    const vendorContact = findVendorContact(rec.vendorName);
+    const vendorDigits = resolveVendorWaDigits(rec.vendorName);
+    const isSentToVendor = Boolean(localSentIds[rec.id]) || isVendorBriefingSent(rec);
+    const customerWaUrl = buildCustomerReminderWaUrl(rec, customerDigits);
+    const vendorWaUrl = buildVendorBriefingWaUrl(rec, vendorDigits);
     const isSyncingCal = syncingCalId === rec.id;
     const dayBadge =
       diff === 0
@@ -264,7 +341,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4"
       >
         <div className="space-y-2 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-extrabold tracking-wide ${dayBadge.cls}`}
             >
@@ -280,6 +357,16 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
                 Sisa Tagihan: {formatRupiah(pelunasanLapangan)}
               </span>
             )}
+            {isSentToVendor ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold">
+                <Send className="w-2.5 h-2.5" />
+                Sudah Kirim ke Vendor
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-semibold">
+                Belum Kirim ke Vendor
+              </span>
+            )}
             {rec.bookingStatus === 'rescheduled' && (
               <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-700 text-[10.5px] font-bold">
                 Rescheduled
@@ -291,8 +378,20 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
           </div>
 
           <div>
-            <div className="text-sm font-bold text-slate-900">
-              {rec.customerName || 'Customer WisataBromo.co'}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-900">
+                {rec.customerName || 'Customer WisataBromo.co'}
+              </span>
+              {customerDigits ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                  <Phone className="w-3 h-3 text-emerald-600" />
+                  <span>{resolvedCustomerWa}</span>
+                </span>
+              ) : (
+                <span className="text-[10.5px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                  No. WA Tamu belum diisi
+                </span>
+              )}
             </div>
             <div className="text-xs font-medium text-slate-600 mt-0.5">{rec.title || '-'}</div>
           </div>
@@ -321,52 +420,93 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
                 <Truck className="w-3.5 h-3.5 text-slate-400" />
                 <span>
                   Vendor: {rec.vendorName || 'Belum diisi'}
-                  {(() => {
-                    const vc = findVendorContact(rec.vendorName);
-                    return vc ? (
-                      <span className="ml-1 font-mono text-[10.5px] font-semibold text-emerald-700">
-                        ({vc.phoneDisplay})
-                      </span>
-                    ) : null;
-                  })()}
+                  {vendorContact ? (
+                    <span className="ml-1 font-mono text-[10.5px] font-semibold text-emerald-700">
+                      ({vendorContact.phoneDisplay})
+                    </span>
+                  ) : null}
                 </span>
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          <a
-            href={customerWaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white whitespace-nowrap transition-colors"
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>WA Customer</span>
-          </a>
-
-          {isOwnerUnlocked && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {customerDigits ? (
             <a
-              href={vendorWaUrl}
+              href={customerWaUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => void markVendorBriefingSent(rec, true)}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-semibold text-white whitespace-nowrap transition-colors"
-              title={
-                findVendorContact(rec.vendorName)
-                  ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
-                  : 'Kirim briefing WA ke vendor / driver'
-              }
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white whitespace-nowrap transition-colors"
+              title={`Kirim pengingat WA ke ${resolvedCustomerWa}`}
             >
-              <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-              <span>
-                {findVendorContact(rec.vendorName)
-                  ? `WA ${findVendorContact(rec.vendorName)?.name}`
-                  : 'WA Vendor'}
-              </span>
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>WA Customer</span>
             </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openWaModal('customer', rec)}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+              title="Isi nomor WA tamu lalu kirim pengingat"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>WA Customer</span>
+            </button>
           )}
+
+          {isOwnerUnlocked &&
+            (vendorDigits ? (
+              <a
+                href={vendorWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => void handleVendorSentMark(rec)}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap transition-colors ${
+                  isSentToVendor
+                    ? 'bg-teal-700 hover:bg-teal-800'
+                    : 'bg-[#071A2B] hover:bg-[#0f2c47]'
+                }`}
+                title={
+                  vendorContact
+                    ? `Kirim WA langsung ke ${vendorContact.name} (${vendorContact.phoneDisplay})`
+                    : `Kirim briefing WA ke vendor (${vendorDigits})`
+                }
+              >
+                {isSentToVendor ? (
+                  <Check className="w-3.5 h-3.5 text-teal-200 shrink-0" />
+                ) : (
+                  <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                )}
+                <span>
+                  {vendorContact
+                    ? `WA ${vendorContact.name}${isSentToVendor ? ' ✓' : ''}`
+                    : isSentToVendor
+                    ? 'WA Vendor ✓'
+                    : 'WA Vendor'}
+                </span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openWaModal('vendor', rec)}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                title="Pilih vendor tujuan & kirim format briefing WA"
+              >
+                <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span>Pilih &amp; WA Vendor</span>
+              </button>
+            ))}
+
+          <button
+            type="button"
+            onClick={() => openWaModal(isOwnerUnlocked ? 'vendor' : 'customer', rec)}
+            className="inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
+            title="Lihat & salin teks format WA Customer / Vendor"
+          >
+            <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <span className="hidden sm:inline">Format WA</span>
+          </button>
 
           <button
             type="button"
@@ -703,6 +843,194 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
           </div>
         </div>
       )}
+      {/* WA Quick Send & Format Preview Modal */}
+      {waPreviewModal && (() => {
+        const { mode, record } = waPreviewModal;
+        const messageText =
+          mode === 'vendor'
+            ? buildVendorBriefingMessage(record)
+            : buildCustomerReminderMessage(record);
+        const targetDigits = normalizeWaDigits(manualPhoneInput);
+        const directUrl = buildApiWhatsAppUrl(targetDigits, messageText);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Kirim & Salin Format WhatsApp"
+          >
+            <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  {mode === 'vendor' ? (
+                    <Truck className="w-4 h-4 text-[#071A2B]" />
+                  ) : (
+                    <MessageCircle className="w-4 h-4 text-emerald-600" />
+                  )}
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {mode === 'vendor' ? 'Kirim Format WA Vendor' : 'Kirim Pengingat WA Customer'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWaPreviewModal(null)}
+                  aria-label="Tutup"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto">
+                {/* Switcher between Customer & Vendor preview when Owner unlocked */}
+                {isOwnerUnlocked && (
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => openWaModal('customer', record)}
+                      className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        mode === 'customer'
+                          ? 'bg-white text-emerald-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Format WA Customer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openWaModal('vendor', record)}
+                      className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        mode === 'vendor'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Format WA Vendor
+                    </button>
+                  </div>
+                )}
+
+                {mode === 'vendor' ? (
+                  <div className="space-y-2.5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      Pilih Vendor Tujuan (11 Mitra Resmi)
+                    </label>
+                    <select
+                      value={selectedVendorName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedVendorName(val);
+                        const match = findVendorContact(val);
+                        if (match) setManualPhoneInput(match.phoneDisplay);
+                      }}
+                      className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-[#0996F5] focus:outline-none"
+                    >
+                      <option value="">-- Pilih Vendor atau isi nomor manual di bawah --</option>
+                      {OFFICIAL_VENDORS.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.area}) — {v.phoneDisplay}
+                        </option>
+                      ))}
+                    </select>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Nomor WhatsApp Vendor Tujuan
+                      </label>
+                      <input
+                        type="tel"
+                        value={manualPhoneInput}
+                        onChange={(e) => setManualPhoneInput(e.target.value)}
+                        placeholder="Contoh: 0812-3030-9032"
+                        className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-mono text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Nomor WhatsApp Customer Tujuan
+                    </label>
+                    <input
+                      type="tel"
+                      value={manualPhoneInput}
+                      onChange={(e) => setManualPhoneInput(e.target.value)}
+                      placeholder="Contoh: 081234567890"
+                      className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-mono text-slate-900 focus:border-[#0996F5] focus:outline-none"
+                    />
+                    {!targetDigits && (
+                      <p className="text-[11px] text-amber-700 mt-1">
+                        Isi nomor WA tamu (min. 8 digit) agar WhatsApp langsung membuka chat tujuan.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      Pratinjau Pesan WhatsApp
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(messageText, mode === 'vendor' ? 'WA Vendor' : 'WA Customer')
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      {copiedModalText ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3 text-slate-500" />
+                      )}
+                      <span>{copiedModalText ? 'Tersalin!' : 'Salin Teks'}</span>
+                    </button>
+                  </div>
+                  <pre className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11.5px] leading-relaxed text-slate-800 whitespace-pre-wrap font-sans max-h-60 overflow-y-auto">
+                    {messageText}
+                  </pre>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWaPreviewModal(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <a
+                  href={directUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    if (mode === 'customer' && targetDigits && manualPhoneInput.trim()) {
+                      void updateBookingCustomerPhone(record.id, manualPhoneInput.trim());
+                    }
+                    if (mode === 'vendor') {
+                      void handleVendorSentMark(record, selectedVendorName);
+                    }
+                    setWaPreviewModal(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white transition-colors ${
+                    mode === 'vendor'
+                      ? 'bg-[#071A2B] hover:bg-[#0f2c47]'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>
+                    {targetDigits
+                      ? `Buka WhatsApp (+${targetDigits})`
+                      : 'Buka WhatsApp (Pilih Kontak)'}
+                  </span>
+                </a>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

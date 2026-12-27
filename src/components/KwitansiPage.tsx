@@ -80,6 +80,8 @@ import {
   buildCustomerWhatsAppUrl,
   buildPublicInvoiceUrl,
   formatPaidOffDateLabel,
+  normalizeWhatsAppPhone,
+  resolveCustomerPhone,
   saveKwitansiToBill,
   subscribeBillExpenses,
   subscribeBillReconciliations,
@@ -575,6 +577,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [autoSyncOnDownload, setAutoSyncOnDownload] = useState(true);
   const [showSyncedList, setShowSyncedList] = useState(false);
   const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
+  const [webBookingsList, setWebBookingsList] = useState<StoredBookingRecord[]>([]);
   const [expenses, setExpenses] = useState<BillExpenseRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'kwitansi' | 'vendor' | 'reminder' | 'accounting'>(
     'kwitansi'
@@ -736,6 +739,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     const unsubscribe = listenToBookingsRealtime(
       async (webBookings: StoredBookingRecord[]) => {
         if (cancelled) return;
+        setWebBookingsList(webBookings);
         const eligible = webBookings.filter(
           (b) =>
             (b.status === 'DP_SUBMITTED' || b.status === 'VERIFIED') &&
@@ -984,13 +988,55 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     };
   }, [isKwitansiUnlocked, activeTab]);
 
+  const enrichedSyncedRecords = useMemo(() => {
+    if (webBookingsList.length === 0) return syncedRecords;
+
+    const byCode = new Map<string, string>();
+    const byNameDate = new Map<string, string>();
+    const byName = new Map<string, string>();
+
+    for (const b of webBookingsList) {
+      const phone = (b.whatsappNumber || '').trim();
+      if (!phone || normalizeWhatsAppPhone(phone).length < 8) continue;
+      const code = (b.bookingCode || '').trim().toUpperCase();
+      if (code) {
+        byCode.set(code, phone);
+        byCode.set(code.startsWith('KWT-') ? code : `KWT-${code}`, phone);
+      }
+      const cleanName = (b.fullName || '').trim().toLowerCase();
+      const cleanDate = (b.tripDate || '').trim().split('T')[0];
+      if (cleanName && cleanDate) {
+        byNameDate.set(`${cleanName}|${cleanDate}`, phone);
+      }
+      if (cleanName && !byName.has(cleanName)) {
+        byName.set(cleanName, phone);
+      }
+    }
+
+    return syncedRecords.map((rec) => {
+      const existing = resolveCustomerPhone(rec);
+      if (existing && normalizeWhatsAppPhone(existing).length >= 8) {
+        return existing === rec.customerPhone ? rec : { ...rec, customerPhone: existing };
+      }
+      const receiptKey = (rec.receiptNumber || '').trim().toUpperCase();
+      const nameKey = (rec.customerName || '').trim().toLowerCase();
+      const dateKey = (rec.tripDate || '').trim().split('T')[0];
+      const matchedPhone =
+        (receiptKey ? byCode.get(receiptKey) : '') ||
+        (nameKey && dateKey ? byNameDate.get(`${nameKey}|${dateKey}`) : '') ||
+        (nameKey ? byName.get(nameKey) : '') ||
+        '';
+      return matchedPhone ? { ...rec, customerPhone: matchedPhone } : rec;
+    });
+  }, [syncedRecords, webBookingsList]);
+
   const unsettledVendorCount = useMemo(
-    () => syncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
-    [syncedRecords]
+    () => enrichedSyncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
+    [enrichedSyncedRecords]
   );
   const urgentReminderCount = useMemo(
-    () => countUrgentReminders(syncedRecords),
-    [syncedRecords]
+    () => countUrgentReminders(enrichedSyncedRecords),
+    [enrichedSyncedRecords]
   );
 
   const totals = useMemo(() => computeKwitansiTotals(formData), [formData]);
@@ -4746,7 +4792,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         {/* Tab 1 Operational Transactions List with Quick Actions */}
         {billAdminUser && (
           <BookingOperationsTable
-            records={syncedRecords}
+            records={enrichedSyncedRecords}
             activeReconciliationId={activeSyncMeta?.reconciliationId ?? null}
             isOwnerUnlocked={isOwnerUnlocked}
             workspaceAccessToken={workspaceAccessToken}
@@ -4949,12 +4995,12 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           </div>
         ) : activeTab === 'vendor' ? (
           <VendorSettlementTab
-            records={syncedRecords}
+            records={enrichedSyncedRecords}
             onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
           />
         ) : activeTab === 'reminder' ? (
           <ReminderScheduleTab
-            records={syncedRecords}
+            records={enrichedSyncedRecords}
             isOwnerUnlocked={isOwnerUnlocked}
             workspaceAccessToken={workspaceAccessToken}
             isConnectingWorkspace={isConnectingWorkspace}
@@ -4963,7 +5009,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           />
         ) : (
           <AccountingLedgerTab
-            records={syncedRecords}
+            records={enrichedSyncedRecords}
             expenses={expenses}
             workspaceAccessToken={workspaceAccessToken}
             isConnectingWorkspace={isConnectingWorkspace}
