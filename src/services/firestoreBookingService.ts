@@ -391,6 +391,13 @@ export const getBookingFromFirestore = async (bookingCode: string): Promise<Stor
  * (Restricted to authenticated Admins by Security Rules)
  */
 export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord[]> => {
+  try {
+    if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+  } catch {
+    // ignore authStateReady error
+  }
   if (!isWebBookingAdminUser(auth.currentUser)) {
     return getStoredBookingsFromDb();
   }
@@ -532,22 +539,43 @@ export const syncKwitansiToAdminBooking = async (params: {
 
     if (snap.exists()) {
       const existingData = snap.data() as StoredBookingRecord;
+      const isWebAdmin = isWebBookingAdminUser(auth.currentUser);
       // Preserve higher VERIFIED status if already verified; otherwise reflect DP_SUBMITTED / VERIFIED
       const nextStatus: 'DP_SUBMITTED' | 'VERIFIED' =
         existingData.status === 'VERIFIED' || targetStatus === 'VERIFIED'
           ? 'VERIFIED'
           : 'DP_SUBMITTED';
-      await updateBookingInFirestore(bookingCode, {
-        status: nextStatus,
-        grandTotal: safeGrandTotal,
-        downPayment: safeDownPayment,
-        ...(safeName.length >= 2 ? { fullName: safeName } : {}),
-        ...(safePhone.length >= 8 ? { whatsappNumber: safePhone } : {}),
-        tripDate: safeDate,
-        pickupAddress: safePickup.length >= 3 ? safePickup : existingData.pickupAddress,
-        paxCount: safePax,
-      });
-      return { success: true, bookingCode, status: nextStatus };
+
+      if (isWebAdmin) {
+        const res = await updateBookingInFirestore(bookingCode, {
+          status: nextStatus,
+          grandTotal: safeGrandTotal,
+          downPayment: safeDownPayment,
+          ...(safeName.length >= 2 ? { fullName: safeName } : {}),
+          ...(safePhone.length >= 8 ? { whatsappNumber: safePhone } : {}),
+          tripDate: safeDate,
+          pickupAddress: safePickup.length >= 3 ? safePickup : existingData.pickupAddress,
+          paxCount: safePax,
+        });
+        return { success: res.success, bookingCode, status: nextStatus };
+      }
+
+      // Public security rule allows transitioning WAITING_DP -> DP_SUBMITTED while keeping
+      // bookingCode, grandTotal, and downPayment unchanged.
+      if (existingData.status === 'WAITING_DP') {
+        const res = await updateBookingInFirestore(bookingCode, {
+          status: 'DP_SUBMITTED',
+          paymentProofName: existingData.paymentProofName || `Kwitansi ${rawReceipt}`,
+        });
+        return { success: res.success, bookingCode, status: 'DP_SUBMITTED' };
+      }
+
+      // Already DP_SUBMITTED or VERIFIED in Firestore; no public write needed
+      return {
+        success: true,
+        bookingCode,
+        status: existingData.status === 'VERIFIED' ? 'VERIFIED' : 'DP_SUBMITTED',
+      };
     }
 
     // Create rule allows WAITING_DP or DP_SUBMITTED for public/admin

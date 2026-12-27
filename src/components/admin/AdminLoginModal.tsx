@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ShieldCheck, AlertCircle, ArrowLeft, LogIn, Lock, Eye, EyeOff, KeyRound, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, AlertCircle, ArrowLeft, LogIn, Lock, Eye, EyeOff, KeyRound, CheckCircle2, ExternalLink } from 'lucide-react';
 import { 
   loginAdminWithGoogle, 
   loginAdminWithEmail, 
   requestPasswordReset, 
   PRIMARY_ADMIN_EMAIL, 
-  MASTER_ADMIN_PASSKEYS 
+  MASTER_ADMIN_PASSKEYS,
+  WEB_FIREBASE_AUTH_SETTINGS_URL
 } from '../../services/adminAuthService';
 import { AdminUser } from '../../types/admin';
 
@@ -25,6 +26,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsDomainFix, setNeedsDomainFix] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -32,6 +34,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const handleGoogleLogin = async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setNeedsDomainFix(false);
     setSuccessMsg(null);
     try {
       const res = await loginAdminWithGoogle();
@@ -39,6 +42,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         onSuccess(res.user);
       } else {
         setErrorMsg(res.error || 'Akses ditolak. Akun tidak memiliki otorisasi administrator.');
+        setNeedsDomainFix(Boolean(res.needsAuthorizedDomain));
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Gagal login via Google.');
@@ -129,7 +133,20 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           {errorMsg && (
             <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-800 text-xs sm:text-sm">
               <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-              <div className="leading-snug">{errorMsg}</div>
+              <div className="leading-snug space-y-2">
+                <div>{errorMsg}</div>
+                {needsDomainFix && (
+                  <a
+                    href={WEB_FIREBASE_AUTH_SETTINGS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Tambah Domain di Firebase Console</span>
+                  </a>
+                )}
+              </div>
             </div>
           )}
 

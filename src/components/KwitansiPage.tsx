@@ -95,10 +95,18 @@ import {
   syncTripToGoogleCalendar,
 } from '../services/googleWorkspaceService';
 import {
+  auth as webBookingAuth,
+  isWebBookingAdminUser,
   listenToBookingsRealtime,
   syncKwitansiToAdminBooking,
   type StoredBookingRecord,
 } from '../services/firestoreBookingService';
+import {
+  WEB_FIREBASE_AUTH_SETTINGS_URL,
+  bridgeWebFirebaseAuthWithGoogleToken,
+  loginAdminWithGoogle,
+  trySilentWebAuthWithPassword,
+} from '../services/adminAuthService';
 import { BookingActionModals, BookingActionModalType } from './kwitansi/BookingActionModals';
 import { BookingOperationsTable } from './kwitansi/BookingOperationsTable';
 import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
@@ -578,6 +586,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [showSyncedList, setShowSyncedList] = useState(false);
   const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
   const [webBookingsList, setWebBookingsList] = useState<StoredBookingRecord[]>([]);
+  const [webBookingAuthConnected, setWebBookingAuthConnected] = useState<boolean>(() =>
+    isWebBookingAdminUser(webBookingAuth.currentUser)
+  );
+  const [isConnectingWebBookingSync, setIsConnectingWebBookingSync] = useState(false);
   const [expenses, setExpenses] = useState<BillExpenseRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'kwitansi' | 'vendor' | 'reminder' | 'accounting'>(
     'kwitansi'
@@ -644,6 +656,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         clearGoogleWorkspaceAccessToken();
       }
       setBillAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Track Website Bookings Firebase Auth (`gen-lang-client-0855003686`) so admin sees live 2-way sync status
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(webBookingAuth, (user) => {
+      setWebBookingAuthConnected(isWebBookingAdminUser(user));
     });
     return unsubscribe;
   }, []);
@@ -1514,11 +1534,52 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsSigningInBill(true);
     setBillError(null);
     try {
-      await signInBillAdminWithGoogle();
+      const res = await signInBillAdminWithGoogle();
+      // Immediately bridge the Google OAuth token into Website Bookings Firebase Auth
+      // so web bookings -> Kwitansi 2-way sync works automatically on wisatabromo.co too!
+      if (res.accessToken) {
+        await bridgeWebFirebaseAuthWithGoogleToken(res.accessToken);
+      }
     } catch (err) {
       setBillError(err instanceof Error ? err.message : 'Gagal login Google Admin.');
     } finally {
       setIsSigningInBill(false);
+    }
+  };
+
+  const handleConnectWebBookingSync = async () => {
+    setIsConnectingWebBookingSync(true);
+    setBillError(null);
+    try {
+      // First try silent token bridge if Google Workspace token is already active in memory
+      if (workspaceAccessToken) {
+        const bridged = await bridgeWebFirebaseAuthWithGoogleToken(workspaceAccessToken);
+        if (bridged) {
+          setExportFeedback({
+            type: 'success',
+            text: 'Sinkronisasi 2 arah dengan Booking Website berhasil diaktifkan!',
+          });
+          return;
+        }
+      }
+      const res = await loginAdminWithGoogle();
+      if (res.success && res.firebaseAuthConnected) {
+        setExportFeedback({
+          type: 'success',
+          text: 'Sinkronisasi 2 arah dengan Booking Website berhasil diaktifkan!',
+        });
+      } else {
+        setBillError(
+          res.error ||
+            'Gagal mengaktifkan sinkronisasi Booking Website. Pastikan domain wisatabromo.co terdaftar di Authorized Domains Firebase.'
+        );
+      }
+    } catch (err) {
+      setBillError(
+        err instanceof Error ? err.message : 'Gagal menghubungkan sinkronisasi Booking Website.'
+      );
+    } finally {
+      setIsConnectingWebBookingSync(false);
     }
   };
 
@@ -1532,7 +1593,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setIsSigningInBillPass(true);
     setBillError(null);
     try {
-      await signInBillAdminWithPassword(billPasswordInput, cleanEmail);
+      const rawPassword = billPasswordInput;
+      await signInBillAdminWithPassword(rawPassword, cleanEmail);
+      void trySilentWebAuthWithPassword(cleanEmail, rawPassword);
       setBillPasswordInput('');
       setExportFeedback({
         type: 'success',
@@ -1612,6 +1675,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setBillError(null);
     try {
       const { accessToken } = await connectGoogleWorkspaceWithConsent();
+      if (accessToken) {
+        void bridgeWebFirebaseAuthWithGoogleToken(accessToken);
+      }
       setExportFeedback({
         type: 'success',
         text: 'Google Sheets & Google Calendar berhasil terhubung untuk sesi ini.',
@@ -2639,6 +2705,51 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       )}
                     </div>
                   </div>
+
+                  {webBookingAuthConnected ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-900">
+                      <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                        <span className="truncate">
+                          Sync Booking Website aktif ({webBookingsList.length} booking)
+                        </span>
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-300/90 bg-amber-50/85 p-3 space-y-2 text-xs text-amber-950">
+                      <p className="font-semibold leading-snug text-[11.5px]">
+                        Sinkronisasi otomatis dari Booking Website belum terhubung di sesi ini. Klik tombol di bawah agar reservasi web otomatis masuk ke Kwitansi &amp; Operasional.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleConnectWebBookingSync()}
+                          disabled={isConnectingWebBookingSync}
+                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#071A2B] hover:bg-[#0D2E4D] disabled:opacity-60 text-[11px] font-bold text-white cursor-pointer transition"
+                        >
+                          {isConnectingWebBookingSync ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          <span>
+                            {isConnectingWebBookingSync
+                              ? 'Menghubungkan...'
+                              : 'Aktifkan Sync Booking Web'}
+                          </span>
+                        </button>
+                        <a
+                          href={WEB_FIREBASE_AUTH_SETTINGS_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-white hover:bg-amber-100/70 border border-amber-300 text-[11px] font-semibold text-amber-950 transition"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Authorized Domains</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
 
                   {isBillEmailUnverified && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs text-amber-950">

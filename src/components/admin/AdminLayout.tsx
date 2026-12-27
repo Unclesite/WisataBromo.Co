@@ -9,14 +9,24 @@ import {
   ArrowLeft, 
   Menu, 
   X, 
-  ShieldCheck, 
-  User, 
-  Bell,
-  ExternalLink
+  ExternalLink,
+  AlertTriangle,
+  RefreshCw
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { AdminUser } from '../../types/admin';
-import { logoutAdmin } from '../../services/adminAuthService';
-import { listenToBookingsRealtime, StoredBookingRecord, getAllBookingsFromFirestore } from '../../services/firestoreBookingService';
+import {
+  logoutAdmin,
+  loginAdminWithGoogle,
+  WEB_FIREBASE_AUTH_SETTINGS_URL,
+} from '../../services/adminAuthService';
+import {
+  auth,
+  isWebBookingAdminUser,
+  listenToBookingsRealtime,
+  StoredBookingRecord,
+  getAllBookingsFromFirestore,
+} from '../../services/firestoreBookingService';
 import { AdminDashboardTab } from './AdminDashboardTab';
 import { AdminBookingsTab } from './AdminBookingsTab';
 import { AdminEmailTab } from './AdminEmailTab';
@@ -40,11 +50,33 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [bookings, setBookings] = useState<StoredBookingRecord[]>([]);
   const [selectedBookingForDetail, setSelectedBookingForDetail] = useState<StoredBookingRecord | null>(null);
+  const [isFirebaseAuthReady, setIsFirebaseAuthReady] = useState(false);
+  const [isFirebaseAuthConnected, setIsFirebaseAuthConnected] = useState<boolean>(() =>
+    isWebBookingAdminUser(auth.currentUser)
+  );
+  const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  // Track real Firebase Auth session (needed for Firestore list rules & 2-way Kwitansi sync)
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      const connected = isWebBookingAdminUser(firebaseUser);
+      setIsFirebaseAuthConnected(connected);
+      setIsFirebaseAuthReady(true);
+      if (connected) {
+        setConnectError(null);
+        getAllBookingsFromFirestore().then((data) => {
+          if (data && data.length > 0) setBookings(data);
+        });
+      }
+    });
+    return () => unsubAuth();
+  }, []);
 
   // Attach realtime listener for bookings
   useEffect(() => {
-    // Initial fetch
-    getAllBookingsFromFirestore().then(data => {
+    // Initial fetch (waits for authStateReady inside getAllBookingsFromFirestore)
+    getAllBookingsFromFirestore().then((data) => {
       if (data && data.length > 0) setBookings(data);
     });
 
@@ -56,6 +88,24 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       unsubscribe();
     };
   }, []);
+
+  const handleConnectGoogleCloudSync = async () => {
+    setIsConnectingGoogle(true);
+    setConnectError(null);
+    try {
+      const res = await loginAdminWithGoogle();
+      if (!res.success) {
+        setConnectError(res.error || 'Gagal menghubungkan akun Google Admin.');
+      } else {
+        const refreshed = await getAllBookingsFromFirestore();
+        if (refreshed.length > 0) setBookings(refreshed);
+      }
+    } catch (err: any) {
+      setConnectError(err?.message || 'Gagal menghubungkan akun Google Admin.');
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  };
 
   const handleSelectBookingFromDashboard = (booking: StoredBookingRecord) => {
     setSelectedBookingForDetail(booking);
@@ -256,16 +306,71 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <div className="h-4 w-px bg-slate-200" />
 
             <div className="flex items-center gap-2 pl-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live Mode
-              </span>
+              {isFirebaseAuthConnected ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Live Mode
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleConnectGoogleCloudSync}
+                  disabled={isConnectingGoogle}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 cursor-pointer transition"
+                >
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  {isConnectingGoogle ? 'Menghubungkan...' : 'Hubungkan Cloud Sync'}
+                </button>
+              )}
             </div>
           </div>
         </header>
 
         {/* Tab Content */}
         <div className="p-4 sm:p-8 flex-1">
+          {isFirebaseAuthReady && !isFirebaseAuthConnected && (
+            <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="text-sm font-bold text-amber-950">
+                    Sesi Cloud Booking &amp; Sinkronisasi Kwitansi Belum Aktif (Mode Sandi Master Lokal)
+                  </div>
+                  <p className="text-xs text-amber-900/90 leading-relaxed">
+                    Login dengan Sandi Master hanya membuka tampilan lokal sehingga daftar reservasi cloud terlihat kosong (0 ditemukan) dan tidak tersinkronisasi dengan Kwitansi. Klik tombol di bawah untuk menghubungkan akun Google Admin (<span className="font-mono font-semibold">wisatabromo.co@gmail.com</span>).
+                  </p>
+                  {connectError && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium leading-snug">
+                      {connectError}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleConnectGoogleCloudSync}
+                      disabled={isConnectingGoogle}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#102a56] hover:bg-[#163873] disabled:opacity-60 text-white text-xs font-bold shadow-xs cursor-pointer transition"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isConnectingGoogle ? 'animate-spin' : ''}`} />
+                      <span>{isConnectingGoogle ? 'Menghubungkan Google...' : 'Hubungkan Google Admin Sekarang'}</span>
+                    </button>
+                    <a
+                      href={WEB_FIREBASE_AUTH_SETTINGS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-950 text-xs font-semibold transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Buka Authorized Domains Firebase</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <AdminDashboardTab
               bookings={bookings}

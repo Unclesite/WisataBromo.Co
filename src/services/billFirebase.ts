@@ -10,6 +10,7 @@ import {
   linkWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -247,6 +248,28 @@ export async function signInBillAdminWithGoogle(options?: {
       throw new Error(formatBillAuthError(err));
     }
     throw err;
+  }
+}
+
+export async function bridgeBillFirebaseAuthWithGoogleToken(
+  accessToken: string | null | undefined
+): Promise<boolean> {
+  if (isAuthorizedBillAdmin(billAuth.currentUser)) {
+    return true;
+  }
+  const token = (accessToken || '').trim();
+  if (!token) return false;
+  try {
+    const cred = GoogleAuthProvider.credential(null, token);
+    const result = await signInWithCredential(billAuth, cred);
+    if (!isAuthorizedBillAdmin(result.user)) {
+      await signOut(billAuth);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('bridgeBillFirebaseAuthWithGoogleToken notice:', err);
+    return false;
   }
 }
 
