@@ -85,11 +85,19 @@ import {
   subscribeBillExpenses,
   subscribeBillReconciliations,
   subscribePublicInvoice,
+  syncWebBookingToBill,
 } from '../services/billSyncService';
 import {
   isWorkspaceAuthError,
+  loadSavedSpreadsheetId,
+  syncAccountingToGoogleSheets,
   syncTripToGoogleCalendar,
 } from '../services/googleWorkspaceService';
+import {
+  listenToBookingsRealtime,
+  syncKwitansiToAdminBooking,
+  type StoredBookingRecord,
+} from '../services/firestoreBookingService';
 import { BookingActionModals, BookingActionModalType } from './kwitansi/BookingActionModals';
 import { BookingOperationsTable } from './kwitansi/BookingOperationsTable';
 import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
@@ -595,6 +603,24 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = useState(1);
   const [receiptNaturalHeight, setReceiptNaturalHeight] = useState(0);
+  const [hasLoadedBillRecords, setHasLoadedBillRecords] = useState(false);
+  const [webSyncInFlightCount, setWebSyncInFlightCount] = useState(0);
+  const syncedWebBookingCodesRef = useRef<Set<string>>(new Set());
+  const syncedRecordsRef = useRef<BillReconciliationRecord[]>([]);
+  const expensesRef = useRef<BillExpenseRecord[]>([]);
+  const workspaceTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    syncedRecordsRef.current = syncedRecords;
+  }, [syncedRecords]);
+
+  useEffect(() => {
+    expensesRef.current = expenses;
+  }, [expenses]);
+
+  useEffect(() => {
+    workspaceTokenRef.current = workspaceAccessToken;
+  }, [workspaceAccessToken]);
 
   // Subscribe to in-memory Google Workspace OAuth access token
   useEffect(() => {
@@ -629,6 +655,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       setSyncedRecords([]);
       setExpenses([]);
       setIsBillEmailUnverified(false);
+      setHasLoadedBillRecords(false);
       return;
     }
 
@@ -645,6 +672,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           setIsBillEmailUnverified(true);
           setSyncedRecords([]);
           setExpenses([]);
+          setHasLoadedBillRecords(false);
           setBillError(
             `Email akun (${user.email || user.uid}) belum terverifikasi (emailVerified: false). Klik "Kirim Email Verifikasi" atau login ulang dengan Google Admin agar data pembukuan & pengeluaran dapat dimuat. (UID: ${user.uid})`
           );
@@ -658,6 +686,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           verifiedUid,
           (records) => {
             setSyncedRecords(records);
+            setHasLoadedBillRecords(true);
           },
           (errMsg) => {
             setBillError(`Gagal sinkronisasi daftar pembukuan: ${errMsg}`);
@@ -694,6 +723,119 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       if (unsubExpenses) unsubExpenses();
     };
   }, [isKwitansiUnlocked, isOwnerUnlocked, billAuthReady, billAdminUid]);
+
+  // Real-time auto-sync bridge: listen to submitted package-card bookings (DP_SUBMITTED / VERIFIED)
+  // and sync new ones straight to Dashboard (/reconciliations + /public_invoices), Calendar & Sheets.
+  useEffect(() => {
+    if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
+      return;
+    }
+
+    let cancelled = false;
+    const unsubscribe = listenToBookingsRealtime(
+      async (webBookings: StoredBookingRecord[]) => {
+        if (cancelled) return;
+        const eligible = webBookings.filter(
+          (b) =>
+            (b.status === 'DP_SUBMITTED' || b.status === 'VERIFIED') &&
+            Boolean(b.bookingCode?.trim()) &&
+            Boolean(b.fullName?.trim()) &&
+            Number(b.grandTotal) > 0
+        );
+
+        const existingReceipts = new Set(
+          syncedRecordsRef.current.map((r) => (r.receiptNumber || '').trim().toUpperCase())
+        );
+
+        const pending = eligible.filter((b) => {
+          const code = b.bookingCode.trim();
+          const kwtCode = code.toUpperCase().startsWith('KWT-')
+            ? code.toUpperCase()
+            : `KWT-${code.toUpperCase()}`;
+          if (syncedWebBookingCodesRef.current.has(code)) return false;
+          if (existingReceipts.has(kwtCode) || existingReceipts.has(code.toUpperCase())) {
+            syncedWebBookingCodesRef.current.add(code);
+            return false;
+          }
+          return true;
+        });
+
+        if (pending.length === 0) return;
+
+        // Guard immediately before awaiting to avoid duplicate writes across snapshots
+        pending.forEach((b) => syncedWebBookingCodesRef.current.add(b.bookingCode.trim()));
+        setWebSyncInFlightCount((c) => c + pending.length);
+
+        const newlySyncedRecords: BillReconciliationRecord[] = [];
+        let calSyncedCount = 0;
+
+        for (const booking of pending) {
+          if (cancelled) break;
+          try {
+            const saved = await syncWebBookingToBill(booking);
+            newlySyncedRecords.push(saved.record);
+
+            const token = workspaceTokenRef.current;
+            if (token && saved.record.tripDate) {
+              try {
+                await syncTripToGoogleCalendar(saved.record, {
+                  accessToken: token,
+                  itemsSummary: saved.itemsSummary,
+                });
+                calSyncedCount += 1;
+              } catch {
+                // Skip calendar failure silently so dashboard sync still completes
+              }
+            }
+          } catch (err) {
+            syncedWebBookingCodesRef.current.delete(booking.bookingCode.trim());
+            console.warn('Auto-sync web booking skipped:', booking.bookingCode, err);
+          }
+        }
+
+        // Best-effort Google Sheets sync when admin has linked a spreadsheet & active OAuth token
+        const token = workspaceTokenRef.current;
+        const spreadsheetId = loadSavedSpreadsheetId();
+        let sheetsUpdated = false;
+        if (newlySyncedRecords.length > 0 && token && spreadsheetId) {
+          try {
+            const merged = [
+              ...newlySyncedRecords,
+              ...syncedRecordsRef.current.filter(
+                (r) => !newlySyncedRecords.some((n) => n.id === r.id)
+              ),
+            ];
+            await syncAccountingToGoogleSheets(spreadsheetId, merged, expensesRef.current, token);
+            sheetsUpdated = true;
+          } catch {
+            // Leave sheets sync manual if token expired or spreadsheet inaccessible
+          }
+        }
+
+        setWebSyncInFlightCount((c) => Math.max(0, c - pending.length));
+
+        if (!cancelled && newlySyncedRecords.length > 0) {
+          const extras: string[] = [];
+          if (calSyncedCount > 0) extras.push(`${calSyncedCount} masuk Google Calendar`);
+          if (sheetsUpdated) extras.push('Google Sheets diperbarui');
+          setExportFeedback({
+            type: 'success',
+            text: `${newlySyncedRecords.length} booking web baru otomatis masuk pembukuan${
+              extras.length > 0 ? ` (${extras.join(', ')})` : ''
+            }.`,
+          });
+        }
+      },
+      () => {
+        // Ignore silent listener errors on secondary web-bookings project if unauthenticated
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isKwitansiUnlocked, billAdminUid, isBillEmailUnverified, hasLoadedBillRecords]);
 
   // Real-time onSnapshot listener on active /public_invoices/{invoiceCode}
   const activePublicInvoiceCode = activeSyncMeta?.publicInvoiceCode || null;
@@ -1434,10 +1576,55 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     }
   };
 
+  const requiredFieldsMissing = useMemo(() => {
+    const missing: string[] = [];
+    if (formData.customerName.trim().length < 2) {
+      missing.push('Nama Customer');
+    }
+    const waDigits = (formData.customerPhone || '').replace(/\D/g, '');
+    if (waDigits.length < 8) {
+      missing.push('No. WhatsApp Customer');
+    }
+    if (!formData.tripDate?.trim()) {
+      missing.push(
+        formData.tripDateType === 'panorama' ? 'Tanggal Panorama' : 'Tanggal Sunrise'
+      );
+    }
+    if (formData.pickupLocation.trim().length < 3) {
+      missing.push('Lokasi Penjemputan');
+    }
+    if (formData.items.length === 0 || totals.grandTotal <= 0) {
+      missing.push('Minimal 1 Item / Total Tagihan > Rp 0');
+    }
+    if ((formData.status === 'DP' || formData.status === 'CICILAN') && totals.paidAmount <= 0) {
+      missing.push('Nominal DP / Cicilan Diterima');
+    }
+    return missing;
+  }, [
+    formData.customerName,
+    formData.customerPhone,
+    formData.tripDate,
+    formData.tripDateType,
+    formData.pickupLocation,
+    formData.items.length,
+    formData.status,
+    totals.grandTotal,
+    totals.paidAmount,
+  ]);
+
   const handleSaveToBill = async (silentOnAlreadySynced = false): Promise<string | null> => {
     if (!billAdminUser) {
       if (!silentOnAlreadySynced) {
         setBillError(`Silakan login Google Admin (${BILL_ADMIN_EMAIL}) terlebih dahulu.`);
+      }
+      return null;
+    }
+
+    if (requiredFieldsMissing.length > 0) {
+      if (!silentOnAlreadySynced) {
+        const msg = `Tidak bisa menyimpan kwitansi kosong. Lengkapi kolom wajib: ${requiredFieldsMissing.join(', ')}.`;
+        setBillError(msg);
+        setExportFeedback({ type: 'error', text: msg });
       }
       return null;
     }
@@ -1475,6 +1662,26 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: result.publicInvoiceCode,
       }));
+
+      // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
+      void syncKwitansiToAdminBooking({
+        receiptNumber: result.record.receiptNumber,
+        customerName: result.record.customerName,
+        customerPhone: result.record.customerPhone,
+        customerEmail: formData.customerEmail,
+        packageTitle,
+        packageId: calcState.selectedPackageKey,
+        startCity: resolvedCalcStartCity,
+        tripDate: result.record.tripDate,
+        tripDateType: formData.tripDateType,
+        pickupAddress: result.record.tripOrigin,
+        paxCount: totalPax,
+        grandTotal: result.record.totalCustomer,
+        paidAmount: result.record.dpPaidAmount,
+        isPaidOff: Boolean(result.record.customerPaidOff),
+        paymentMethod: formData.paymentMethod,
+        notes: formData.notes,
+      });
 
       if (!silentOnAlreadySynced) {
         // Auto-sync to Google Calendar when Google Workspace token is active
@@ -1527,8 +1734,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       setBillError(`Silakan login Google Admin (${BILL_ADMIN_EMAIL}) terlebih dahulu.`);
       return;
     }
-    if (!formData.tripDate) {
-      setBillError('Isi Tanggal Sunrise / Panorama terlebih dahulu sebelum sinkron ke Google Calendar.');
+    if (requiredFieldsMissing.length > 0) {
+      const msg = `Tidak bisa sinkron ke Google Calendar. Lengkapi kolom wajib terlebih dahulu: ${requiredFieldsMissing.join(', ')}.`;
+      setBillError(msg);
+      setExportFeedback({ type: 'error', text: msg });
       return;
     }
 
@@ -1578,6 +1787,26 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: saved.publicInvoiceCode,
       }));
+
+      // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
+      void syncKwitansiToAdminBooking({
+        receiptNumber: saved.record.receiptNumber,
+        customerName: saved.record.customerName,
+        customerPhone: saved.record.customerPhone,
+        customerEmail: formData.customerEmail,
+        packageTitle,
+        packageId: calcState.selectedPackageKey,
+        startCity: resolvedCalcStartCity,
+        tripDate: saved.record.tripDate,
+        tripDateType: formData.tripDateType,
+        pickupAddress: saved.record.tripOrigin,
+        paxCount: totalPax,
+        grandTotal: saved.record.totalCustomer,
+        paidAmount: saved.record.dpPaidAmount,
+        isPaidOff: Boolean(saved.record.customerPaidOff),
+        paymentMethod: formData.paymentMethod,
+        notes: formData.notes,
+      });
 
       const calRes = await syncTripToGoogleCalendar(saved.record, {
         accessToken: token,
@@ -2401,12 +2630,37 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   )}
 
+                  {requiredFieldsMissing.length > 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 leading-relaxed">
+                      <strong>Lengkapi kolom wajib untuk simpan pembukuan:</strong>{' '}
+                      {requiredFieldsMissing.join(', ')}.
+                    </div>
+                  )}
+
+                  {webSyncInFlightCount > 0 && (
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900 flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5] shrink-0" />
+                      <span>
+                        Menyinkronkan otomatis {webSyncInFlightCount} booking web baru ke dashboard, Calendar &amp; Sheets...
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void handleSaveToBill(false)}
-                      disabled={isSyncingBill || isSyncingCurrentCalendar}
-                      className="flex-1 min-w-[150px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                      disabled={
+                        isSyncingBill ||
+                        isSyncingCurrentCalendar ||
+                        requiredFieldsMissing.length > 0
+                      }
+                      title={
+                        requiredFieldsMissing.length > 0
+                          ? `Lengkapi dulu: ${requiredFieldsMissing.join(', ')}`
+                          : 'Simpan kwitansi ke pembukuan & dashboard'
+                      }
+                      className="flex-1 min-w-[150px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white transition-colors cursor-pointer"
                     >
                       {isSyncingBill ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2425,9 +2679,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     <button
                       type="button"
                       onClick={() => void handleSyncCurrentKwitansiToCalendar()}
-                      disabled={isSyncingCurrentCalendar || isSyncingBill || isConnectingWorkspace}
-                      className="flex-1 min-w-[155px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white transition-colors cursor-pointer"
+                      disabled={
+                        isSyncingCurrentCalendar ||
+                        isSyncingBill ||
+                        isConnectingWorkspace ||
+                        requiredFieldsMissing.length > 0
+                      }
                       title="Simpan kwitansi & sinkronkan jadwal keberangkatan, WA, total, DP, dan sisa tagihan ke Google Calendar"
+                      className="flex-1 min-w-[155px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white transition-colors cursor-pointer"
                     >
                       {isSyncingCurrentCalendar ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />

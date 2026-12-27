@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
 import { 
   getFirestore, 
   doc, 
@@ -12,6 +12,7 @@ import {
   getDocs,
   where,
   orderBy,
+  limit,
   onSnapshot
 } from 'firebase/firestore';
 import firebaseConfig from './firebaseConfig';
@@ -23,6 +24,14 @@ export const ADMIN_TARGET_EMAIL = 'wisatabromo.co@gmail.com';
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+export function isWebBookingAdminUser(user: User | null): boolean {
+  return Boolean(
+    user &&
+      user.email &&
+      user.email.toLowerCase().trim() === ADMIN_TARGET_EMAIL.toLowerCase()
+  );
+}
 
 // Safe test connection helper without aggressive boot block
 export const testFirestoreConnection = async () => {
@@ -142,19 +151,55 @@ export interface StoredBookingRecord extends BookingPayload {
   syncedToGoogle?: boolean;
 }
 
+const LOCAL_BOOKINGS_CACHE_KEY = 'wisatabromo_bookings_db';
+const MAX_CACHED_BOOKINGS = 100;
+
+function stripLargeBlobsForCache(record: StoredBookingRecord): StoredBookingRecord {
+  const copy: Record<string, any> = { ...record };
+  delete copy.paymentProofDataUrl;
+  delete copy.paymentProofPreview;
+  for (const key of Object.keys(copy)) {
+    const val = copy[key];
+    if (typeof val === 'string' && val.startsWith('data:') && val.length > 1024) {
+      delete copy[key];
+    }
+  }
+  return copy as StoredBookingRecord;
+}
+
+function cacheBookingsSafely(records: StoredBookingRecord[]): void {
+  try {
+    const slim = records.slice(0, MAX_CACHED_BOOKINGS).map(stripLargeBlobsForCache);
+    localStorage.setItem(LOCAL_BOOKINGS_CACHE_KEY, JSON.stringify(slim));
+  } catch {
+    // Fallback: keep a smaller slice or clear stale cache if browser storage is full
+    try {
+      const tiny = records.slice(0, 20).map(stripLargeBlobsForCache);
+      localStorage.setItem(LOCAL_BOOKINGS_CACHE_KEY, JSON.stringify(tiny));
+    } catch {
+      try {
+        localStorage.removeItem(LOCAL_BOOKINGS_CACHE_KEY);
+      } catch {
+        // Ignore completely when storage is unavailable/full
+      }
+    }
+  }
+}
+
 export const saveBookingToLocalDb = (record: StoredBookingRecord) => {
   try {
-    const existingRaw = localStorage.getItem('wisatabromo_bookings_db');
+    const existingRaw = localStorage.getItem(LOCAL_BOOKINGS_CACHE_KEY);
     const list: StoredBookingRecord[] = existingRaw ? JSON.parse(existingRaw) : [];
-    const idx = list.findIndex(b => b.bookingCode === record.bookingCode);
+    const slimRecord = stripLargeBlobsForCache(record);
+    const idx = list.findIndex(b => b.bookingCode === slimRecord.bookingCode);
     if (idx >= 0) {
-      list[idx] = { ...list[idx], ...record };
+      list[idx] = { ...list[idx], ...slimRecord };
     } else {
-      list.unshift(record);
+      list.unshift(slimRecord);
     }
-    localStorage.setItem('wisatabromo_bookings_db', JSON.stringify(list));
+    cacheBookingsSafely(list);
   } catch (e) {
-    console.error('Failed to save booking to local storage:', e);
+    console.warn('Failed to save booking to local storage cache:', e);
   }
 };
 
@@ -346,10 +391,12 @@ export const getBookingFromFirestore = async (bookingCode: string): Promise<Stor
  * (Restricted to authenticated Admins by Security Rules)
  */
 export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord[]> => {
-  const path = 'bookings';
+  if (!isWebBookingAdminUser(auth.currentUser)) {
+    return getStoredBookingsFromDb();
+  }
   try {
     const colRef = collection(db, 'bookings');
-    const q = query(colRef, orderBy('createdAt', 'desc'));
+    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
     const snapshot = await getDocs(q);
 
     const bookings: StoredBookingRecord[] = [];
@@ -357,62 +404,187 @@ export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord
       bookings.push(docSnap.data() as StoredBookingRecord);
     });
 
-    // Update local cache
+    // Update local cache safely (without heavy base64 proof blobs)
     if (bookings.length > 0) {
-      localStorage.setItem('wisatabromo_bookings_db', JSON.stringify(bookings));
+      cacheBookingsSafely(bookings);
     }
 
     return bookings;
   } catch (err: any) {
-    console.error('Error fetching all bookings from Firestore:', err);
-    try {
-      handleFirestoreError(err, OperationType.LIST, path);
-    } catch {
-      // ignore
-    }
-    // Fallback to local storage if network or permissions fail
+    console.warn('Error fetching all bookings from Firestore:', err?.code || err?.message);
     return getStoredBookingsFromDb();
   }
 };
 
 /**
  * Listen to realtime updates of bookings collection
- * Used by Admin Panel to see bookings live
+ * Only attaches the Firestore listener once Firebase Auth confirms the admin email
+ * (prevents Missing or insufficient permissions errors when signed in on another Firebase app or via local passkey).
  */
 export const listenToBookingsRealtime = (
   callback: (bookings: StoredBookingRecord[]) => void,
   errorCallback?: (error: Error) => void
 ): (() => void) => {
   const path = 'bookings';
-  try {
-    const colRef = collection(db, 'bookings');
-    const q = query(colRef, orderBy('createdAt', 'desc'));
+  let snapshotUnsub: (() => void) | null = null;
+  let cancelled = false;
 
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        const bookings: StoredBookingRecord[] = [];
-        snapshot.forEach(docSnap => {
-          bookings.push(docSnap.data() as StoredBookingRecord);
-        });
+  const detachSnapshot = () => {
+    if (snapshotUnsub) {
+      snapshotUnsub();
+      snapshotUnsub = null;
+    }
+  };
 
-        // Sync to local cache
-        localStorage.setItem('wisatabromo_bookings_db', JSON.stringify(bookings));
-        callback(bookings);
-      },
-      (error) => {
-        console.error('Realtime bookings listener error:', error);
-        try {
-          handleFirestoreError(error, OperationType.LIST, path);
-        } catch (e: any) {
-          if (errorCallback) errorCallback(e);
+  const authUnsub = onAuthStateChanged(auth, (user) => {
+    if (cancelled) return;
+    detachSnapshot();
+
+    if (!isWebBookingAdminUser(user)) {
+      return;
+    }
+
+    try {
+      const colRef = collection(db, 'bookings');
+      const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+
+      snapshotUnsub = onSnapshot(
+        q,
+        (snapshot) => {
+          const bookings: StoredBookingRecord[] = [];
+          snapshot.forEach(docSnap => {
+            bookings.push(docSnap.data() as StoredBookingRecord);
+          });
+
+          // Sync to local cache safely (without heavy base64 proof blobs)
+          cacheBookingsSafely(bookings);
+          callback(bookings);
+        },
+        (error) => {
+          if (error?.code === 'permission-denied') {
+            console.warn('Realtime bookings listener skipped (permission-denied for current session).');
+            detachSnapshot();
+            return;
+          }
+          console.error('Realtime bookings listener error:', error);
+          try {
+            handleFirestoreError(error, OperationType.LIST, path);
+          } catch (e: any) {
+            if (errorCallback) errorCallback(e);
+          }
         }
-      }
-    );
-  } catch (err: any) {
-    console.error('Failed to attach realtime booking listener:', err);
-    if (errorCallback) errorCallback(err);
-    return () => {};
+      );
+    } catch (err: any) {
+      console.error('Failed to attach realtime booking listener:', err);
+      if (errorCallback) errorCallback(err);
+    }
+  });
+
+  return () => {
+    cancelled = true;
+    detachSnapshot();
+    authUnsub();
+  };
+};
+
+/**
+ * Syncs an issued Kwitansi (DP / CICILAN / LUNAS) back into the website Admin Dashboard
+ * `bookings` collection so a created DP receipt immediately reflects as "DP Diterima" (DP_SUBMITTED)
+ * and a paid receipt reflects as "Terverifikasi" (VERIFIED).
+ */
+export const syncKwitansiToAdminBooking = async (params: {
+  receiptNumber: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  packageTitle: string;
+  packageId?: string;
+  startCity?: string;
+  tripDate: string;
+  tripDateType?: 'sunrise' | 'panorama';
+  pickupAddress: string;
+  paxCount: number;
+  grandTotal: number;
+  paidAmount: number;
+  isPaidOff: boolean;
+  paymentMethod?: string;
+  notes?: string;
+}): Promise<{ success: boolean; bookingCode: string; status: 'DP_SUBMITTED' | 'VERIFIED' }> => {
+  const rawReceipt = (params.receiptNumber || `KWT-${Date.now()}`).trim();
+  const strippedCode = rawReceipt.replace(/^KWT[-_\s]*/i, '').trim() || rawReceipt;
+  const bookingCode = strippedCode.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || `WB-${Date.now()}`;
+  const targetStatus: 'DP_SUBMITTED' | 'VERIFIED' = params.isPaidOff ? 'VERIFIED' : 'DP_SUBMITTED';
+
+  const safeGrandTotal = Math.max(0, Math.round(Number(params.grandTotal) || 0));
+  const safeDownPayment = Math.max(0, Math.round(Number(params.paidAmount) || 0));
+  const safePhone = (params.customerPhone || '081222290318').trim();
+  const safeEmail = (params.customerEmail || '').trim();
+  const validEmail = safeEmail.length >= 5 && safeEmail.includes('@') ? safeEmail : 'wisatabromo.co@gmail.com';
+  const safeName = (params.customerName || 'Pelanggan WisataBromo.co').trim().slice(0, 150);
+  const safePickup = (params.pickupAddress || 'Kota Malang').trim().slice(0, 500);
+  const safePkg = (params.packageTitle || 'Paket Wisata Bromo').trim().slice(0, 200);
+  const safeDate = (params.tripDate || new Date().toISOString().split('T')[0]).trim().slice(0, 32);
+  const safePax = Math.max(1, Math.min(100, Math.round(Number(params.paxCount) || 1)));
+
+  try {
+    const docRef = doc(db, 'bookings', bookingCode);
+    const snap = await getDoc(docRef);
+
+    if (snap.exists()) {
+      const existingData = snap.data() as StoredBookingRecord;
+      // Preserve higher VERIFIED status if already verified; otherwise reflect DP_SUBMITTED / VERIFIED
+      const nextStatus: 'DP_SUBMITTED' | 'VERIFIED' =
+        existingData.status === 'VERIFIED' || targetStatus === 'VERIFIED'
+          ? 'VERIFIED'
+          : 'DP_SUBMITTED';
+      await updateBookingInFirestore(bookingCode, {
+        status: nextStatus,
+        grandTotal: safeGrandTotal,
+        downPayment: safeDownPayment,
+        ...(safeName.length >= 2 ? { fullName: safeName } : {}),
+        ...(safePhone.length >= 8 ? { whatsappNumber: safePhone } : {}),
+        tripDate: safeDate,
+        pickupAddress: safePickup.length >= 3 ? safePickup : existingData.pickupAddress,
+        paxCount: safePax,
+      });
+      return { success: true, bookingCode, status: nextStatus };
+    }
+
+    // Create rule allows WAITING_DP or DP_SUBMITTED for public/admin
+    const newRecord: StoredBookingRecord = {
+      bookingCode,
+      tripDate: safeDate,
+      tripTimeMode: params.tripDateType === 'panorama' ? 'panorama' : 'sunrise',
+      startCity: params.startCity || 'malang',
+      fullName: safeName.length >= 2 ? safeName : 'Customer',
+      whatsappNumber: safePhone.length >= 8 ? safePhone : '081222290318',
+      email: validEmail,
+      packageTitle: safePkg,
+      packageId: params.packageId,
+      paxCount: safePax,
+      wnaCount: 0,
+      pickupAddress: safePickup.length >= 3 ? safePickup : 'Kota Malang',
+      paymentMethod: params.paymentMethod || 'bca',
+      paymentProofName: `Kwitansi ${rawReceipt}`,
+      grandTotal: safeGrandTotal,
+      downPayment: safeDownPayment,
+      specialNotes: (params.notes || '').slice(0, 500),
+      createdAt: new Date().toISOString(),
+      status: 'DP_SUBMITTED',
+    };
+    const saveRes = await saveBookingToFirestore(newRecord);
+    if (saveRes.success && targetStatus === 'VERIFIED' && isWebBookingAdminUser(auth.currentUser)) {
+      await updateBookingInFirestore(bookingCode, { status: 'VERIFIED' });
+    }
+    return {
+      success: saveRes.success,
+      bookingCode,
+      status: targetStatus,
+    };
+  } catch (err) {
+    console.warn('syncKwitansiToAdminBooking notice:', err);
+    return { success: false, bookingCode, status: targetStatus };
   }
 };
+
 

@@ -592,6 +592,11 @@ export default function App() {
             setCurrentView('picnic');
             window.history.pushState({}, '', '/picnic');
           }}
+          onOpenKwitansi={() => {
+            setCurrentView('kwitansi');
+            window.history.pushState({}, '', '/kwitansi');
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
           weather={weather || undefined}
         />
         <main className="flex-1">
@@ -678,6 +683,11 @@ export default function App() {
             setCurrentView('picnic');
             window.history.pushState({}, '', '/picnic');
           }}
+          onOpenKwitansi={() => {
+            setCurrentView('kwitansi');
+            window.history.pushState({}, '', '/kwitansi');
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
           weather={weather || undefined}
         />
         <main className="flex-1">
@@ -751,6 +761,11 @@ export default function App() {
           onOpenPicnic={() => {
             setCurrentView('picnic');
             window.history.pushState({}, '', '/picnic');
+          }}
+          onOpenKwitansi={() => {
+            setCurrentView('kwitansi');
+            window.history.pushState({}, '', '/kwitansi');
+            window.scrollTo({ top: 0, behavior: 'auto' });
           }}
           weather={weather || undefined}
         />
@@ -826,6 +841,11 @@ export default function App() {
             setCurrentView('picnic');
             window.history.pushState({}, '', '/picnic');
           }}
+          onOpenKwitansi={() => {
+            setCurrentView('kwitansi');
+            window.history.pushState({}, '', '/kwitansi');
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
           weather={weather || undefined}
         />
         <main className="flex-1">
@@ -891,6 +911,11 @@ export default function App() {
         onOpenPicnic={() => {
           setCurrentView('picnic');
           window.history.pushState({}, '', '/picnic');
+        }}
+        onOpenKwitansi={() => {
+          setCurrentView('kwitansi');
+          window.history.pushState({}, '', '/kwitansi');
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }}
         weather={weather || undefined}
       />

@@ -8,10 +8,14 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Loader2,
+  Lock,
   MessageCircle,
   Pencil,
   Search,
+  Trash2,
   Truck,
   X,
   XCircle,
@@ -22,6 +26,7 @@ import {
   buildCustomerWhatsAppUrl,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
+  deleteBookingFromBill,
   formatPaidOffDateLabel,
   getKnownVendorNames,
   isMissingVendorInfo,
@@ -75,6 +80,67 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     null
   );
   const [calError, setCalError] = useState<string | null>(null);
+
+  // Password-verified delete state
+  const [deleteTarget, setDeleteTarget] = useState<BillReconciliationRecord | null>(null);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const openDeleteModal = (rec: BillReconciliationRecord) => {
+    setDeleteTarget(rec);
+    setDeletePassword('');
+    setShowDeletePassword(false);
+    setDeleteError(null);
+  };
+
+  const closeDeleteModal = () => {
+    if (isDeleting) return;
+    setDeleteTarget(null);
+    setDeletePassword('');
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    const trimmed = deletePassword.trim();
+    if (!trimmed) {
+      setDeleteError('Masukkan sandi verifikasi terlebih dahulu.');
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const verifyRes = await fetch('/api/auth/verify-delete-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: trimmed }),
+      });
+      const verifyData = (await verifyRes.json().catch(() => ({}))) as {
+        verified?: boolean;
+        message?: string;
+      };
+      if (!verifyRes.ok || !verifyData.verified) {
+        setDeleteError(verifyData.message || 'Sandi verifikasi hapus salah.');
+        return;
+      }
+
+      await deleteBookingFromBill(deleteTarget);
+      const label = deleteTarget.receiptNumber || deleteTarget.customerName || 'Transaksi';
+      setDeleteTarget(null);
+      setDeletePassword('');
+      onFeedback(`Transaksi "${label}" berhasil dihapus permanen dari daftar operasional & pembukuan.`);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Gagal menghapus transaksi dari database.'
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const knownVendors = useMemo(() => getKnownVendorNames(records), [records]);
 
@@ -635,6 +701,16 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Muat</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openDeleteModal(rec)}
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 cursor-pointer transition-colors"
+                      title="Hapus transaksi ini (butuh sandi verifikasi)"
+                      aria-label={`Hapus transaksi ${rec.receiptNumber || rec.customerName}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -717,6 +793,116 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Password-Verified Delete Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={(e) => void handleConfirmDelete(e)}
+            className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-red-100 bg-red-50/80">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-red-950">Hapus Transaksi Operasional</h3>
+                  <p className="text-[11px] text-red-700">Tindakan ini permanen &amp; butuh sandi verifikasi</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                disabled={isDeleting}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs text-slate-700">
+              <div className="rounded-xl border border-neutral-200 bg-slate-50 p-3 space-y-1">
+                <div className="font-bold text-slate-900">
+                  {deleteTarget.customerName || 'Customer WisataBromo.co'}
+                </div>
+                <div className="text-[11px] text-slate-600">{deleteTarget.title || '-'}</div>
+                <div className="text-[11px] font-mono text-slate-500">
+                  {deleteTarget.receiptNumber || deleteTarget.publicInvoiceCode} ·{' '}
+                  {formatPaidOffDateLabel(deleteTarget.tripDate) || deleteTarget.tripDate || '-'}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  Masukkan Sandi Verifikasi Hapus
+                </label>
+                <div className="relative">
+                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showDeletePassword ? 'text' : 'password'}
+                    value={deletePassword}
+                    onChange={(e) => {
+                      setDeletePassword(e.target.value);
+                      if (deleteError) setDeleteError(null);
+                    }}
+                    placeholder="Masukkan sandi verifikasi..."
+                    autoFocus
+                    disabled={isDeleting}
+                    className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-9 py-2.5 text-xs text-slate-900 focus:border-red-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDeletePassword((v) => !v)}
+                    className="p-1 text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                    aria-label="Tampilkan atau sembunyikan sandi"
+                  >
+                    {showDeletePassword ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {deleteError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-neutral-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                disabled={isDeleting}
+                className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isDeleting || !deletePassword.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isDeleting ? 'Menghapus...' : 'Verifikasi & Hapus'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>

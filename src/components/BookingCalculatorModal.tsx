@@ -93,6 +93,8 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   const [bookingCode, setBookingCode] = useState('');
   const [bookingStep, setBookingStep] = useState<'form' | 'payment'>('form');
   const [proofUploadSuccess, setProofUploadSuccess] = useState(false);
+  const [waVerifiedClicked, setWaVerifiedClicked] = useState(false);
+  const [showWaRequiredWarning, setShowWaRequiredWarning] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [showHighSeasonCalendar, setShowHighSeasonCalendar] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -541,8 +543,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
   const constructWhatsAppMessage = () => {
     const isPanoramaSelected = supportsSunrisePanorama && activeTripTimeMode === 'panorama';
     const lines = [
-      `*FORM RESERVASI TRIP BROMO - WISATABROMO.CO*`,
+      `*FORM RESERVASI & KWITANSI DP - WISATABROMO.CO*`,
       `Kode Booking: ${bookingCode}`,
+      `No. Kwitansi DP: KWT-${bookingCode}`,
       `---------------------------------------`,
       `*Paket:* ${currentPkg.title}`,
       supportsSunrisePanorama ? `*Pilihan Trip:* ${isPanoramaSelected ? 'Panorama Bromo (Siang)' : 'Sunrise Bromo'}` : null,
@@ -580,7 +583,9 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
           ? 'DANA (08113212318 a/n Achmad J)' 
           : 'OVO (08113212318 a/n Achmad J)'
       }`,
-      form.paymentProofName ? `*Bukti Transfer DP:* Terlampir (${form.paymentProofName}) - Wajib Diverifikasi` : null,
+      form.paymentProofName
+        ? `*Status Verifikasi:* Bukti Transfer DP Terlampir (${form.paymentProofName}) — Mohon Verifikasi Ganda`
+        : null,
       form.specialNotes ? `*Catatan Tambahan:* ${form.specialNotes}` : null,
       `---------------------------------------`,
       appliedVoucher && appliedVoucherDiscount > 0 ? `*Subtotal Awal:* ${formatRupiah(subtotalBeforeVoucher)}` : null,
@@ -720,15 +725,28 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
         saveBookingToFirestore(bookingRecord),
         triggerBookingEmailNotification(bookingRecord)
       ]);
+      setWaVerifiedClicked(false);
+      setShowWaRequiredWarning(false);
       setProofUploadSuccess(true);
       modalContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error('Proof submission notice:', err);
+      setWaVerifiedClicked(false);
+      setShowWaRequiredWarning(false);
       setProofUploadSuccess(true);
       modalContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setIsUploadingProof(false);
     }
+  };
+
+  const handleRequestClose = () => {
+    if (proofUploadSuccess && !waVerifiedClicked) {
+      setShowWaRequiredWarning(true);
+      modalContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    onClose();
   };
 
   if (!isOpen) return null;
@@ -755,7 +773,7 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="p-2 text-slate-500 hover:text-[#111318] hover:bg-white rounded-xl transition-colors cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center"
             aria-label="Close"
           >
@@ -809,33 +827,89 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
           </div>
         )}
 
-        {/* VIEW 1: SUCCESS SCREEN */}
+        {/* VIEW 1: SUCCESS SCREEN — Instant DP Receipt + Mandatory WA Double Verification */}
         {proofUploadSuccess ? (
           <div className="p-6 sm:p-8 text-center space-y-5">
             <div className="w-16 h-16 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
               <Check className="w-8 h-8" />
             </div>
             <div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#e5f4ff] border border-[#0996f5]/30 text-[11px] font-black text-[#0996f5] uppercase tracking-wide mb-2">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Kwitansi DP Resmi: KWT-{bookingCode}</span>
+              </div>
               <h4 className="text-xl font-extrabold text-[#102a56] mb-1">
                 {bLabels.successTitle}
               </h4>
               <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
                 {language === 'en' ? (
-                  <>Your reservation with code <strong className="text-[#0996f5] font-mono">{bookingCode}</strong> has been saved. Official confirmation and invoice have been sent to <strong className="text-[#102a56]">{form.email}</strong>.</>
+                  <>Your deposit proof and official receipt <strong className="text-[#0996f5] font-mono">KWT-{bookingCode}</strong> have been issued and emailed to <strong className="text-[#102a56]">{form.email}</strong>. Please send your confirmation to WhatsApp WisataBromo.co below for double verification.</>
                 ) : language === 'zh' ? (
-                  <>您的预约已确认，预约代码为 <strong className="text-[#0996f5] font-mono">{bookingCode}</strong>。官方确认函与电子发票已发送至 <strong className="text-[#102a56]">{form.email}</strong>。</>
+                  <>您的定金凭证与正式收据 <strong className="text-[#0996f5] font-mono">KWT-{bookingCode}</strong> 已生成并发送至 <strong className="text-[#102a56]">{form.email}</strong>。请点击下方按钮发送至 WisataBromo.co WhatsApp 完成双重核验。</>
                 ) : (
-                  <>Reservasi Anda dengan kode <strong className="text-[#0996f5] font-mono">{bookingCode}</strong> telah tersimpan di sistem resmi. Invoice dan konfirmasi resmi telah dikirimkan ke <strong className="text-[#102a56]">{form.email}</strong> dan tim kami siap menyambut Anda.</>
+                  <>Bukti transfer diterima &amp; <strong>Kwitansi DP Resmi</strong> <strong className="text-[#0996f5] font-mono">KWT-{bookingCode}</strong> langsung terbit serta terkirim ke email <strong className="text-[#102a56]">{form.email}</strong> dan email admin.</>
                 )}
               </p>
+            </div>
+
+            {/* Mandatory WA Double-Verification Callout */}
+            <div
+              className={`max-w-md mx-auto rounded-2xl border-2 p-4 text-left space-y-2 transition-colors ${
+                waVerifiedClicked
+                  ? 'border-emerald-400 bg-emerald-50 text-emerald-950'
+                  : showWaRequiredWarning
+                  ? 'border-red-400 bg-red-50 text-red-950'
+                  : 'border-amber-400 bg-amber-50 text-amber-950'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {waVerifiedClicked ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      showWaRequiredWarning ? 'text-red-600' : 'text-amber-600'
+                    }`}
+                  />
+                )}
+                <div className="text-xs leading-relaxed">
+                  {waVerifiedClicked ? (
+                    <>
+                      <strong className="block font-extrabold">
+                        Verifikasi Ganda WhatsApp Terkirim ✓
+                      </strong>
+                      <span>
+                        Terima kasih! Notifikasi email &amp; WhatsApp sudah aktif. Kwitansi{' '}
+                        <strong className="font-mono">KWT-{bookingCode}</strong> segera
+                        terverifikasi otomatis ke dashboard, Google Calendar &amp; Sheets admin.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong className="block font-extrabold">
+                        {showWaRequiredWarning
+                          ? 'Wajib Kirim ke WA WisataBromo.co Sebelum Menutup!'
+                          : 'Langkah Wajib: Verifikasi Ganda via WhatsApp'}
+                      </strong>
+                      <span>
+                        Selain notifikasi email, Anda <strong>wajib klik tombol Kirim ke WA WisataBromo.co</strong> di bawah ini agar bukti transfer &amp; kwitansi{' '}
+                        <strong className="font-mono">KWT-{bookingCode}</strong> segera dikonfirmasi ganda oleh admin.
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="p-4 sm:p-5 bg-[#e5f4ff] border border-[#0996f5]/25 rounded-2xl max-w-md mx-auto space-y-3 text-left">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] text-slate-500 font-semibold">{language === 'en' ? 'Official Booking Code:' : language === 'zh' ? '官方预约确认码：' : 'Kode Reservasi Resmi:'}</div>
+                  <div className="text-[11px] text-slate-500 font-semibold">{language === 'en' ? 'Official Receipt / Booking Code:' : language === 'zh' ? '官方收据 / 预约码：' : 'No. Kwitansi & Kode Reservasi:'}</div>
                   <div className="text-lg font-mono font-black text-[#102a56] tracking-wider">
-                    {bookingCode}
+                    KWT-{bookingCode}
+                  </div>
+                  <div className="text-[10.5px] font-mono text-slate-500">
+                    Booking: {bookingCode}
                   </div>
                 </div>
                 <button
@@ -887,40 +961,75 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
                   <span className="text-emerald-700 font-bold">{language === 'en' ? 'Paid Deposit (30%):' : language === 'zh' ? '已付定金 (30%)：' : 'DP Terbayar (30%):'}</span>
                   <span className="font-mono font-black text-emerald-700">{formatRupiah(downPaymentEstimated)}</span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-700 font-semibold">{language === 'en' ? 'Remaining Balance:' : language === 'zh' ? '待付尾款：' : 'Sisa Tagihan:'}</span>
+                  <span className="font-mono font-bold text-amber-700">{formatRupiah(Math.max(0, grandTotal - downPaymentEstimated))}</span>
+                </div>
               </div>
             </div>
 
-            {/* Action Buttons: WhatsApp & Download PDF */}
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {/* Action Buttons: Mandatory WhatsApp Double-Verification & Download Receipt PDF */}
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3 pt-2 max-w-xl mx-auto">
               <a
                 href={`https://wa.me/6281222290318?text=${constructWhatsAppMessage()}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-5 py-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-md shadow-emerald-600/20 flex items-center gap-2 cursor-pointer"
+                onClick={() => {
+                  setWaVerifiedClicked(true);
+                  setShowWaRequiredWarning(false);
+                }}
+                className="px-5 py-3.5 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 cursor-pointer ring-2 ring-emerald-300"
               >
-                <Send className="w-4 h-4 text-white" />
-                <span>{bLabels.confirmWa}</span>
+                <Send className="w-4 h-4 text-white shrink-0" />
+                <span>
+                  {waVerifiedClicked
+                    ? 'Kirim Ulang ke WA WisataBromo.co'
+                    : 'Kirim Kwitansi & Bukti ke WA WisataBromo.co (Wajib)'}
+                </span>
               </a>
 
               <button
                 type="button"
-                onClick={handleDownloadInvoice}
-                className="px-5 py-3 text-xs font-bold text-white bg-[#102a56] hover:bg-[#1b3a6b] rounded-xl transition-all shadow-md shadow-[#102a56]/20 flex items-center gap-2 cursor-pointer"
+                onClick={() => {
+                  if (!waVerifiedClicked) {
+                    setShowWaRequiredWarning(true);
+                    modalContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    return;
+                  }
+                  handleDownloadInvoice();
+                }}
+                className={`px-5 py-3 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  waVerifiedClicked
+                    ? 'text-white bg-[#102a56] hover:bg-[#1b3a6b] border-[#102a56] shadow-md shadow-[#102a56]/20'
+                    : 'text-slate-500 bg-slate-100 hover:bg-slate-200 border-slate-300'
+                }`}
               >
-                <Download className="w-4 h-4 text-[#fff700]" />
-                <span>{bLabels.downloadPdf}</span>
+                <Download
+                  className={`w-4 h-4 ${waVerifiedClicked ? 'text-[#fff700]' : 'text-slate-400'}`}
+                />
+                <span>
+                  {waVerifiedClicked
+                    ? 'Unduh Kwitansi DP (PDF)'
+                    : 'Unduh Kwitansi DP (Kirim WA Dulu)'}
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
+                  if (!waVerifiedClicked) {
+                    setShowWaRequiredWarning(true);
+                    return;
+                  }
                   setProofUploadSuccess(false);
+                  setWaVerifiedClicked(false);
+                  setShowWaRequiredWarning(false);
                   setBookingStep('form');
                   setAppliedVoucher(null);
                   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
                   setBookingCode(`WB-2026-${randomSuffix}`);
                 }}
-                className="px-5 py-3 text-xs font-bold text-[#0996f5] hover:bg-[#e5f4ff] bg-white border border-[#0996f5]/30 rounded-xl cursor-pointer flex items-center gap-1.5"
+                className="px-5 py-3 text-xs font-bold text-[#0996f5] hover:bg-[#e5f4ff] bg-white border border-[#0996f5]/30 rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>{bLabels.newBooking}</span>
@@ -928,10 +1037,14 @@ export const BookingCalculatorModal: React.FC<BookingCalculatorModalProps> = ({
 
               <button
                 type="button"
-                onClick={onClose}
-                className="px-5 py-3 text-xs font-bold text-[#102a56] hover:bg-slate-100 bg-white border border-slate-300 rounded-xl cursor-pointer"
+                onClick={handleRequestClose}
+                className={`px-5 py-3 text-xs font-bold rounded-xl border cursor-pointer transition-colors ${
+                  waVerifiedClicked
+                    ? 'text-[#102a56] hover:bg-slate-100 bg-white border-slate-300'
+                    : 'text-slate-400 bg-slate-50 border-slate-200'
+                }`}
               >
-                {bLabels.finishClose}
+                {waVerifiedClicked ? bLabels.finishClose : 'Selesai (Kirim WA Dulu)'}
               </button>
             </div>
           </div>

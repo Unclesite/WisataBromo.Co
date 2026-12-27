@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   Menu, X, PhoneCall, Compass, ShieldCheck, ChevronDown, Mountain, 
-  Sparkles, MapPin, Users, Sun, Thermometer, BookOpen, Utensils 
+  Sparkles, MapPin, Users, Sun, Thermometer, BookOpen, Utensils, User 
 } from 'lucide-react';
 import { TripCategory } from '../types';
 import { WeatherData } from '../services/weatherService';
@@ -17,6 +17,7 @@ interface NavbarProps {
   onOpenArticles?: () => void;
   onOpenAbout?: () => void;
   onOpenPicnic?: () => void;
+  onOpenKwitansi?: () => void;
   weather?: WeatherData;
 }
 
@@ -27,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenArticles,
   onOpenAbout,
   onOpenPicnic,
+  onOpenKwitansi,
   weather,
 }) => {
   const { t } = useLanguage();
@@ -313,6 +315,22 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {t('navbar.bookingButton', 'Booking Online')}
             </button>
+
+            {/* Discreet Icon-Only Link to Kwitansi */}
+            <a
+              href="/kwitansi"
+              onClick={(e) => {
+                if (onOpenKwitansi) {
+                  e.preventDefault();
+                  onOpenKwitansi();
+                }
+              }}
+              aria-label="Kwitansi"
+              title="Kwitansi"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0996f5] hover:bg-slate-100 transition-colors shrink-0 flex items-center justify-center"
+            >
+              <User className="w-4 h-4" />
+            </a>
           </div>
 
           {/* Mobile & Tablet Header Right Controls */}
@@ -340,6 +358,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {t('navbar.bookingButton', 'Booking')}
             </button>
+
+            <a
+              href="/kwitansi"
+              onClick={(e) => {
+                if (onOpenKwitansi) {
+                  e.preventDefault();
+                  onOpenKwitansi();
+                }
+              }}
+              aria-label="Kwitansi"
+              title="Kwitansi"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0996f5] hover:bg-slate-100 transition-colors shrink-0 flex items-center justify-center"
+            >
+              <User className="w-4 h-4" />
+            </a>
 
             <button
               type="button"

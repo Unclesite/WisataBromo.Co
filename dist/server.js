@@ -279,6 +279,65 @@ app.post('/api/auth/finance-login', (req, res) => {
 });
 
 /**
+ * Endpoint: POST /api/auth/verify-delete-password
+ * Server-side password verification required before deleting operational booking records
+ */
+const DELETE_BOOKING_SCRYPT_SALT = 'wb_del_v1_c4459fbbd1b43b23';
+const DELETE_BOOKING_SCRYPT_HASH_HEX = 'd3fcff1ab2e66a93a7a758a15bd8dec39dd7e83e6061ad44684f3b966e2b8af5';
+const deleteBookingAttemptMap = new Map();
+
+const verifyDeleteBookingPassword = (candidate) => {
+  const envOverride = process.env.DELETE_BOOKING_PASSWORD;
+  if (typeof envOverride === 'string' && envOverride.length > 0) {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(envOverride).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const derived = crypto.scryptSync(candidate, DELETE_BOOKING_SCRYPT_SALT, 32);
+  const expected = Buffer.from(DELETE_BOOKING_SCRYPT_HASH_HEX, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+};
+
+app.post('/api/auth/verify-delete-password', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const tracker = deleteBookingAttemptMap.get(clientIp);
+  if (tracker && tracker.resetAt > now && tracker.count >= 10) {
+    return res.status(429).json({
+      verified: false,
+      message: 'Terlalu banyak percobaan sandi gagal. Silakan coba lagi dalam 15 menit.'
+    });
+  }
+
+  const rawPassword = req.body?.password;
+  if (typeof rawPassword !== 'string' || !rawPassword || rawPassword.length > 128) {
+    return res.status(400).json({
+      verified: false,
+      message: 'Masukkan sandi verifikasi terlebih dahulu.'
+    });
+  }
+
+  const isMatch = verifyDeleteBookingPassword(rawPassword.trim());
+  if (!isMatch) {
+    if (!tracker || tracker.resetAt <= now) {
+      deleteBookingAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    } else {
+      tracker.count += 1;
+    }
+    return res.status(401).json({
+      verified: false,
+      message: 'Sandi verifikasi hapus salah. Penghapusan dibatalkan.'
+    });
+  }
+
+  deleteBookingAttemptMap.delete(clientIp);
+  return res.status(200).json({
+    verified: true
+  });
+});
+
+/**
  * Endpoint: POST /api/auth/admin-login
  * Direct server-side authentication for WisataBromo.co Admin
  */

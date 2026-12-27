@@ -64,6 +64,8 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmedBookingCode, setConfirmedBookingCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [waVerifiedClicked, setWaVerifiedClicked] = useState<boolean>(false);
+  const [showWaWarning, setShowWaWarning] = useState<boolean>(false);
   const [appliedVoucher, setAppliedVoucher] = useState<AppliedVoucherState | null>(null);
 
   // Selected addons objects
@@ -264,8 +266,9 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   };
 
   const constructWhatsAppMessage = () => {
-    const text = `Halo Admin WisataBromo.co, saya ingin konfirmasi pesanan Picnic Experience:
+    const text = `Halo Admin WisataBromo.co, saya ingin verifikasi ganda pesanan Picnic Experience:
 Kode Booking: ${confirmedBookingCode}
+No. Kwitansi DP: KWT-${confirmedBookingCode}
 Paket: ${packageItem.name}
 Tanggal: ${tripDate}
 Jumlah: ${paxCount} pax
@@ -587,20 +590,20 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
               {/* Booking Code Card */}
               <div className="p-4 bg-[#F4FAFF] rounded-2xl border border-[#DCEAF5] text-left space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                  <span className="text-xs text-[#526273]">Kode Booking Anda:</span>
-                  <div className="flex items-center gap-2">
+                  <div>
+                    <span className="text-[11px] text-[#526273] block">No. Kwitansi DP / Kode Booking:</span>
                     <span className="font-mono font-black text-sm text-[#0996F5]">
-                      {confirmedBookingCode}
+                      KWT-{confirmedBookingCode}
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="p-1 hover:bg-white rounded text-slate-500 hover:text-[#0996F5] transition-colors"
-                      title="Salin kode booking"
-                    >
-                      {copiedCode ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="p-1.5 hover:bg-white rounded text-slate-500 hover:text-[#0996F5] transition-colors cursor-pointer"
+                    title="Salin kode booking"
+                  >
+                    {copiedCode ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
@@ -627,24 +630,58 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 </div>
               </div>
 
+              {!waVerifiedClicked && (
+                <div
+                  className={`p-3 rounded-xl border text-left text-xs ${
+                    showWaWarning
+                      ? 'bg-red-50 border-red-300 text-red-900'
+                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                  }`}
+                >
+                  <strong>{showWaWarning ? 'Wajib kirim ke WA dulu!' : 'Verifikasi Ganda Wajib:'}</strong>{' '}
+                  Selain email, klik tombol WA di bawah agar pesanan &amp; kwitansi{' '}
+                  <span className="font-mono font-bold">KWT-{confirmedBookingCode}</span> dikonfirmasi admin WisataBromo.co.
+                </div>
+              )}
+
               {/* Action Buttons */}
               <div className="space-y-2.5 pt-2">
                 <a
                   href={`https://wa.me/6281222290318?text=${constructWhatsAppMessage()}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    setWaVerifiedClicked(true);
+                    setShowWaWarning(false);
+                  }}
                   className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
                 >
                   <MessageCircle className="w-4 h-4 fill-white" />
-                  <span>Kirim Konfirmasi ke WhatsApp Admin Sekarang</span>
+                  <span>
+                    {waVerifiedClicked
+                      ? 'Kirim Ulang ke WA WisataBromo.co'
+                      : 'Kirim Kwitansi ke WA WisataBromo.co (Wajib)'}
+                  </span>
                 </a>
 
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-[#0B1220] rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                  onClick={() => {
+                    if (!waVerifiedClicked) {
+                      setShowWaWarning(true);
+                      return;
+                    }
+                    onClose();
+                  }}
+                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                    waVerifiedClicked
+                      ? 'bg-slate-100 hover:bg-slate-200 text-[#0B1220]'
+                      : 'bg-slate-50 text-slate-400 border border-slate-200'
+                  }`}
                 >
-                  Tutup &amp; Kembali ke Halaman Utama
+                  {waVerifiedClicked
+                    ? 'Tutup & Kembali ke Halaman Utama'
+                    : 'Selesai (Kirim WA Dulu)'}
                 </button>
               </div>
             </div>

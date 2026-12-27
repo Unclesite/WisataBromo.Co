@@ -19,7 +19,9 @@ import {
   buildCustomerReminderWaUrl,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
+  extractStartCityLabel,
   formatPaidOffDateLabel,
+  getKnownVendorNames,
 } from '../../services/billSyncService';
 import {
   isWorkspaceAuthError,
@@ -70,6 +72,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
   onFeedback,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterDate, setFilterDate] = useState('');
+  const [filterVendor, setFilterVendor] = useState('all');
+  const [filterStart, setFilterStart] = useState('all');
   const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
   const [showBulkCalConfirm, setShowBulkCalConfirm] = useState(false);
   const [isBulkSyncingCal, setIsBulkSyncingCal] = useState(false);
@@ -77,6 +82,21 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     null
   );
   const [calError, setCalError] = useState<string | null>(null);
+
+  const vendorOptions = useMemo(() => getKnownVendorNames(records), [records]);
+
+  const startOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of records) {
+      if (r.bookingStatus === 'cancelled') continue;
+      set.add(extractStartCityLabel(r.tripOrigin, r.title));
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id-ID'));
+  }, [records]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || filterDate || filterVendor !== 'all' || filterStart !== 'all'
+  );
 
   const activeWithDateCount = useMemo(
     () =>
@@ -86,16 +106,32 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     [records]
   );
 
-  const { todayList, tomorrowList, next14List } = useMemo(() => {
+  const { todayList, tomorrowList, next14List, dateFilteredList } = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const today: Array<{ record: BillReconciliationRecord; diff: number }> = [];
     const tomorrow: Array<{ record: BillReconciliationRecord; diff: number }> = [];
     const next14: Array<{ record: BillReconciliationRecord; diff: number }> = [];
+    const byExactDate: Array<{ record: BillReconciliationRecord; diff: number }> = [];
 
     for (const rec of records) {
       if (rec.bookingStatus === 'cancelled') continue;
-      const diff = getTripDayDiffFromToday(rec.tripDate);
-      if (diff === null || diff < 0 || diff > 14) continue;
+
+      const recIsoDate = normalizeIsoDate(rec.tripDate);
+      if (filterDate && recIsoDate !== filterDate) continue;
+
+      if (isOwnerUnlocked && filterVendor !== 'all') {
+        const cleanVendor = (rec.vendorName || '').trim();
+        if (filterVendor === '__NONE__') {
+          if (cleanVendor) continue;
+        } else if (cleanVendor.toLowerCase() !== filterVendor.toLowerCase()) {
+          continue;
+        }
+      }
+
+      if (filterStart !== 'all') {
+        const recStart = extractStartCityLabel(rec.tripOrigin, rec.title);
+        if (recStart !== filterStart) continue;
+      }
 
       if (q) {
         const hay = isOwnerUnlocked
@@ -104,25 +140,41 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         if (!hay.includes(q)) continue;
       }
 
+      const diff = getTripDayDiffFromToday(rec.tripDate);
+      if (filterDate) {
+        byExactDate.push({ record: rec, diff: diff ?? 0 });
+        continue;
+      }
+
+      if (diff === null || diff < 0 || diff > 14) continue;
       if (diff === 0) today.push({ record: rec, diff });
       else if (diff === 1) tomorrow.push({ record: rec, diff });
       else next14.push({ record: rec, diff });
     }
 
-    const byDateThenTime = (
+    // Order strictly by latest booking first (urgent to process & send to vendor)
+    const byLatestBooking = (
       a: { record: BillReconciliationRecord; diff: number },
       b: { record: BillReconciliationRecord; diff: number }
     ) => {
-      if (a.diff !== b.diff) return a.diff - b.diff;
-      return (a.record.tripTime || '').localeCompare(b.record.tripTime || '');
+      const timeA = a.record.createdAtMs || a.record.updatedAtMs || 0;
+      const timeB = b.record.createdAtMs || b.record.updatedAtMs || 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return (b.record.receiptNumber || '').localeCompare(a.record.receiptNumber || '');
     };
 
-    today.sort(byDateThenTime);
-    tomorrow.sort(byDateThenTime);
-    next14.sort(byDateThenTime);
+    today.sort(byLatestBooking);
+    tomorrow.sort(byLatestBooking);
+    next14.sort(byLatestBooking);
+    byExactDate.sort(byLatestBooking);
 
-    return { todayList: today, tomorrowList: tomorrow, next14List: next14 };
-  }, [records, searchQuery, isOwnerUnlocked]);
+    return {
+      todayList: today,
+      tomorrowList: tomorrow,
+      next14List: next14,
+      dateFilteredList: byExactDate,
+    };
+  }, [records, searchQuery, filterDate, filterVendor, filterStart, isOwnerUnlocked]);
 
   const handleSyncSingleCalendar = async (rec: BillReconciliationRecord) => {
     setCalError(null);
@@ -201,7 +253,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         ? { text: 'H-0 · HARI INI', cls: 'bg-red-100 text-red-700 border-red-200' }
         : diff === 1
         ? { text: 'H-1 · BESOK', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
-        : { text: `H+${diff}`, cls: 'bg-sky-100 text-sky-800 border-sky-200' };
+        : diff > 1
+        ? { text: `H+${diff}`, cls: 'bg-sky-100 text-sky-800 border-sky-200' }
+        : { text: `H${diff}`, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
 
     return (
       <div
@@ -444,17 +498,77 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
           </div>
         </div>
 
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center gap-2.5">
+          <div className="relative w-full lg:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                isOwnerUnlocked ? 'Cari tamu, vendor, lokasi...' : 'Cari nama tamu, paket, lokasi...'
+              }
+              className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+            />
+          </div>
+
           <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              isOwnerUnlocked ? 'Cari tamu, vendor, lokasi...' : 'Cari nama tamu, paket, lokasi...'
-            }
-            className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+            type="date"
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
+            aria-label="Filter tanggal trip"
+            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
           />
+
+          {isOwnerUnlocked && (
+            <select
+              value={filterVendor}
+              onChange={(e) => setFilterVendor(e.target.value)}
+              aria-label="Filter nama vendor"
+              className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+            >
+              <option value="all">Semua Vendor</option>
+              <option value="__NONE__">Tanpa Vendor / Belum Diisi</option>
+              {vendorOptions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={filterStart}
+            onChange={(e) => setFilterStart(e.target.value)}
+            aria-label="Filter keberangkatan start"
+            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+          >
+            <option value="all">Semua Start</option>
+            {startOptions.map((s) => (
+              <option key={s} value={s}>
+                Start {s}
+              </option>
+            ))}
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setFilterDate('');
+                setFilterVendor('all');
+                setFilterStart('all');
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Reset Filter</span>
+            </button>
+          )}
+        </div>
+        <div className="text-[11px] text-slate-500">
+          Urutan otomatis: <strong>booking terbaru lebih dulu</strong> agar pesanan baru segera dikirim ke vendor.
         </div>
 
         {calError && (
@@ -477,34 +591,46 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         )}
       </div>
 
-      {/* 3 Chronological Sections */}
-      <div className="space-y-6">
-        {renderSection(
-          'Berangkat Hari Ini (H-0)',
-          'Pastikan driver sudah siaga di titik penjemputan & tamu menerima info final.',
-          'bg-red-100 text-red-700',
-          todayList,
-          'Tidak ada jadwal trip berangkat hari ini.'
-        )}
+      {/* Chronological / Date-Filtered Sections */}
+      {filterDate ? (
+        <div className="space-y-6">
+          {renderSection(
+            `Jadwal Trip Tanggal ${formatPaidOffDateLabel(filterDate) || filterDate}`,
+            'Menampilkan seluruh trip aktif pada tanggal yang dipilih, diurutkan dari booking terbaru lebih dulu.',
+            'bg-sky-100 text-sky-800',
+            dateFilteredList,
+            'Tidak ada jadwal trip yang cocok dengan filter tanggal & pilihan Anda.'
+          )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {renderSection(
+            'Berangkat Hari Ini (H-0)',
+            'Pastikan driver sudah siaga di titik penjemputan & tamu menerima info final (booking terbaru di atas).',
+            'bg-red-100 text-red-700',
+            todayList,
+            'Tidak ada jadwal trip berangkat hari ini.'
+          )}
 
-        {renderSection(
-          'Berangkat Besok (H-1)',
-          'Kirim pengingat jadwal jemput, status pelunasan, dan briefing armada ke vendor.',
-          'bg-amber-100 text-amber-800',
-          tomorrowList,
-          'Tidak ada jadwal trip berangkat besok.'
-        )}
+          {renderSection(
+            'Berangkat Besok (H-1)',
+            'Kirim pengingat jadwal jemput, status pelunasan, dan briefing armada ke vendor (booking terbaru di atas).',
+            'bg-amber-100 text-amber-800',
+            tomorrowList,
+            'Tidak ada jadwal trip berangkat besok.'
+          )}
 
-        {renderSection(
-          'Jadwal 14 Hari Ke Depan (H+2 s/d H+14)',
-          isOwnerUnlocked
-            ? 'Pantau kesiapan armada, vendor, dan konfirmasi pelunasan sebelum hari keberangkatan.'
-            : 'Pantau jadwal keberangkatan tamu dan konfirmasi pelunasan sebelum hari H.',
-          'bg-sky-100 text-sky-800',
-          next14List,
-          'Belum ada jadwal trip aktif dalam 14 hari ke depan.'
-        )}
-      </div>
+          {renderSection(
+            'Jadwal 14 Hari Ke Depan (H+2 s/d H+14)',
+            isOwnerUnlocked
+              ? 'Pantau kesiapan armada, vendor, dan konfirmasi pelunasan (booking terbaru di atas).'
+              : 'Pantau jadwal keberangkatan tamu dan konfirmasi pelunasan (booking terbaru di atas).',
+            'bg-sky-100 text-sky-800',
+            next14List,
+            'Belum ada jadwal trip aktif dalam 14 hari ke depan.'
+          )}
+        </div>
+      )}
 
       {/* Owner-Only 11-Vendor WhatsApp Quick Directory */}
       {isOwnerUnlocked && (

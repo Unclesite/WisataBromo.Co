@@ -21,9 +21,16 @@ import {
   handleBillFirestoreError,
   isAuthorizedBillAdmin,
 } from './billFirebase';
-import { KwitansiData, computeKwitansiTotals, formatRupiah } from '../utils/kwitansiExport';
+import {
+  KWITANSI_LABELS,
+  KwitansiData,
+  KwitansiItem,
+  computeKwitansiTotals,
+  formatRupiah,
+} from '../utils/kwitansiExport';
 import { calculateBromoTripSchedule } from '../utils/highSeasonCalendar';
 import { OFFICIAL_VENDORS, buildVendorDirectWaUrl } from '../data/vendorDirectory';
+import type { StoredBookingRecord } from './firestoreBookingService';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
 export type BillBookingStatus = 'active' | 'rescheduled' | 'cancelled';
@@ -477,35 +484,180 @@ export function buildCustomerReminderWaUrl(record: BillReconciliationRecord): st
   return phone ? `https://wa.me/${phone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
 }
 
+function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
+  const clean = normalizeIsoDateOrEmpty(isoDate);
+  if (!clean) return '';
+  const [y, m, d] = clean.split('-').map(Number);
+  if (!y || !m || !d) return clean;
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Extracts a clean canonical start-city label from tripOrigin or package title
+ * so H-1 Reminder & Vendor Settlement filters group departures consistently.
+ */
+export function extractStartCityLabel(origin?: string | null, title?: string | null): string {
+  const combined = `${origin || ''} ${title || ''}`.toLowerCase();
+  if (combined.includes('surabaya') || /\bsby\b/.test(combined)) return 'Surabaya';
+  if (combined.includes('batu')) return 'Kota Batu';
+  if (combined.includes('gubugklakah') || combined.includes('gubukklakah') || combined.includes('tumpang')) {
+    return 'Gubugklakah';
+  }
+  if (combined.includes('tosari') || combined.includes('pasuruan')) return 'Tosari';
+  if (combined.includes('sukapura') || combined.includes('probolinggo')) return 'Sukapura';
+  if (combined.includes('malang') || /\bmlg\b/.test(combined)) return 'Kota Malang';
+  const cleaned = (origin || '').trim();
+  return cleaned ? cleaned.slice(0, 40) : 'Lainnya';
+}
+
+function getCityKeyFromOrigin(origin?: string | null, title?: string | null): string {
+  const label = extractStartCityLabel(origin, title).toLowerCase();
+  if (label === 'surabaya') return 'surabaya';
+  if (label === 'kota batu') return 'batu';
+  if (label === 'gubugklakah') return 'gubugklakah';
+  if (label === 'tosari') return 'tosari';
+  if (label === 'sukapura') return 'sukapura';
+  return 'malang';
+}
+
+function extractCustomInvoiceNote(rawNote?: string | null): string {
+  const clean = (rawNote || '').trim();
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  const defaultNotes = [
+    KWITANSI_LABELS.id.defaultNote,
+    KWITANSI_LABELS.en.defaultNote,
+    KWITANSI_LABELS.zh.defaultNote,
+  ].map((s) => s.trim().toLowerCase());
+  if (defaultNotes.includes(lower)) return '';
+  if (
+    lower.includes('bukti tanda terima pembayaran resmi yang sah dari wisatabromo.co') ||
+    lower.includes('official and valid proof of payment issued by wisatabromo.co') ||
+    lower.includes('出具的官方有效付款凭证')
+  ) {
+    return '';
+  }
+  return clean;
+}
+
 export function buildVendorBriefingWaUrl(record: BillReconciliationRecord): string {
   const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(record);
-  const tagihLapangan = record.customerPaidOff && isFullTransferToUs ? 0 : pelunasanLapangan;
+  const isPaidOff = Boolean(record.customerPaidOff) || isFullTransferToUs || pelunasanLapangan <= 0;
+
+  const titleLower = (record.title || '').toLowerCase();
+  const timeLower = (record.tripTime || '').toLowerCase();
+  const notesLower = (record.notes || '').toLowerCase();
+  const combinedText = `${titleLower} ${notesLower} ${timeLower}`;
+
+  // Trip type (Open Trip / Private Trip)
+  const tripTypeLabel = titleLower.includes('open trip') || titleLower.includes('gabungan')
+    ? 'Open Trip'
+    : titleLower.includes('private') ||
+      titleLower.includes('long jeep') ||
+      titleLower.includes('vip') ||
+      titleLower.includes('sewa jeep') ||
+      titleLower.includes('charter')
+    ? 'Private Trip'
+    : 'Open Trip / Private Trip (pilih salah satu)';
+
+  // Detect Panorama vs Sunrise
+  const startCityKey = getCityKeyFromOrigin(record.tripOrigin, record.title);
+  const parsedTimeHHMM = normalizeTripTimeHHMM(record.tripTime || '', '');
+  const parsedHour = parsedTimeHHMM ? parseInt(parsedTimeHHMM.split(':')[0], 10) : NaN;
+  const isPanorama =
+    titleLower.includes('panorama') ||
+    timeLower.includes('panorama') ||
+    (!titleLower.includes('sunrise') &&
+      !timeLower.includes('sunrise') &&
+      Number.isFinite(parsedHour) &&
+      parsedHour >= 8 &&
+      parsedHour <= 15);
+
+  const isoTripDate = normalizeIsoDateOrEmpty(record.tripDate);
+  const homeSchedule = isoTripDate
+    ? calculateBromoTripSchedule(
+        isoTripDate,
+        {
+          startCity: startCityKey,
+          pickupAddress: record.tripOrigin || '',
+          tripTimeMode: isPanorama ? 'panorama' : 'sunrise',
+        },
+        'id'
+      )
+    : null;
+
+  const effectiveHHMM = normalizeTripTimeHHMM(
+    record.tripTime || homeSchedule?.pickupTime || '',
+    isPanorama ? '10:00' : '23:00'
+  );
+  const pickupHour = parseInt(effectiveHHMM.split(':')[0], 10);
+
+  // Periode Service = actual departure/pickup date (H-1 evening for night pickup sunrise)
+  const serviceIsoDate =
+    !isPanorama && isoTripDate && Number.isFinite(pickupHour) && pickupHour >= 18
+      ? shiftIsoDateDays(isoTripDate, -1)
+      : isoTripDate;
+
+  const periodeServiceText = formatPaidOffDateLabel(serviceIsoDate) || record.tripDate || '-';
+  const sunriseDateText = formatPaidOffDateLabel(isoTripDate) || record.tripDate || '-';
+  const panoramaTimeText = `${effectiveHHMM.replace(':', '.')} WIB`;
+
+  // WNI / WNA — always WNI unless WNA ticket/foreign guest is mentioned
+  const hasWna = /\bwna\b|tiket wna|foreign|asing|international|bule|turis asing/i.test(
+    combinedText
+  );
+  const wniWnaLabel = hasWna ? 'WNA' : 'WNI';
+
+  // Dokumentasi — infer from title/notes while respecting explicit "tanpa dokumentasi"
+  const explicitNoDoc = /tanpa dokumentasi|no doc|without doc|dokumentasi\s*:\s*tidak/i.test(
+    combinedText
+  );
+  const hasDoc =
+    !explicitNoDoc &&
+    /dokumentasi\s*:\s*ya|plus\s+foto|dokumentasi|fotografer|photographer|drone|foto\s*&\s*video|\bvip\b/i.test(
+      combinedText
+    );
+  const dokumentasiLabel = hasDoc ? 'Ya' : 'Tidak';
+
+  // Custom note only (omit default legal receipt disclaimer)
+  const customNote = extractCustomInvoiceNote(record.notes);
+
+  // Tagih dilapangan: exact dot format e.g. 1.470.000, or "lunas agen"
+  const tagihLapanganText = isPaidOff
+    ? 'lunas agen'
+    : Math.round(pelunasanLapangan).toLocaleString('id-ID');
 
   const lines: string[] = [
-    `*BRIEFING TRIP WISATABROMO.CO* 🚙`,
+    `Kak, biar saya bisa kunci jadwal, bantu isi data singkat ini ya 🙏`,
     '',
-    `• Vendor / Driver: ${record.vendorName || '-'}`,
-    `• No. Kwitansi: ${record.receiptNumber || '-'}`,
-    `• Nama Tamu: *${record.customerName || '-'}*`,
-    `• WA Tamu: ${record.customerPhone || '-'}`,
-    `• Jumlah Peserta: *${record.paxCount || 1} Pax*`,
-    `• Tanggal Trip: *${formatPaidOffDateLabel(record.tripDate) || record.tripDate}*`,
-    `• Jam Jemput: *${record.tripTime || '00:00 (Sunrise)'}*`,
-    `• Rute: ${record.tripOrigin || '-'} → ${record.tripDestination || 'Gunung Bromo'}`,
-    `• Paket: ${record.title || '-'}`,
-    `• Tagihan Pelunasan Tunai di Lapangan: *${
-      tagihLapangan > 0
-        ? formatRupiah(tagihLapangan)
-        : 'Rp 0 (Sudah LUNAS Transfer ke WisataBromo.co)'
-    }*`,
+    tripTypeLabel,
+    '',
+    `Periode Service: ${periodeServiceText}`,
   ];
 
-  if (record.notes) {
-    lines.push(`• Catatan: ${record.notes}`);
+  if (isPanorama) {
+    lines.push(`Sunrise : -`);
+    lines.push(`Panorama : ${sunriseDateText} (Jam ${panoramaTimeText})`);
+  } else {
+    lines.push(`Sunrise : ${sunriseDateText}`);
+    lines.push(`Panorama : -`);
   }
 
   lines.push('');
-  lines.push(`Mohon konfirmasi kesiapan armada & driver. Terima kasih! 🙏`);
+  lines.push(`Nama Peserta : ${record.customerName || '-'}`);
+  lines.push(`Tempat Penjemputan : ${record.tripOrigin || '-'}`);
+  lines.push(`No WhatsApp : ${record.customerPhone || '-'}`);
+  lines.push(`Jumlah peserta : ${record.paxCount || 1} Pax`);
+  lines.push(`WNI/WNA : ${wniWnaLabel}`);
+  lines.push(`Dokumentasi : ${dokumentasiLabel}`);
+  if (customNote) {
+    lines.push(`Catatan (optional) : ${customNote}`);
+  }
+  lines.push(`Tagih dilapangan : ${tagihLapanganText}`);
 
   return buildVendorDirectWaUrl(record.vendorName, lines.join('\n'));
 }
@@ -905,6 +1057,89 @@ export async function saveKwitansiToBill(
   };
 }
 
+/**
+ * Automatically bridges a verified / DP_SUBMITTED web booking card record
+ * into /reconciliations + /public_invoices (analog-mason-183d0) with KWT-{bookingCode}.
+ */
+export async function syncWebBookingToBill(
+  booking: StoredBookingRecord
+): Promise<SaveKwitansiToBillResult> {
+  const safeCode = (booking.bookingCode || `WEB-${Date.now()}`).trim();
+  const receiptNumber = safeCode.toUpperCase().startsWith('KWT-') ? safeCode : `KWT-${safeCode}`;
+  const isPanorama = booking.tripTimeMode === 'panorama';
+  const totalAmount = Math.max(0, Math.round(Number(booking.grandTotal) || 0));
+  const dpAmount = Math.max(0, Math.round(Number(booking.downPayment) || 0));
+  const isPaidOff = totalAmount > 0 && dpAmount >= totalAmount;
+  const paxCount = Math.max(1, Math.round(Number(booking.paxCount) || 1));
+  const wnaCount = Math.max(0, Math.round(Number(booking.wnaCount) || 0));
+  const docTag = booking.includeDocumentation ? 'Dokumentasi: Ya' : 'Dokumentasi: Tidak';
+  const wnaTag = wnaCount > 0 ? `WNA: ${wnaCount} pax` : 'WNI';
+  const extraParts = [
+    booking.specialNotes?.trim() || '',
+    docTag,
+    wnaTag,
+    booking.includeDrone ? 'Add-on Drone' : '',
+    booking.paymentProofName ? `Bukti TF: ${booking.paymentProofName}` : '',
+  ].filter(Boolean);
+
+  const packageTitle =
+    (booking.packageTitle || booking.packageName || 'Paket Wisata Bromo').trim() +
+    (isPanorama ? ' (Panorama)' : '');
+
+  const voucherDiscount = Math.max(0, Math.round(Number(booking.voucherDiscount) || 0));
+  const itemPrice = totalAmount + voucherDiscount;
+  const items: KwitansiItem[] = [
+    {
+      id: `web-${sanitizeBillDocId(safeCode)}`,
+      description: `${packageTitle} (${paxCount} Pax${wnaCount > 0 ? `, ${wnaCount} WNA` : ''})`,
+      qty: 1,
+      unitPrice: itemPrice,
+      source: 'package',
+    },
+  ];
+
+  const formData: KwitansiData = {
+    language: 'id',
+    receiptNumber,
+    receiptDate: normalizeIsoDateOrEmpty(booking.createdAt) || getTodayIsoDate(),
+    status: isPaidOff ? 'LUNAS' : 'DP',
+    customerName: (booking.fullName || 'Customer Web').trim(),
+    customerPhone: (booking.whatsappNumber || '').trim(),
+    customerEmail: (booking.email || '').trim(),
+    tripDateType: isPanorama ? 'panorama' : 'sunrise',
+    tripDate: normalizeIsoDateOrEmpty(booking.tripDate) || getTodayIsoDate(),
+    pickupLocation:
+      (booking.pickupAddress || booking.locationName || booking.startCity || 'Kota Malang').trim(),
+    items,
+    discount: voucherDiscount,
+    useManualTotal: false,
+    manualTotal: totalAmount,
+    paidAmount: dpAmount,
+    customTerbilang: '',
+    paymentMethod:
+      booking.paymentMethod === 'dana'
+        ? 'E-Wallet DANA (08113212318 a/n Achmad J)'
+        : booking.paymentMethod === 'ovo'
+        ? 'E-Wallet OVO (08113212318 a/n Achmad J)'
+        : 'Transfer Bank BCA (5200888415 a/n PT Global Travel Healing)',
+    notes: extraParts.join(' · ').slice(0, 500),
+    adminKey: 'achmad',
+    issuerName: 'Admin Achmad',
+    issuerTitle: 'WisataBromo.co',
+    departureScheduleText: booking.pickupScheduleFull || '',
+  };
+
+  return saveKwitansiToBill({
+    formData,
+    packageTitle,
+    packageId: booking.packageId,
+    startCity: booking.startCity || getCityKeyFromOrigin(booking.pickupAddress, packageTitle),
+    paxCount: paxCount + wnaCount,
+    tripTimeOverride: booking.pickupTime || undefined,
+    paymentSchemeOverride: isPaidOff ? 'full_to_us' : 'dp_onsite',
+  });
+}
+
 export async function markBookingPaidOff(
   record: BillReconciliationRecord,
   params: {
@@ -1049,6 +1284,35 @@ export async function cancelBooking(
       BillOperationType.UPDATE,
       `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
     );
+  }
+}
+
+/**
+ * Permanently deletes an operational transaction from /reconciliations
+ * and its paired /public_invoices/{publicInvoiceCode} document atomically.
+ */
+export async function deleteBookingFromBill(record: BillReconciliationRecord): Promise<void> {
+  const { user, emailVerified } = await ensureFreshBillAdminToken();
+  if (!emailVerified) {
+    throw new Error(
+      `Email akun (${user.email || user.uid}) belum terverifikasi. Verifikasi email atau login ulang dengan Google Admin.`
+    );
+  }
+
+  const batch = writeBatch(billDb);
+  batch.delete(doc(billDb, 'reconciliations', record.id));
+  if (record.publicInvoiceCode) {
+    batch.delete(doc(billDb, 'public_invoices', record.publicInvoiceCode));
+  }
+
+  const path = record.publicInvoiceCode
+    ? `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
+    : `reconciliations/${record.id}`;
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleBillFirestoreError(error, BillOperationType.DELETE, path);
   }
 }
 
