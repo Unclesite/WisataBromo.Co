@@ -1670,6 +1670,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         tripTimeOverride: effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
+        existingVendorFileNames:
+          syncedRecords.find((r) => r.id === activeSyncMeta?.reconciliationId)?.vendorFileNames ?? [],
       });
 
       setActiveSyncMeta({
@@ -1795,6 +1797,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         tripTimeOverride: effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
+        existingVendorFileNames:
+          syncedRecords.find((r) => r.id === activeSyncMeta?.reconciliationId)?.vendorFileNames ?? [],
       });
 
       setActiveSyncMeta({

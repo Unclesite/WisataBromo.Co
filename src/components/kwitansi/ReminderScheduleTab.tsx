@@ -22,6 +22,7 @@ import {
   extractStartCityLabel,
   formatPaidOffDateLabel,
   getKnownVendorNames,
+  markVendorBriefingSent,
 } from '../../services/billSyncService';
 import {
   isWorkspaceAuthError,
@@ -350,6 +351,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               href={vendorWaUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => void markVendorBriefingSent(rec, true)}
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-semibold text-white whitespace-nowrap transition-colors"
               title={
                 findVendorContact(rec.vendorName)

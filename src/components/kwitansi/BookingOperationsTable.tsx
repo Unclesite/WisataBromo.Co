@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpDown,
+  Calendar,
   CalendarClock,
   CalendarPlus,
   Check,
@@ -15,7 +17,9 @@ import {
   MessageCircle,
   Pencil,
   Phone,
+  RotateCcw,
   Search,
+  Send,
   Trash2,
   Truck,
   X,
@@ -30,7 +34,11 @@ import {
   deleteBookingFromBill,
   formatPaidOffDateLabel,
   getKnownVendorNames,
+  getTodayIsoDate,
+  getVendorBriefingSentAt,
   isMissingVendorInfo,
+  isVendorBriefingSent,
+  markVendorBriefingSent,
 } from '../../services/billSyncService';
 import { findVendorContact } from '../../data/vendorDirectory';
 import {
@@ -42,6 +50,30 @@ import {
 import { formatRupiah } from '../../utils/kwitansiExport';
 import { BookingActionModalType } from './BookingActionModals';
 import { InlineVendorEditBox } from './InlineVendorEditBox';
+
+type OperationsSortOption = 'booking_newest' | 'booking_oldest' | 'trip_newest' | 'trip_oldest';
+type OperationsStatusFilter =
+  | 'all'
+  | 'vendor_unsent'
+  | 'vendor_sent'
+  | 'missing_vendor'
+  | 'dp'
+  | 'paid'
+  | 'rescheduled'
+  | 'cancelled';
+
+function formatLocalIsoDate(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getBookingTimestampMs(r: BillReconciliationRecord): number {
+  return r.createdAtMs || r.updatedAtMs || 0;
+}
 
 interface BookingOperationsTableProps {
   records: BillReconciliationRecord[];
@@ -69,12 +101,16 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   onFeedback,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'missing_vendor' | 'dp' | 'paid' | 'rescheduled' | 'cancelled'
-  >('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [vendorFilter, setVendorFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<OperationsSortOption>('booking_newest');
+  const [statusFilter, setStatusFilter] = useState<OperationsStatusFilter>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [revealedPhoneIds, setRevealedPhoneIds] = useState<Record<string, boolean>>({});
+  const [localVendorSentOverrides, setLocalVendorSentOverrides] = useState<
+    Record<string, string | null>
+  >({});
 
   // Google Calendar sync state
   const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
@@ -148,8 +184,38 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
   const knownVendors = useMemo(() => getKnownVendorNames(records), [records]);
 
+  const vendorFilterOptions = useMemo(() => {
+    const countMap = new Map<string, { label: string; count: number }>();
+    let unassignedCount = 0;
+    for (const v of knownVendors) {
+      countMap.set(v.toLowerCase(), { label: v, count: 0 });
+    }
+    for (const r of records) {
+      const clean = (r.vendorName || '').trim();
+      if (!clean) {
+        unassignedCount += 1;
+        continue;
+      }
+      const key = clean.toLowerCase();
+      const existing = countMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        countMap.set(key, { label: clean, count: 1 });
+      }
+    }
+    const list = Array.from(countMap.values()).sort((a, b) => {
+      if (b.count > 0 && a.count === 0) return 1;
+      if (a.count > 0 && b.count === 0) return -1;
+      return a.label.localeCompare(b.label, 'id-ID');
+    });
+    return { list, unassignedCount };
+  }, [records, knownVendors]);
+
   const counts = useMemo(() => {
     let missingVendor = 0;
+    let vendorSent = 0;
+    let vendorUnsent = 0;
     let dp = 0;
     let paid = 0;
     let rescheduled = 0;
@@ -161,34 +227,128 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       } else {
         if (normalizeIsoDate(r.tripDate)) activeWithDate += 1;
         if (isMissingVendorInfo(r)) missingVendor += 1;
+        if (isVendorBriefingSent(r, localVendorSentOverrides)) vendorSent += 1;
+        else vendorUnsent += 1;
         if (r.customerPaidOff) paid += 1;
         else dp += 1;
         if (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate)) rescheduled += 1;
       }
     }
-    return { all: records.length, missingVendor, dp, paid, rescheduled, cancelled, activeWithDate };
-  }, [records]);
+    return {
+      all: records.length,
+      vendorSent,
+      vendorUnsent,
+      missingVendor,
+      dp,
+      paid,
+      rescheduled,
+      cancelled,
+      activeWithDate,
+    };
+  }, [records, localVendorSentOverrides]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    Boolean(dateFilter) ||
+    vendorFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    sortBy !== 'booking_newest';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setDateFilter('');
+    setVendorFilter('all');
+    setStatusFilter('all');
+    setSortBy('booking_newest');
+  };
+
+  const handleMarkVendorWaSent = async (rec: BillReconciliationRecord, sent = true) => {
+    const stamp = sent ? getTodayIsoDate() : null;
+    setLocalVendorSentOverrides((prev) => ({ ...prev, [rec.id]: stamp }));
+    await markVendorBriefingSent(rec, sent);
+    const label = rec.customerName || rec.receiptNumber || 'Transaksi';
+    onFeedback(
+      sent
+        ? `"${label}" ditandai: Sudah Kirim ke Vendor.`
+        : `"${label}" dikembalikan ke: Belum Kirim ke Vendor.`
+    );
+  };
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return records.filter((r) => {
+    const targetVendor = vendorFilter.trim().toLowerCase();
+
+    const matched = records.filter((r) => {
       const isCancelled = r.bookingStatus === 'cancelled';
       const isRescheduled =
         !isCancelled && (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate));
+      const isSentToVendor = !isCancelled && isVendorBriefingSent(r, localVendorSentOverrides);
 
+      if (statusFilter === 'vendor_sent' && !isSentToVendor) return false;
+      if (statusFilter === 'vendor_unsent' && (isCancelled || isSentToVendor)) return false;
       if (isOwnerUnlocked && statusFilter === 'missing_vendor' && !isMissingVendorInfo(r)) return false;
       if (statusFilter === 'dp' && (isCancelled || r.customerPaidOff)) return false;
       if (statusFilter === 'paid' && (isCancelled || !r.customerPaidOff)) return false;
       if (statusFilter === 'rescheduled' && !isRescheduled) return false;
       if (statusFilter === 'cancelled' && !isCancelled) return false;
 
+      if (vendorFilter === '__unassigned__') {
+        if ((r.vendorName || '').trim()) return false;
+      } else if (vendorFilter !== 'all') {
+        if ((r.vendorName || '').trim().toLowerCase() !== targetVendor) return false;
+      }
+
+      if (dateFilter) {
+        const tripIso = normalizeIsoDate(r.tripDate);
+        const endIso = normalizeIsoDate(r.tripEndDate);
+        const bookingIso = formatLocalIsoDate(getBookingTimestampMs(r));
+        if (tripIso !== dateFilter && endIso !== dateFilter && bookingIso !== dateFilter) {
+          return false;
+        }
+      }
+
       if (q) {
-        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase();
+        const formattedTripDate = formatPaidOffDateLabel(r.tripDate);
+        const formattedBookingDate = formatPaidOffDateLabel(
+          formatLocalIsoDate(getBookingTimestampMs(r))
+        );
+        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate} ${formattedTripDate} ${formattedBookingDate}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, searchQuery, statusFilter, isOwnerUnlocked]);
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === 'booking_newest') {
+        const diff = getBookingTimestampMs(b) - getBookingTimestampMs(a);
+        if (diff !== 0) return diff;
+        return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
+      }
+      if (sortBy === 'booking_oldest') {
+        const diff = getBookingTimestampMs(a) - getBookingTimestampMs(b);
+        if (diff !== 0) return diff;
+        return (a.updatedAtMs || 0) - (b.updatedAtMs || 0);
+      }
+      const aTrip = normalizeIsoDate(a.tripDate);
+      const bTrip = normalizeIsoDate(b.tripDate);
+      if (aTrip && !bTrip) return -1;
+      if (!aTrip && bTrip) return 1;
+      if (aTrip && bTrip) {
+        const cmp = sortBy === 'trip_newest' ? bTrip.localeCompare(aTrip) : aTrip.localeCompare(bTrip);
+        if (cmp !== 0) return cmp;
+      }
+      return getBookingTimestampMs(b) - getBookingTimestampMs(a);
+    });
+  }, [
+    records,
+    searchQuery,
+    dateFilter,
+    vendorFilter,
+    statusFilter,
+    sortBy,
+    isOwnerUnlocked,
+    localVendorSentOverrides,
+  ]);
 
   const handleCopyLink = async (rec: BillReconciliationRecord) => {
     if (!rec.publicInvoiceCode) return;
@@ -321,27 +481,112 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Row 1: Search Nama, Search Tanggal, Filter Nama Vendor, Urutkan */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+          {/* Search Nama */}
+          <div className="relative lg:col-span-4">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari tamu, kwitansi, nama vendor, tanggal..."
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
+              placeholder="Cari nama tamu, no. kwitansi, paket..."
+              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian nama"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
+          {/* Search Tanggal */}
+          <div className="relative lg:col-span-2">
+            <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              aria-label="Cari berdasarkan tanggal keberangkatan atau booking"
+              title="Cari tanggal keberangkatan/sunrise atau tanggal booking"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-7 text-xs text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => setDateFilter('')}
+                aria-label="Hapus filter tanggal"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md bg-white text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Filter Nama Vendor */}
+          <div className="relative lg:col-span-3">
+            <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={vendorFilter}
+              onChange={(e) => setVendorFilter(e.target.value)}
+              aria-label="Filter berdasarkan nama vendor"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+            >
+              <option value="all">Semua Vendor ({counts.all})</option>
+              <option value="__unassigned__">
+                Belum Diisi Vendor ({vendorFilterOptions.unassignedCount})
+              </option>
+              {vendorFilterOptions.list.map((v) => (
+                <option key={v.label} value={v.label}>
+                  {v.label} ({v.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Sort: Booking Terbaru/Terlama & Sunrise/Keberangkatan Terbaru/Terlama */}
+          <div className="relative lg:col-span-3">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as OperationsSortOption)}
+              aria-label="Urutkan daftar transaksi"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-semibold text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+            >
+              <option value="booking_newest">Urutkan: Booking Terbaru</option>
+              <option value="booking_oldest">Urutkan: Booking Terlama</option>
+              <option value="trip_newest">Urutkan: Keberangkatan / Sunrise Terbaru</option>
+              <option value="trip_oldest">Urutkan: Keberangkatan / Sunrise Terlama</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Row 2: Status & Pengiriman Vendor Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1">
             {(
               [
                 { id: 'all', label: `Semua (${counts.all})` },
+                {
+                  id: 'vendor_unsent',
+                  label: `Belum Kirim ke Vendor (${counts.vendorUnsent})`,
+                  highlight: counts.vendorUnsent > 0,
+                },
+                {
+                  id: 'vendor_sent',
+                  label: `Sudah Kirim ke Vendor (${counts.vendorSent})`,
+                  tone: 'emerald' as const,
+                },
                 ...(isOwnerUnlocked
                   ? [
                       {
                         id: 'missing_vendor' as const,
-                        label: `Belum Isi Harga Vendor (${counts.missingVendor})`,
+                        label: `Belum Isi Harga (${counts.missingVendor})`,
                         highlight: counts.missingVendor > 0,
                       },
                     ]
@@ -351,9 +596,10 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                 { id: 'rescheduled', label: `Reschedule (${counts.rescheduled})` },
                 { id: 'cancelled', label: `Batal (${counts.cancelled})` },
               ] as Array<{
-                id: 'all' | 'missing_vendor' | 'dp' | 'paid' | 'rescheduled' | 'cancelled';
+                id: OperationsStatusFilter;
                 label: string;
                 highlight?: boolean;
+                tone?: 'emerald';
               }>
             ).map((opt) => {
               const active = statusFilter === opt.id;
@@ -364,7 +610,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   onClick={() => setStatusFilter(opt.id)}
                   className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
                     active
-                      ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/80'
+                      ? opt.tone === 'emerald'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/80'
+                      : opt.tone === 'emerald'
+                      ? 'text-emerald-700 hover:bg-emerald-50'
                       : opt.highlight
                       ? 'text-amber-800 hover:bg-amber-50'
                       : 'text-slate-600 hover:text-slate-900'
@@ -375,6 +625,17 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               );
             })}
           </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset Filter</span>
+            </button>
+          )}
         </div>
 
         {calError && (
@@ -410,6 +671,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               !isCancelled &&
               (rec.bookingStatus === 'rescheduled' || Boolean(rec.rescheduleFromDate));
             const missingVendor = isMissingVendorInfo(rec);
+            const vendorSentAt = getVendorBriefingSentAt(rec, localVendorSentOverrides);
+            const isVendorSent = !isCancelled && Boolean(vendorSentAt);
+            const bookingIsoDate = formatLocalIsoDate(getBookingTimestampMs(rec));
             const isSelected = activeReconciliationId === rec.id;
             const isEditingVendor = editingVendorId === rec.id;
             const isSyncingCal = syncingCalId === rec.id;
@@ -452,7 +716,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                 <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
                   {/* Left: Booking Info */}
                   <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${
                           isCancelled
@@ -464,6 +728,37 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       >
                         {isCancelled ? 'DIBATALKAN' : rec.customerPaidOff ? 'LUNAS' : 'DP / BELUM LUNAS'}
                       </span>
+
+                      {!isCancelled &&
+                        (isVendorSent ? (
+                          isOwnerUnlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkVendorWaSent(rec, false)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[10.5px] font-bold cursor-pointer transition-colors"
+                              title={`Sudah kirim ke vendor${
+                                vendorSentAt && vendorSentAt !== 'sent'
+                                  ? ` (${formatPaidOffDateLabel(vendorSentAt) || vendorSentAt})`
+                                  : ''
+                              }. Klik untuk kembalikan ke Belum Kirim ke Vendor.`}
+                            >
+                              <Send className="w-2.5 h-2.5" />
+                              <span>Sudah Kirim ke Vendor</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold"
+                              title="Order ini sudah dikirim ke vendor oleh Owner"
+                            >
+                              <Send className="w-2.5 h-2.5" />
+                              <span>Sudah Kirim ke Vendor</span>
+                            </span>
+                          )
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-semibold">
+                            <span>Belum Kirim ke Vendor</span>
+                          </span>
+                        ))}
 
                       {isRescheduled && (
                         <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10.5px] font-bold">
@@ -509,6 +804,14 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         </strong>
                         {rec.tripTime ? ` (${rec.tripTime})` : ''}
                       </span>
+                      {bookingIsoDate && (
+                        <span className="text-slate-500">
+                          Booking:{' '}
+                          <span className="font-medium text-slate-700">
+                            {formatPaidOffDateLabel(bookingIsoDate) || bookingIsoDate}
+                          </span>
+                        </span>
+                      )}
                       {isRescheduled && rec.rescheduleFromDate && (
                         <span className="text-sky-700 font-semibold">
                           dari {formatPaidOffDateLabel(rec.rescheduleFromDate)}
@@ -669,11 +972,24 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                           href={buildVendorBriefingWaUrl(rec)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
-                          title="Kirim briefing WA ke vendor (Khusus Owner)"
+                          onClick={() => void handleMarkVendorWaSent(rec, true)}
+                          className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                            isVendorSent
+                              ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                              : 'bg-[#071A2B] hover:bg-[#0f2c47] text-white'
+                          }`}
+                          title={
+                            isVendorSent
+                              ? 'Sudah dikirim ke WA Vendor — klik lagi jika ingin kirim ulang'
+                              : 'Kirim briefing WA ke vendor (otomatis masuk label Sudah Kirim ke Vendor)'
+                          }
                         >
-                          <Truck className="w-3.5 h-3.5 text-sky-300" />
-                          <span>WA Vendor</span>
+                          {isVendorSent ? (
+                            <Check className="w-3.5 h-3.5 text-teal-200" />
+                          ) : (
+                            <Truck className="w-3.5 h-3.5 text-sky-300" />
+                          )}
+                          <span>{isVendorSent ? 'WA Vendor ✓' : 'WA Vendor'}</span>
                         </a>
                       ) : (
                         <button

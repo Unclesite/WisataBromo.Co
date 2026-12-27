@@ -163,6 +163,7 @@ export interface SaveKwitansiToBillInput {
   tripTimeOverride?: string;
   existingReconciliationId?: string | null;
   existingPublicInvoiceCode?: string | null;
+  existingVendorFileNames?: string[];
 }
 
 export interface SaveKwitansiToBillResult {
@@ -897,7 +898,9 @@ export async function saveKwitansiToBill(
     rescheduleFromDate: safeRescheduleFromDate,
     publicInvoiceCode,
     customerFileNames: [] as string[],
-    vendorFileNames: [] as string[],
+    vendorFileNames: Array.isArray(input.existingVendorFileNames)
+      ? input.existingVendorFileNames.map((s) => clampStr(String(s), 120)).filter(Boolean).slice(0, 20)
+      : ([] as string[]),
     notes: clampStr(formData.notes, 500),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -1042,7 +1045,7 @@ export async function saveKwitansiToBill(
     rescheduleFromDate: '',
     publicInvoiceCode,
     customerFileNames: [],
-    vendorFileNames: [],
+    vendorFileNames: reconciliationPayload.vendorFileNames,
     notes: clampStr(formData.notes, 500),
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
@@ -1361,6 +1364,105 @@ export async function setVendorSettlementBatch(
   }
 }
 
+export const VENDOR_WA_SENT_PREFIX = 'wa_sent:';
+const VENDOR_WA_SENT_STORAGE_KEY = 'wisatabromo_vendor_wa_sent_v1';
+
+export function readLocalVendorWaSentMap(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(VENDOR_WA_SENT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalVendorWaSentMap(map: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VENDOR_WA_SENT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getVendorBriefingSentAt(
+  record: Pick<BillReconciliationRecord, 'id' | 'vendorFileNames'>,
+  localOverrides?: Record<string, string | null>
+): string {
+  if (localOverrides && Object.prototype.hasOwnProperty.call(localOverrides, record.id)) {
+    return localOverrides[record.id] || '';
+  }
+  const files = Array.isArray(record.vendorFileNames) ? record.vendorFileNames : [];
+  for (const entry of files) {
+    if (typeof entry === 'string' && entry.startsWith(VENDOR_WA_SENT_PREFIX)) {
+      return entry.slice(VENDOR_WA_SENT_PREFIX.length).trim() || 'sent';
+    }
+  }
+  const localMap = readLocalVendorWaSentMap();
+  return localMap[record.id] || '';
+}
+
+export function isVendorBriefingSent(
+  record: Pick<BillReconciliationRecord, 'id' | 'vendorFileNames'>,
+  localOverrides?: Record<string, string | null>
+): boolean {
+  return Boolean(getVendorBriefingSentAt(record, localOverrides));
+}
+
+/**
+ * Persists "Sudah Kirim ke Vendor" / "Belum Kirim ke Vendor" status into
+ * reconciliations/{id}.vendorFileNames (schema-compatible string[]) with
+ * immediate localStorage mirror so it works seamlessly offline & on finalized docs.
+ */
+export async function markVendorBriefingSent(
+  record: BillReconciliationRecord,
+  sent: boolean
+): Promise<string> {
+  const sentStamp = sent ? getTodayIsoDate() : '';
+
+  // Immediate localStorage mirror
+  const localMap = readLocalVendorWaSentMap();
+  if (sent) {
+    localMap[record.id] = sentStamp;
+  } else {
+    delete localMap[record.id];
+  }
+  writeLocalVendorWaSentMap(localMap);
+
+  // Persist to Firestore if authenticated admin and not finalized
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    return sentStamp;
+  }
+
+  const baseFiles = (Array.isArray(record.vendorFileNames) ? record.vendorFileNames : []).filter(
+    (entry) => typeof entry === 'string' && !entry.startsWith(VENDOR_WA_SENT_PREFIX)
+  );
+  const nextFiles = sent ? [...baseFiles, `${VENDOR_WA_SENT_PREFIX}${sentStamp}`] : baseFiles;
+
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', record.id), {
+      vendorFileNames: nextFiles.slice(0, 20),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    // Gracefully keep local persistence if doc is finalized or rules reject update
+    console.warn('Could not sync vendor WA sent marker to Firestore:', error);
+  }
+
+  return sentStamp;
+}
+
 export function isMissingVendorInfo(record: BillReconciliationRecord): boolean {
   if (record.bookingStatus === 'cancelled') return false;
   const noVendorName = !(record.vendorName || '').trim();
@@ -1569,7 +1671,12 @@ export function subscribeBillReconciliations(
         };
       });
 
-      list.sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+      list.sort((a, b) => {
+        const aTime = a.createdAtMs || a.updatedAtMs;
+        const bTime = b.createdAtMs || b.updatedAtMs;
+        if (bTime !== aTime) return bTime - aTime;
+        return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
+      });
       onData(list);
     },
     (error) => {
