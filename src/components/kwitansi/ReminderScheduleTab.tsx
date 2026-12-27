@@ -339,9 +339,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             href={customerWaUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white whitespace-nowrap transition-colors"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white whitespace-nowrap transition-colors"
           >
-            <MessageCircle className="w-4 h-4 shrink-0" />
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
             <span>WA Customer</span>
           </a>
 
@@ -350,18 +350,18 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               href={vendorWaUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-bold text-white whitespace-nowrap transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] text-xs font-semibold text-white whitespace-nowrap transition-colors"
               title={
                 findVendorContact(rec.vendorName)
                   ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
                   : 'Kirim briefing WA ke vendor / driver'
               }
             >
-              <Truck className="w-4 h-4 text-sky-300 shrink-0" />
+              <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
               <span>
                 {findVendorContact(rec.vendorName)
                   ? `WA ${findVendorContact(rec.vendorName)?.name}`
-                  : 'WA Vendor / Driver'}
+                  : 'WA Vendor'}
               </span>
             </a>
           )}
@@ -370,12 +370,12 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             type="button"
             onClick={() => void handleSyncSingleCalendar(rec)}
             disabled={isSyncingCal}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-xs font-bold text-indigo-800 whitespace-nowrap transition-colors cursor-pointer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-60 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors cursor-pointer"
           >
             {isSyncingCal ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5] shrink-0" />
             ) : (
-              <CalendarPlus className="w-4 h-4 shrink-0" />
+              <CalendarPlus className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             )}
             <span>{isSyncingCal ? 'Sync...' : 'Calendar'}</span>
           </button>
@@ -418,39 +418,39 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     <div className="space-y-5">
       {/* Top KPI Cards */}
       <div className="grid grid-cols-3 gap-3">
-        <div className="bg-white border border-red-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-red-700">
-            H-0 (Hari Ini)
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-red-600">
+            H-0 · Hari Ini
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
             {todayList.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Trip berangkat hari ini</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 hidden sm:block">Trip berangkat hari ini</div>
         </div>
 
-        <div className="bg-white border border-amber-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-            H-1 (Besok)
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-amber-700">
+            H-1 · Besok
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
             {tomorrowList.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Siap kirim pengingat WA</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 hidden sm:block">Siap kirim pengingat WA</div>
         </div>
 
-        <div className="bg-white border border-sky-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-sky-700">
             14 Hari Ke Depan
           </div>
           <div className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
             {next14List.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Jadwal H+2 s/d H+14</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 hidden sm:block">Jadwal H+2 s/d H+14</div>
         </div>
       </div>
 
       {/* Search & Google Calendar Sync Bar */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 sm:p-4 space-y-3">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-slate-600">
             <BellRing className="w-4 h-4 text-[#0996F5] shrink-0" />
@@ -467,10 +467,10 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
                 type="button"
                 onClick={() => void onConnectWorkspace()}
                 disabled={isConnectingWorkspace}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-xs font-bold text-sky-900 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors"
               >
                 {isConnectingWorkspace ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5]" />
                 ) : (
                   <CalendarPlus className="w-3.5 h-3.5 text-[#0996F5]" />
                 )}
@@ -482,7 +482,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               type="button"
               onClick={() => setShowBulkCalConfirm(true)}
               disabled={isBulkSyncingCal || activeWithDateCount === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
             >
               {isBulkSyncingCal ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
@@ -492,7 +492,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               <span>
                 {isBulkSyncingCal && bulkCalProgress
                   ? `Menyinkronkan (${bulkCalProgress.current}/${bulkCalProgress.total})...`
-                  : `Sinkron Semua Trip Aktif ke Calendar (${activeWithDateCount})`}
+                  : `Sinkron Calendar (${activeWithDateCount})`}
               </span>
             </button>
           </div>
@@ -508,7 +508,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               placeholder={
                 isOwnerUnlocked ? 'Cari tamu, vendor, lokasi...' : 'Cari nama tamu, paket, lokasi...'
               }
-              className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
             />
           </div>
 
@@ -517,7 +517,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             value={filterDate}
             onChange={(e) => setFilterDate(e.target.value)}
             aria-label="Filter tanggal trip"
-            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+            className="w-full lg:w-auto h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 hover:border-slate-300 focus:border-[#0996F5] focus:outline-none transition-colors"
           />
 
           {isOwnerUnlocked && (
@@ -525,7 +525,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
               value={filterVendor}
               onChange={(e) => setFilterVendor(e.target.value)}
               aria-label="Filter nama vendor"
-              className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+              className="w-full lg:w-auto h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 hover:border-slate-300 focus:border-[#0996F5] focus:outline-none transition-colors"
             >
               <option value="all">Semua Vendor</option>
               <option value="__NONE__">Tanpa Vendor / Belum Diisi</option>
@@ -541,7 +541,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             value={filterStart}
             onChange={(e) => setFilterStart(e.target.value)}
             aria-label="Filter keberangkatan start"
-            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+            className="w-full lg:w-auto h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 hover:border-slate-300 focus:border-[#0996F5] focus:outline-none transition-colors"
           >
             <option value="all">Semua Start</option>
             {startOptions.map((s) => (
@@ -560,9 +560,9 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
                 setFilterVendor('all');
                 setFilterStart('all');
               }}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5 text-slate-500" />
               <span>Reset Filter</span>
             </button>
           )}

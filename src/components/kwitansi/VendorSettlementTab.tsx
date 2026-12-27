@@ -39,7 +39,10 @@ interface VendorGroup {
     record: BillReconciliationRecord;
     calc: ReturnType<typeof computeVendorSettlementNumbers>;
   }>;
+  totalHargaJual: number;
   totalHargaVendor: number;
+  totalMargin: number;
+  marginPricedCount: number;
   totalPelunasanLapangan: number;
   totalSisaBayarVendor: number;
   unsettledSisaBayarVendor: number;
@@ -82,7 +85,11 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
   );
 
   const summary = useMemo(() => {
+    let totalHargaJual = 0;
     let totalHargaVendor = 0;
+    let totalMargin = 0;
+    let totalJualPriced = 0;
+    let countMarginPriced = 0;
     let totalBelumDisetor = 0;
     let totalSudahDisetor = 0;
     let countBelum = 0;
@@ -91,9 +98,15 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
 
     for (const r of activeRecords) {
       const calc = computeVendorSettlementNumbers(r);
+      const hargaJual = Number(r.totalCustomer) || 0;
+      totalHargaJual += hargaJual;
       totalHargaVendor += calc.hargaVendor;
       if (isMissingVendorInfo(r)) {
         countMissingVendor += 1;
+      } else {
+        totalMargin += hargaJual - calc.hargaVendor;
+        totalJualPriced += hargaJual;
+        countMarginPriced += 1;
       }
       if (r.vendorSettled) {
         totalSudahDisetor += calc.sisaBayarVendor;
@@ -104,9 +117,16 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
       }
     }
 
+    const avgMarginPct =
+      totalJualPriced > 0 ? Math.round((totalMargin / totalJualPriced) * 100) : 0;
+
     return {
       totalActiveTrips: activeRecords.length,
+      totalHargaJual,
       totalHargaVendor,
+      totalMargin,
+      avgMarginPct,
+      countMarginPriced,
       totalBelumDisetor,
       totalSudahDisetor,
       countBelum,
@@ -153,7 +173,10 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
           vendorKey,
           vendorLabel,
           items: [],
+          totalHargaJual: 0,
           totalHargaVendor: 0,
+          totalMargin: 0,
+          marginPricedCount: 0,
           totalPelunasanLapangan: 0,
           totalSisaBayarVendor: 0,
           unsettledSisaBayarVendor: 0,
@@ -163,8 +186,14 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
         map.set(vendorKey, group);
       }
 
+      const hargaJual = Number(rec.totalCustomer) || 0;
       group.items.push({ record: rec, calc });
+      group.totalHargaJual += hargaJual;
       group.totalHargaVendor += calc.hargaVendor;
+      if (!isMissingVendorInfo(rec)) {
+        group.totalMargin += hargaJual - calc.hargaVendor;
+        group.marginPricedCount += 1;
+      }
       group.totalPelunasanLapangan += calc.pelunasanLapangan;
       group.totalSisaBayarVendor += calc.sisaBayarVendor;
       if (rec.vendorSettled) {
@@ -234,9 +263,9 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
   return (
     <div className="space-y-5">
       {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-slate-500">
             Trip Aktif
           </div>
           <div className="mt-1.5 text-xl font-extrabold text-slate-900 tabular-nums">
@@ -244,28 +273,48 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             {summary.countBelum} belum disetor ·{' '}
-            <span className={summary.countMissingVendor > 0 ? 'font-bold text-orange-700' : ''}>
+            <span className={summary.countMissingVendor > 0 ? 'font-semibold text-amber-700' : ''}>
               {summary.countMissingVendor} belum isi harga
             </span>
           </div>
         </div>
 
-        <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-slate-500">
             Total Harga Vendor
           </div>
-          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 font-mono tabular-nums">
+          <div className="mt-1.5 text-lg font-extrabold text-slate-900 font-mono tabular-nums">
             {formatRupiah(summary.totalHargaVendor)}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">Seluruh booking aktif</div>
         </div>
 
-        <div className="bg-white border border-amber-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] col-span-2 md:col-span-1">
+          <div className="text-[11px] font-semibold tracking-wide text-emerald-700">
+            Keuntungan / Margin
+          </div>
+          <div
+            className={`mt-1.5 text-lg font-extrabold font-mono tabular-nums ${
+              summary.totalMargin < 0 ? 'text-red-600' : 'text-emerald-700'
+            }`}
+          >
+            {summary.totalMargin > 0
+              ? `+${formatRupiah(summary.totalMargin)}`
+              : formatSignedSisa(summary.totalMargin)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+            {summary.countMarginPriced > 0
+              ? `${summary.avgMarginPct}% dari ${summary.countMarginPriced} trip terhitung`
+              : 'Belum ada harga vendor terisi'}
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-amber-700">
             Sisa Belum Disetor
           </div>
           <div
-            className={`mt-1.5 text-lg sm:text-xl font-extrabold font-mono tabular-nums ${
+            className={`mt-1.5 text-lg font-extrabold font-mono tabular-nums ${
               summary.totalBelumDisetor < 0 ? 'text-emerald-700' : 'text-amber-700'
             }`}
           >
@@ -278,11 +327,11 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
           </div>
         </div>
 
-        <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="text-[11px] font-semibold tracking-wide text-slate-500">
             Sudah Disetor
           </div>
-          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-emerald-700 font-mono tabular-nums">
+          <div className="mt-1.5 text-lg font-extrabold text-emerald-700 font-mono tabular-nums">
             {formatSignedSisa(summary.totalSudahDisetor)}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">{summary.countSudah} trip lunas vendor</div>
@@ -290,7 +339,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 sm:p-4 space-y-3">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center gap-2.5">
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -299,7 +348,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama vendor, customer, atau no. kwitansi..."
-              className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
             />
           </div>
 
@@ -307,7 +356,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
             value={filterVendor}
             onChange={(e) => setFilterVendor(e.target.value)}
             aria-label="Filter berdasarkan vendor"
-            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+            className="w-full lg:w-auto h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 hover:border-slate-300 focus:border-[#0996F5] focus:outline-none transition-colors"
           >
             <option value="all">Semua Vendor</option>
             <option value="__NONE__">Tanpa Vendor / Belum Diisi</option>
@@ -322,7 +371,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
             value={filterStart}
             onChange={(e) => setFilterStart(e.target.value)}
             aria-label="Filter berdasarkan start keberangkatan"
-            className="w-full lg:w-auto rounded-xl border border-neutral-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0996F5] focus:outline-none"
+            className="w-full lg:w-auto h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 hover:border-slate-300 focus:border-[#0996F5] focus:outline-none transition-colors"
           >
             <option value="all">Semua Start</option>
             {startOptions.map((s) => (
@@ -340,15 +389,15 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                 setFilterVendor('all');
                 setFilterStart('all');
               }}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5 text-slate-500" />
               <span>Reset Filter</span>
             </button>
           )}
         </div>
 
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-slate-50 p-1 self-start lg:self-auto">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1 self-start lg:self-auto">
           {(
             [
               { id: 'all', label: `Semua (${activeRecords.length})` },
@@ -371,11 +420,11 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterStatus(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
                   active
-                    ? 'bg-[#071A2B] text-white'
+                    ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/80'
                     : tab.highlight
-                    ? 'bg-orange-50 text-orange-800 hover:bg-orange-100'
+                    ? 'text-amber-800 hover:bg-amber-50'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -394,14 +443,14 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
       )}
 
       {/* Formula Legend */}
-      <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-[11px] text-sky-900 leading-relaxed">
-        <strong>Rumus Setoran Vendor:</strong> Jika lunas transfer ke rekening kita,{' '}
-        <span className="font-mono">Pelunasan Lapangan = Rp 0</span> dan{' '}
-        <span className="font-mono">Sisa Bayar = Harga Vendor</span>. Jika skema DP + Lapangan,{' '}
-        <span className="font-mono">Sisa Bayar = Harga Vendor - Pelunasan Lapangan</span> (positif =
-        sisa transfer kita ke vendor, negatif = komisi kembali dari vendor). Klik{' '}
-        <strong>Isi/Edit Harga</strong> pada baris mana pun untuk mengubah nama vendor &amp; nominal
-        setor secara real-time.
+      <div className="rounded-xl border border-slate-200/80 bg-slate-50/90 px-4 py-2.5 text-[11px] text-slate-600 leading-relaxed">
+        <strong className="text-slate-800">Rumus Setoran &amp; Margin:</strong>{' '}
+        <span className="font-mono text-emerald-800 font-semibold">Margin = Harga Jual − Harga Vendor</span>.{' '}
+        Jika lunas transfer ke rekening kita,{' '}
+        <span className="font-mono text-slate-800">Pelunasan Lapangan = Rp 0</span> dan{' '}
+        <span className="font-mono text-slate-800">Sisa Bayar = Harga Vendor</span>. Jika skema DP + Lapangan,{' '}
+        <span className="font-mono text-slate-800">Sisa Bayar = Harga Vendor − Pelunasan Lapangan</span> (positif =
+        transfer ke vendor, negatif = komisi kembali).
       </div>
 
       {/* Grouped Vendor Cards */}
@@ -437,10 +486,10 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
             return (
               <div
                 key={group.vendorKey}
-                className="bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-xs"
+                className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               >
                 {/* Vendor Group Header */}
-                <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-neutral-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-50/80 border-b border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-[#071A2B] text-white flex items-center justify-center shrink-0">
                       <Building2 className="w-4 h-4" />
@@ -451,32 +500,48 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                           {group.vendorLabel}
                         </h3>
                         {matchedVendor && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-mono font-bold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[10.5px] font-mono font-semibold">
                             <Phone className="w-3 h-3" />
                             {matchedVendor.phoneDisplay}
                           </span>
                         )}
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          {group.items.length} trip ({group.settledCount} selesai)
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {group.items.length} trip · {group.settledCount} selesai
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
                         <span>
                           Harga Vendor:{' '}
-                          <strong className="font-mono text-slate-900">
+                          <strong className="font-mono text-slate-900 tabular-nums">
                             {formatRupiah(group.totalHargaVendor)}
                           </strong>
                         </span>
                         <span>
+                          Margin:{' '}
+                          {group.marginPricedCount > 0 ? (
+                            <strong
+                              className={`font-mono tabular-nums ${
+                                group.totalMargin < 0 ? 'text-red-600' : 'text-emerald-700'
+                              }`}
+                            >
+                              {group.totalMargin > 0
+                                ? `+${formatRupiah(group.totalMargin)}`
+                                : formatSignedSisa(group.totalMargin)}
+                            </strong>
+                          ) : (
+                            <span className="text-slate-400 italic">belum dihitung</span>
+                          )}
+                        </span>
+                        <span>
                           Pelunasan Lapangan:{' '}
-                          <strong className="font-mono text-slate-900">
+                          <strong className="font-mono text-slate-900 tabular-nums">
                             {formatRupiah(group.totalPelunasanLapangan)}
                           </strong>
                         </span>
                         <span>
                           Sisa Belum Disetor:{' '}
                           <strong
-                            className={`font-mono ${
+                            className={`font-mono tabular-nums ${
                               group.unsettledSisaBayarVendor < 0
                                 ? 'text-emerald-700'
                                 : group.unsettledSisaBayarVendor > 0
@@ -497,7 +562,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                         href={vendorSettlementWaUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 whitespace-nowrap transition-colors"
                         title={
                           matchedVendor
                             ? `Kirim rekap setoran ke WA ${matchedVendor.name} (${matchedVendor.phoneDisplay})`
@@ -510,7 +575,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                     )}
 
                     {allSettled ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
+                      <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-semibold whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Semua Sudah Disetor
                       </span>
@@ -519,7 +584,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                         type="button"
                         onClick={() => handleSettleAllForVendor(group)}
                         disabled={isVendorBusy}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
                       >
                         {isVendorBusy ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -529,7 +594,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                         <span>
                           {isVendorBusy
                             ? 'Menyimpan...'
-                            : `Tandai Semua Sudah Disetor (${group.unsettledIds.length})`}
+                            : `Tandai Disetor (${group.unsettledIds.length})`}
                         </span>
                       </button>
                     )}
@@ -538,19 +603,20 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
 
                 {/* Vendor Trips Table */}
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[820px]">
+                  <table className="w-full text-left border-collapse min-w-[960px]">
                     <thead>
-                      <tr className="border-b border-neutral-200 bg-white text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr className="border-b border-slate-200/80 bg-white text-[10.5px] font-semibold tracking-wide text-slate-500">
                         <th className="py-2.5 px-4 w-36">Setoran</th>
                         <th className="py-2.5 px-3">Trip &amp; Customer</th>
                         <th className="py-2.5 px-3">Skema</th>
-                        <th className="py-2.5 px-3 text-right">Tagihan</th>
+                        <th className="py-2.5 px-3 text-right">Harga Jual</th>
                         <th className="py-2.5 px-3 text-right">Vendor &amp; Harga Setor</th>
+                        <th className="py-2.5 px-3 text-right">Margin / Keuntungan</th>
                         <th className="py-2.5 px-3 text-right">Bayar Lapangan</th>
                         <th className="py-2.5 px-4 text-right">Sisa Bayar Vendor</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-neutral-100 text-xs">
+                    <tbody className="divide-y divide-slate-100 text-xs">
                       {group.items.map(({ record, calc }) => {
                         const isBusy = Boolean(busyRecordIds[record.id]);
                         const isNegative = calc.sisaBayarVendor < 0;
@@ -657,10 +723,10 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                                     onClick={() =>
                                       setEditingVendorId(isEditing ? null : record.id)
                                     }
-                                    className={`mt-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                                    className={`mt-1.5 inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer transition-colors ${
                                       missingVendor
-                                        ? 'border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800'
-                                        : 'border-neutral-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-700 hover:text-sky-800'
+                                        ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                                        : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
                                     }`}
                                   >
                                     <Pencil className="w-3 h-3" />
@@ -671,6 +737,45 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
                                     Finalized
                                   </span>
                                 )}
+                              </td>
+
+                              <td className="py-3 px-3 align-top text-right">
+                                {(() => {
+                                  const hargaJual = Number(record.totalCustomer) || 0;
+                                  if (missingVendor) {
+                                    return (
+                                      <div>
+                                        <span className="font-mono text-slate-400">—</span>
+                                        <div className="text-[10px] text-amber-700 mt-0.5">
+                                          Isi harga vendor
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  const marginVal = hargaJual - calc.hargaVendor;
+                                  const marginPct =
+                                    hargaJual > 0 ? Math.round((marginVal / hargaJual) * 100) : 0;
+                                  return (
+                                    <div>
+                                      <div
+                                        className={`font-mono font-bold tabular-nums ${
+                                          marginVal > 0
+                                            ? 'text-emerald-700'
+                                            : marginVal < 0
+                                            ? 'text-red-600'
+                                            : 'text-slate-600'
+                                        }`}
+                                      >
+                                        {marginVal > 0
+                                          ? `+${formatRupiah(marginVal)}`
+                                          : formatSignedSisa(marginVal)}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                                        {marginPct}% dari jual
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               <td className="py-3 px-3 align-top text-right font-mono font-semibold text-slate-700 tabular-nums">
@@ -701,7 +806,7 @@ export const VendorSettlementTab: React.FC<VendorSettlementTabProps> = ({
 
                             {isEditing && !isFinalized && (
                               <tr className="bg-sky-50/40">
-                                <td colSpan={7} className="px-4 py-3">
+                                <td colSpan={8} className="px-4 py-3">
                                   <InlineVendorEditBox
                                     record={record}
                                     knownVendors={knownVendors}

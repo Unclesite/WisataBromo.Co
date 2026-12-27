@@ -2194,15 +2194,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col">
-      {/* Top Workspace Header — Compact & Zero-Overflow on Mobile */}
-      <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-neutral-200">
+      {/* Top Workspace Header — Compact & Aesthetic on Desktop & Mobile */}
+      <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90">
         <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBackToHome}
               aria-label="Kembali ke Beranda"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1.5 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-neutral-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Beranda</span>
@@ -2210,7 +2210,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">WisataBromo.co</span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-bold text-slate-900 truncate">Dashboard Admin &amp; Kwitansi</span>
+              <span className="font-bold text-slate-900 tracking-tight truncate">Dashboard Admin &amp; Kwitansi</span>
             </div>
           </div>
 
@@ -2221,28 +2221,28 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   type="button"
                   onClick={handleResetForm}
                   aria-label="Reset formulir kwitansi"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   title="Reset formulir kwitansi"
                 >
-                  <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
                   <span className="hidden lg:inline">Reset</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadPng}
                   disabled={isExportingPng}
-                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-60 text-xs font-semibold text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="hidden md:inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
-                  <ImageDown className="w-4 h-4 text-[#0996F5]" />
-                  <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
+                  <ImageDown className="w-3.5 h-3.5 text-[#0996F5]" />
+                  <span>{isExportingPng ? 'Menyiapkan...' : 'PNG'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
                   disabled={isExportingPdf}
-                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                  className="hidden md:inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
-                  <FileDown className="w-4 h-4" />
+                  <FileDown className="w-3.5 h-3.5 text-sky-300" />
                   <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
                 </button>
               </>
@@ -2251,11 +2251,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <button
                 type="button"
                 onClick={handleLockOwnerFinance}
-                className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 title="Kunci kembali Pembukuan, Harga Vendor & Nomor WA Vendor"
               >
                 <Unlock className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Mode Owner · Kunci</span>
+                <span className="hidden sm:inline">Mode Owner</span>
               </button>
             ) : (
               <button
@@ -2264,18 +2264,18 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   setOwnerAuthError(null);
                   setShowOwnerUnlockModal(true);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 title="Buka area Pembukuan, Harga Vendor & Kontak WA Vendor (Khusus Owner)"
               >
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Pembukuan Owner</span>
+                <span className="hidden sm:inline">Mode Owner</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void handleLockPage()}
               aria-label="Kunci halaman kwitansi"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-auto sm:w-auto sm:px-3 sm:py-2 rounded-lg border border-neutral-200 text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               title="Kunci & keluar dari halaman kwitansi"
             >
               <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -2285,9 +2285,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         </div>
 
         {/* 4-Tab Admin Dashboard Navigation */}
-        <div className="border-t border-neutral-200/80 bg-slate-50/90">
+        <div className="border-t border-slate-200/70 bg-slate-50/75">
           <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 overflow-x-auto">
-            <nav className="flex items-center gap-1.5 py-2 min-w-max" aria-label="Menu Dashboard Admin">
+            <nav className="flex items-center gap-1 py-1.5 min-w-max" aria-label="Menu Dashboard Admin">
               {(
                 [
                   {
@@ -2296,7 +2296,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     icon: FileText,
                     ownerOnly: false,
                     badge: billAdminUser ? syncedRecords.length : null,
-                    badgeClass: 'bg-slate-200 text-slate-700',
+                    badgeClass: 'bg-slate-200/80 text-slate-700',
                   },
                   {
                     id: 'reminder',
@@ -2338,26 +2338,26 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
                       active
-                        ? 'bg-[#071A2B] text-white shadow-xs'
+                        ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/90'
                         : locked
-                        ? 'text-slate-500 hover:bg-amber-50 hover:text-amber-900'
-                        : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                        ? 'text-slate-500 hover:bg-amber-50/80 hover:text-amber-900'
+                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-sky-300' : 'text-slate-400'}`} />
+                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#0996F5]' : 'text-slate-400'}`} />
                     <span>{tab.label}</span>
                     {locked && (
                       <Lock
-                        className={`w-3 h-3 ${active ? 'text-amber-300' : 'text-amber-600'}`}
+                        className={`w-3 h-3 ${active ? 'text-amber-600' : 'text-amber-500'}`}
                         aria-label="Khusus Owner"
                       />
                     )}
                     {tab.badge !== null && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold leading-none ${
-                          active ? 'bg-sky-500/25 text-sky-200' : tab.badgeClass
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none tabular-nums ${
+                          active ? 'bg-slate-900 text-white' : tab.badgeClass
                         }`}
                       >
                         {tab.badge}
@@ -2405,11 +2405,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           {/* LEFT: Structured Receipt Editor + Calculator */}
           <section className="lg:col-span-5 xl:col-span-5 space-y-4 sm:space-y-5 min-w-0">
             {/* Real-Time Sync Panel: wisatabromo.co bill */}
-            <div className="bg-white border border-neutral-200 rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <CloudUpload className="w-4 h-4 text-[#0996F5] shrink-0" />
-                  <h2 className="text-sm font-bold text-slate-900 truncate">
+                  <h2 className="text-sm font-bold text-slate-900 truncate tracking-tight">
                     Sinkronisasi Pembukuan (wisatabromo.co bill)
                   </h2>
                 </div>
@@ -2646,7 +2646,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => void handleSaveToBill(false)}
@@ -2660,7 +2660,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           ? `Lengkapi dulu: ${requiredFieldsMissing.join(', ')}`
                           : 'Simpan kwitansi ke pembukuan & dashboard'
                       }
-                      className="flex-1 min-w-[150px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-xl bg-[#0996F5] hover:bg-[#0284c7] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white whitespace-nowrap transition-colors cursor-pointer"
                     >
                       {isSyncingBill ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2686,7 +2686,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         requiredFieldsMissing.length > 0
                       }
                       title="Simpan kwitansi & sinkronkan jadwal keberangkatan, WA, total, DP, dan sisa tagihan ke Google Calendar"
-                      className="flex-1 min-w-[155px] inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-white transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white whitespace-nowrap transition-colors cursor-pointer"
                     >
                       {isSyncingCurrentCalendar ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
@@ -2701,13 +2701,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     <button
                       type="button"
                       onClick={() => setShowSyncedList((prev) => !prev)}
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                      className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100 hover:border-slate-300 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      <span>Daftar ({syncedRecords.length})</span>
+                      <span>Daftar Tersinkron ({syncedRecords.length})</span>
                       {showSyncedList ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
+                        <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
                       )}
                     </button>
                   </div>
@@ -5169,13 +5169,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
       {/* Mobile Sticky Bottom Action Bar (Thumb Zone — Tab 1 only) */}
       {activeTab === 'kwitansi' && (
-        <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.05)]">
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={handleDownloadPng}
               disabled={isExportingPng}
-              className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl border border-neutral-300 bg-white active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-slate-900 whitespace-nowrap transition-transform cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap transition-all cursor-pointer"
             >
               <ImageDown className="w-4 h-4 text-[#0996F5] shrink-0" />
               <span>{isExportingPng ? 'Menyiapkan...' : 'Download PNG'}</span>
@@ -5184,9 +5184,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               type="button"
               onClick={handleDownloadPdf}
               disabled={isExportingPdf}
-              className="inline-flex items-center justify-center gap-1.5 h-11 px-3 rounded-xl bg-[#071A2B] active:scale-[0.98] disabled:opacity-60 text-xs font-bold text-white whitespace-nowrap transition-transform cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] active:scale-[0.98] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap transition-all cursor-pointer"
             >
-              <FileDown className="w-4 h-4 shrink-0" />
+              <FileDown className="w-4 h-4 text-sky-300 shrink-0" />
               <span>{isExportingPdf ? 'Menyiapkan...' : 'Download PDF'}</span>
             </button>
           </div>

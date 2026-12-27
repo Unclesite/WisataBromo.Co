@@ -268,11 +268,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   };
 
   return (
-    <section className="mt-6 bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-xs">
-      <div className="px-4 sm:px-5 py-4 border-b border-neutral-200 bg-slate-50/70 space-y-3">
+    <section className="mt-6 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="px-4 sm:px-5 py-4 border-b border-slate-200/80 bg-slate-50/70 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
               Daftar Transaksi &amp; Operasional Trip ({filteredRecords.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -282,16 +282,16 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {!workspaceAccessToken && (
               <button
                 type="button"
                 onClick={() => void onConnectWorkspace()}
                 disabled={isConnectingWorkspace}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-xs font-bold text-sky-900 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors"
               >
                 {isConnectingWorkspace ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5]" />
                 ) : (
                   <CalendarPlus className="w-3.5 h-3.5 text-[#0996F5]" />
                 )}
@@ -303,7 +303,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               type="button"
               onClick={() => setShowBulkCalConfirm(true)}
               disabled={isBulkSyncingCal || counts.activeWithDate === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#071A2B] hover:bg-[#0f2c47] disabled:opacity-60 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
             >
               {isBulkSyncingCal ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
@@ -313,14 +313,14 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               <span>
                 {isBulkSyncingCal && bulkCalProgress
                   ? `Menyinkronkan (${bulkCalProgress.current}/${bulkCalProgress.total})...`
-                  : `Sinkron Semua Trip Aktif ke Calendar (${counts.activeWithDate})`}
+                  : `Sinkron Calendar (${counts.activeWithDate})`}
               </span>
             </button>
           </div>
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="relative w-full md:w-64">
+          <div className="relative w-full md:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -331,11 +331,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   ? 'Cari tamu, kwitansi, vendor...'
                   : 'Cari nama tamu, no. kwitansi, tanggal...'
               }
-              className="w-full rounded-xl border border-neutral-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
             />
           </div>
 
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1">
             {(
               [
                 { id: 'all', label: `Semua (${counts.all})` },
@@ -364,12 +364,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setStatusFilter(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
                     active
-                      ? 'bg-[#071A2B] text-white'
+                      ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/80'
                       : opt.highlight
-                      ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'text-amber-800 hover:bg-amber-50'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {opt.label}
@@ -570,20 +570,20 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                     </div>
                   </div>
 
-                  {/* Right: Quick Action Buttons */}
+                  {/* Right: Quick Action Buttons — Clean Uniform Hierarchy */}
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {isOwnerUnlocked && !isCancelled && !isFinalized && (
                       <button
                         type="button"
                         onClick={() => setEditingVendorId(isEditingVendor ? null : rec.id)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold cursor-pointer transition-colors ${
+                        className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                           missingVendor
-                            ? 'border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800'
-                            : 'border-neutral-300 bg-white hover:bg-slate-100 text-slate-700'
+                            ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
                         }`}
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        <span>{missingVendor ? 'Isi Harga Vendor' : 'Edit Vendor'}</span>
+                        <span>{missingVendor ? 'Isi Vendor' : 'Edit Vendor'}</span>
                       </button>
                     )}
 
@@ -592,7 +592,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         href={buildVendorBriefingWaUrl(rec)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11.5px] font-bold text-white"
+                        className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
                         title={
                           findVendorContact(rec.vendorName)
                             ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
@@ -608,7 +608,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenModal('pay', rec)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11.5px] font-bold text-white cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Tandai Lunas</span>
@@ -620,10 +620,10 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         href={waLunasUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11.5px] font-bold text-white"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Kirim Kwitansi Lunas ke WA</span>
+                        <span>WA Lunas</span>
                       </a>
                     )}
 
@@ -631,21 +631,10 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenModal('reschedule', rec)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11.5px] font-bold text-sky-800 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
                       >
-                        <CalendarClock className="w-3.5 h-3.5" />
+                        <CalendarClock className="w-3.5 h-3.5 text-slate-500" />
                         <span>Reschedule</span>
-                      </button>
-                    )}
-
-                    {!isCancelled && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenModal('cancel', rec)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[11.5px] font-bold text-red-700 cursor-pointer"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Batalkan</span>
                       </button>
                     )}
 
@@ -653,13 +642,13 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       type="button"
                       onClick={() => void handleSyncSingleCalendar(rec)}
                       disabled={isSyncingCal || !rec.tripDate}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-[11.5px] font-bold text-indigo-800 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
                       title="Sinkronkan acara trip ini ke Google Calendar (anti-duplikat)"
                     >
                       {isSyncingCal ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5]" />
                       ) : (
-                        <CalendarPlus className="w-3.5 h-3.5" />
+                        <CalendarPlus className="w-3.5 h-3.5 text-slate-500" />
                       )}
                       <span>{isSyncingCal ? 'Sync...' : 'Calendar'}</span>
                     </button>
@@ -668,7 +657,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCopyLink(rec)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[11.5px] font-semibold text-slate-700 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
                         title={`Salin ${canonicalUrl}`}
                       >
                         {copiedId === rec.id ? (
@@ -676,7 +665,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         ) : (
                           <Copy className="w-3.5 h-3.5 text-slate-500" />
                         )}
-                        <span>{copiedId === rec.id ? 'Tersalin!' : 'Salin Link'}</span>
+                        <span>{copiedId === rec.id ? 'Tersalin' : 'Link'}</span>
                       </button>
                     )}
 
@@ -685,8 +674,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         href={`/?invoice=${encodeURIComponent(rec.publicInvoiceCode)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center p-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[#0996F5]"
+                        className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-600 hover:text-[#0996F5] shrink-0 transition-colors"
                         title="Buka halaman kwitansi online"
+                        aria-label="Buka halaman kwitansi online"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
@@ -695,17 +685,29 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                     <button
                       type="button"
                       onClick={() => onLoadRecord(rec)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 text-[11.5px] font-semibold text-slate-700 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer transition-colors"
                       title="Muat ke form & pratinjau kwitansi"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-3.5 h-3.5 text-slate-500" />
                       <span>Muat</span>
                     </button>
+
+                    {!isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenModal('cancel', rec)}
+                        className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-[11px] font-semibold text-slate-600 hover:text-red-700 whitespace-nowrap cursor-pointer transition-colors"
+                        title="Batalkan booking ini"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Batal</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
                       onClick={() => openDeleteModal(rec)}
-                      className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 cursor-pointer transition-colors"
+                      className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-400 hover:text-red-600 shrink-0 cursor-pointer transition-colors"
                       title="Hapus transaksi ini (butuh sandi verifikasi)"
                       aria-label={`Hapus transaksi ${rec.receiptNumber || rec.customerName}`}
                     >
