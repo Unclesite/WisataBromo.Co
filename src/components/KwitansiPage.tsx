@@ -2516,24 +2516,24 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <div className="min-w-0">
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3 space-y-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-emerald-950 truncate">
                           Terhubung: {billAdminUser.email}
                         </div>
-                        <div className="text-[11px] text-emerald-700">
+                        <div className="text-[11px] text-emerald-700 leading-snug">
                           {isBillEmailUnverified
                             ? 'Email belum terverifikasi — data belum dimuat'
                             : `Real-time 2 arah aktif (${syncedRecords.length} data pembukuan)`}
                         </div>
-                        <div className="text-[10px] font-mono text-emerald-800/80 truncate">
+                        <div className="text-[10px] font-mono text-emerald-800/75 truncate mt-0.5">
                           UID: {billAdminUser.uid}
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="pt-2.5 border-t border-emerald-200/60 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full">
                       <button
                         type="button"
                         onClick={() => {
@@ -2542,26 +2542,34 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                           setBillSetupConfirm('');
                           setShowBillSetupModal(true);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white hover:bg-amber-50 border border-amber-300 text-[10.5px] font-bold text-amber-900 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-white hover:bg-amber-50/80 border border-slate-200 hover:border-amber-300 text-xs font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                         title="Atur / ubah password agar bisa login di HP lain tanpa popup Google"
                       >
-                        <KeyRound className="w-3 h-3" />
+                        <KeyRound className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         <span>{hasBillPasswordProvider(billAdminUser) ? 'Ubah Password HP' : 'Atur Password HP'}</span>
                       </button>
                       {workspaceAccessToken ? (
-                        <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 shrink-0">
-                          Sheets &amp; Calendar Aktif
+                        <span className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-white border border-emerald-200/90 text-xs font-semibold text-emerald-800 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Sheets &amp; Calendar Aktif</span>
                         </span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => void handleConnectGoogleWorkspace()}
                           disabled={isConnectingWorkspace}
-                          className="px-2.5 py-1 rounded-md bg-white hover:bg-sky-50 border border-sky-300 text-[10.5px] font-bold text-sky-900 cursor-pointer shrink-0"
+                          className="sm:flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-white hover:bg-sky-50/80 border border-sky-200 hover:border-sky-300 disabled:opacity-60 text-xs font-semibold text-sky-900 cursor-pointer transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0"
                         >
-                          {isConnectingWorkspace
-                            ? 'Menghubungkan...'
-                            : 'Hubungkan Google Sheets & Calendar'}
+                          {isConnectingWorkspace ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0996F5] shrink-0" />
+                          ) : (
+                            <CalendarPlus className="w-3.5 h-3.5 text-[#0996F5] shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {isConnectingWorkspace
+                              ? 'Menghubungkan...'
+                              : 'Hubungkan Sheets & Calendar'}
+                          </span>
                         </button>
                       )}
                     </div>
