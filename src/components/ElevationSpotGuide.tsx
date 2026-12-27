@@ -147,37 +147,40 @@ export const ElevationSpotGuide: React.FC = () => {
           </p>
         </div>
 
-        {/* Tab Filter (Horizontal Scrollable on Mobile) */}
-        <div className="flex items-center justify-start sm:justify-center gap-2 mb-8 overflow-x-auto no-scrollbar py-1">
+        {/* Tab Filter — Framed Symmetrical Layout on Mobile (Zero Horizontal Scroll) */}
+        <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-1.5 sm:gap-2 p-1.5 bg-slate-100/85 border border-slate-200/90 rounded-2xl max-w-2xl mx-auto mb-8">
           <button
+            type="button"
             onClick={() => setActiveTab('all')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 min-h-[42px] ${
+            className={`col-span-2 sm:col-span-1 w-full sm:w-auto px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
               activeTab === 'all'
-                ? 'bg-[#0996f5] text-white shadow-md shadow-[#0996f5]/20'
-                : 'bg-slate-100 text-[#111318] hover:bg-slate-200'
+                ? 'bg-[#0996f5] text-white shadow-sm shadow-[#0996f5]/20'
+                : 'bg-white text-[#111318] border border-slate-200/70 hover:bg-slate-50'
             }`}
           >
-            {t('elevationGuide.tabAll', 'Semua Spot (8)')}
+            <span className="truncate">{t('elevationGuide.tabAll', 'Semua Spot (8)')}</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('sunrise')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 min-h-[42px] ${
+            className={`w-full sm:w-auto px-3 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
               activeTab === 'sunrise'
-                ? 'bg-[#0996f5] text-white shadow-md shadow-[#0996f5]/20'
-                : 'bg-slate-100 text-[#111318] hover:bg-slate-200'
+                ? 'bg-[#0996f5] text-white shadow-sm shadow-[#0996f5]/20'
+                : 'bg-white text-[#111318] border border-slate-200/70 hover:bg-slate-50'
             }`}
           >
-            {t('elevationGuide.tabSunrise', 'Gardu Pandang Sunrise (4)')}
+            <span className="truncate">{t('elevationGuide.tabSunrise', 'Gardu Pandang Sunrise (4)')}</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('caldera')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 min-h-[42px] ${
+            className={`w-full sm:w-auto px-3 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
               activeTab === 'caldera'
-                ? 'bg-[#0996f5] text-white shadow-md shadow-[#0996f5]/20'
-                : 'bg-slate-100 text-[#111318] hover:bg-slate-200'
+                ? 'bg-[#0996f5] text-white shadow-sm shadow-[#0996f5]/20'
+                : 'bg-white text-[#111318] border border-slate-200/70 hover:bg-slate-50'
             }`}
           >
-            {t('elevationGuide.tabCaldera', 'Destinasi Kaldera & Pasir (4)')}
+            <span className="truncate">{t('elevationGuide.tabCaldera', 'Destinasi Kaldera & Pasir (4)')}</span>
           </button>
         </div>
 

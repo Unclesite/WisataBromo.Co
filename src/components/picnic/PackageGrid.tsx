@@ -19,40 +19,40 @@ export const PackageGrid: React.FC<PackageGridProps> = ({ packages, onSelectPack
 
   return (
     <div className="space-y-8">
-      {/* Tab Filter */}
-      <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar py-1">
+      {/* Tab Filter — Framed Symmetrical Layout on Mobile (Zero Horizontal Scroll) */}
+      <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-1.5 sm:gap-2 p-1.5 bg-[#EAF6FF]/85 border border-[#DCEAF5] rounded-2xl max-w-2xl mx-auto">
         <button
           type="button"
           onClick={() => setFilterType('all')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] whitespace-nowrap ${
+          className={`col-span-2 sm:col-span-1 w-full sm:w-auto px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] flex items-center justify-center text-center ${
             filterType === 'all'
-              ? 'bg-[#0996F5] text-white shadow-md shadow-[#0996F5]/20'
-              : 'bg-white text-[#0B1220] hover:bg-[#EAF6FF] border border-[#DCEAF5]'
+              ? 'bg-[#0996F5] text-white shadow-sm shadow-[#0996F5]/20'
+              : 'bg-white text-[#0B1220] hover:bg-white/90 border border-[#DCEAF5]'
           }`}
         >
-          Semua Paket Piknik ({safePackages.length})
+          <span className="truncate">Semua Paket Piknik ({safePackages.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setFilterType('selectable')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] whitespace-nowrap ${
+          className={`w-full sm:w-auto px-3 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] flex items-center justify-center text-center ${
             filterType === 'selectable'
-              ? 'bg-[#0996F5] text-white shadow-md shadow-[#0996F5]/20'
-              : 'bg-white text-[#0B1220] hover:bg-[#EAF6FF] border border-[#DCEAF5]'
+              ? 'bg-[#0996F5] text-white shadow-sm shadow-[#0996F5]/20'
+              : 'bg-white text-[#0B1220] hover:bg-white/90 border border-[#DCEAF5]'
           }`}
         >
-          Pilihan Menu Custom (Paket 1–4)
+          <span className="truncate">Menu Custom (Paket 1–4)</span>
         </button>
         <button
           type="button"
           onClick={() => setFilterType('fixed')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] whitespace-nowrap ${
+          className={`w-full sm:w-auto px-3 sm:px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[40px] flex items-center justify-center text-center ${
             filterType === 'fixed'
-              ? 'bg-[#0996F5] text-white shadow-md shadow-[#0996F5]/20'
-              : 'bg-white text-[#0B1220] hover:bg-[#EAF6FF] border border-[#DCEAF5]'
+              ? 'bg-[#0996F5] text-white shadow-sm shadow-[#0996F5]/20'
+              : 'bg-white text-[#0B1220] hover:bg-white/90 border border-[#DCEAF5]'
           }`}
         >
-          Paket Spesial BBQ &amp; Steamboat (4 Paket)
+          <span className="truncate">BBQ &amp; Steamboat (4 Paket)</span>
         </button>
       </div>
 

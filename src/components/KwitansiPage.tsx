@@ -2328,15 +2328,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F8FAFC] text-[#0F172A] flex flex-col">
-      {/* Top Workspace Header — Compact & Aesthetic on Desktop & Mobile */}
+      {/* Top Workspace Header — Compact, Locked Borders & Zero Horizontal Shift on Mobile */}
       <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90">
-        <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBackToHome}
               aria-label="Kembali ke Beranda"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Beranda</span>
@@ -2344,7 +2344,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">WisataBromo.co</span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-bold text-slate-900 tracking-tight truncate">Dashboard Admin &amp; Kwitansi</span>
+              <span className="font-bold text-slate-900 tracking-tight truncate sm:hidden">Admin Kwitansi</span>
+              <span className="font-bold text-slate-900 tracking-tight truncate hidden sm:inline">Dashboard Admin &amp; Kwitansi</span>
             </div>
           </div>
 
@@ -2355,7 +2356,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   type="button"
                   onClick={handleResetForm}
                   aria-label="Reset formulir kwitansi"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   title="Reset formulir kwitansi"
                 >
                   <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
@@ -2365,7 +2366,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   type="button"
                   onClick={handleDownloadPng}
                   disabled={isExportingPng}
-                  className="hidden md:inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  className="hidden md:inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 disabled:opacity-60 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
                   <ImageDown className="w-3.5 h-3.5 text-[#0996F5]" />
                   <span>{isExportingPng ? 'Menyiapkan...' : 'PNG'}</span>
@@ -2385,7 +2386,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <button
                 type="button"
                 onClick={handleLockOwnerFinance}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 title="Kunci kembali Harga Vendor, Edit Vendor, WA Vendor & Pembukuan"
               >
                 <Unlock className="w-3.5 h-3.5 shrink-0" />
@@ -2395,7 +2396,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <button
                 type="button"
                 onClick={() => handleRequestOwnerUnlock()}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 title="Buka akses Owner (Harga Setor, No. WA Vendor, Edit Vendor, WA Vendor & Pembukuan)"
               >
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
@@ -2406,7 +2407,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               type="button"
               onClick={() => void handleLockPage()}
               aria-label="Kunci halaman kwitansi"
-              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               title="Kunci & keluar dari halaman kwitansi"
             >
               <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -2415,23 +2416,28 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           </div>
         </div>
 
-        {/* 4-Tab Admin Dashboard Navigation */}
-        <div className="border-t border-slate-200/70 bg-slate-50/75">
-          <div className="max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 overflow-x-auto">
-            <nav className="flex items-center gap-1 py-1.5 min-w-max" aria-label="Menu Dashboard Admin">
+        {/* 4-Tab Admin Dashboard Navigation — Symmetrical 2x2 Framed Grid on Mobile (Zero Horizontal Scroll) */}
+        <div className="border-t border-slate-200/75 bg-slate-50/85">
+          <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2 sm:py-1.5">
+            <nav
+              className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-1.5 p-1 sm:p-0 rounded-2xl sm:rounded-none bg-slate-200/55 sm:bg-transparent border border-slate-200/90 sm:border-0"
+              aria-label="Menu Dashboard Admin"
+            >
               {(
                 [
                   {
                     id: 'kwitansi',
                     label: 'Kwitansi & Operasional',
+                    mobileLabel: 'Kwitansi',
                     icon: FileText,
                     ownerOnly: false,
                     badge: billAdminUser ? syncedRecords.length : null,
-                    badgeClass: 'bg-slate-200/80 text-slate-700',
+                    badgeClass: 'bg-slate-200/90 text-slate-700',
                   },
                   {
                     id: 'reminder',
                     label: 'Pengingat WA H-1',
+                    mobileLabel: 'Pengingat WA',
                     icon: BellRing,
                     ownerOnly: true,
                     badge:
@@ -2443,6 +2449,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   {
                     id: 'vendor',
                     label: 'Setoran Vendor',
+                    mobileLabel: 'Setor Vendor',
                     icon: Truck,
                     ownerOnly: true,
                     badge:
@@ -2454,6 +2461,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   {
                     id: 'accounting',
                     label: 'Laba Rugi & Pengeluaran',
+                    mobileLabel: 'Laba Rugi',
                     icon: BarChart3,
                     ownerOnly: true,
                     badge: null,
@@ -2469,31 +2477,36 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                    className={`w-full sm:w-auto inline-flex items-center justify-between sm:justify-center gap-1.5 sm:gap-2 min-h-[40px] sm:min-h-0 sm:h-9 px-2.5 sm:px-3.5 rounded-xl text-[11.5px] sm:text-xs font-semibold transition-all duration-150 cursor-pointer min-w-0 ${
                       active
-                        ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/90'
+                        ? 'bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.08)] border border-slate-200/90'
                         : locked
-                        ? 'text-slate-500 hover:bg-amber-50/80 hover:text-amber-900'
-                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                        ? 'text-slate-600 border border-transparent hover:bg-amber-50/80 hover:text-amber-900'
+                        : 'text-slate-600 border border-transparent hover:bg-white/75 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#0996F5]' : 'text-slate-400'}`} />
-                    <span>{tab.label}</span>
-                    {locked && (
-                      <Lock
-                        className={`w-3 h-3 ${active ? 'text-amber-600' : 'text-amber-500'}`}
-                        aria-label="Khusus Owner"
-                      />
-                    )}
-                    {tab.badge !== null && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none tabular-nums ${
-                          active ? 'bg-slate-900 text-white' : tab.badgeClass
-                        }`}
-                      >
-                        {tab.badge}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#0996F5]' : 'text-slate-400'}`} />
+                      <span className="truncate sm:hidden">{tab.mobileLabel}</span>
+                      <span className="hidden sm:inline whitespace-nowrap">{tab.label}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {locked && (
+                        <Lock
+                          className={`w-3 h-3 shrink-0 ${active ? 'text-amber-600' : 'text-amber-500'}`}
+                          aria-label="Khusus Owner"
+                        />
+                      )}
+                      {tab.badge !== null && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none tabular-nums ${
+                            active ? 'bg-slate-900 text-white' : tab.badgeClass
+                          }`}
+                        >
+                          {tab.badge}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}

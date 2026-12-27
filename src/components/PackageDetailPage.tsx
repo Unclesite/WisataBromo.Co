@@ -404,47 +404,51 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
           {/* Left Column: Tabs, Itinerary, Inclusions, Meeting Point, FAQs */}
           <div className="md:col-span-7 lg:col-span-8 space-y-5 sm:space-y-6">
             
-            {/* Interactive Section Tabs */}
-            <div className="flex items-center gap-1.5 p-1.5 bg-[#ffffff] border border-slate-200 rounded-2xl shadow-xs overflow-x-auto no-scrollbar">
+            {/* Interactive Section Tabs — Symmetrical 2x2 Mobile Grid, 4-Col Desktop Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 bg-[#ffffff] border border-slate-200/90 rounded-2xl shadow-xs">
               <button
+                type="button"
                 onClick={() => setActiveTab('itinerary')}
-                className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer min-h-[42px] ${
+                className={`w-full py-2.5 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
                   activeTab === 'itinerary'
                     ? 'bg-[#0996f5] text-white shadow-sm'
-                    : 'text-[#111318] hover:bg-slate-100'
+                    : 'text-[#111318] bg-slate-50/70 sm:bg-transparent hover:bg-slate-100'
                 }`}
               >
-                {uiLabels.itineraryTab}
+                <span className="truncate">{uiLabels.itineraryTab}</span>
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('fasilitas')}
-                className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer min-h-[42px] ${
+                className={`w-full py-2.5 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
                   activeTab === 'fasilitas'
                     ? 'bg-[#0996f5] text-white shadow-sm'
-                    : 'text-[#111318] hover:bg-slate-100'
+                    : 'text-[#111318] bg-slate-50/70 sm:bg-transparent hover:bg-slate-100'
                 }`}
               >
-                {uiLabels.facilitiesTab}
+                <span className="truncate">{uiLabels.facilitiesTab}</span>
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('lokasi')}
-                className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer min-h-[42px] ${
+                className={`w-full py-2.5 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
                   activeTab === 'lokasi'
                     ? 'bg-[#0996f5] text-white shadow-sm'
-                    : 'text-[#111318] hover:bg-slate-100'
+                    : 'text-[#111318] bg-slate-50/70 sm:bg-transparent hover:bg-slate-100'
                 }`}
               >
-                {uiLabels.meetingTab}
+                <span className="truncate">{uiLabels.meetingTab}</span>
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('tips')}
-                className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer min-h-[42px] ${
+                className={`w-full py-2.5 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[42px] flex items-center justify-center text-center ${
                   activeTab === 'tips'
                     ? 'bg-[#0996f5] text-white shadow-sm'
-                    : 'text-[#111318] hover:bg-slate-100'
+                    : 'text-[#111318] bg-slate-50/70 sm:bg-transparent hover:bg-slate-100'
                 }`}
               >
-                {uiLabels.tipsTab}
+                <span className="truncate">{uiLabels.tipsTab}</span>
               </button>
             </div>
 

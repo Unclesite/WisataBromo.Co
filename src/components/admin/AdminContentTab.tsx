@@ -120,66 +120,71 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({ adminEmail }) 
         </div>
       )}
 
-      {/* Section Selector */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      {/* Section Selector — Clean Framed Grid on Mobile (Zero Horizontal Scroll) */}
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 p-1.5 bg-slate-100/90 border border-slate-200/90 rounded-2xl">
         <button
+          type="button"
           onClick={() => setActiveSection('hero')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+          className={`w-full sm:w-auto px-3 sm:px-4 min-h-[40px] py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 ${
             activeSection === 'hero'
-              ? 'bg-[#102a56] text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#102a56] text-white shadow-xs border border-[#102a56]'
+              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          Hero & Judul
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Hero &amp; Judul</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveSection('packages')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+          className={`w-full sm:w-auto px-3 sm:px-4 min-h-[40px] py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 ${
             activeSection === 'packages'
-              ? 'bg-[#102a56] text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#102a56] text-white shadow-xs border border-[#102a56]'
+              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
           }`}
         >
-          <Package className="w-3.5 h-3.5" />
-          Paket & Harga ({content.customPackages?.length || 0})
+          <Package className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Paket ({content.customPackages?.length || 0})</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveSection('contact')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+          className={`w-full sm:w-auto px-3 sm:px-4 min-h-[40px] py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 ${
             activeSection === 'contact'
-              ? 'bg-[#102a56] text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#102a56] text-white shadow-xs border border-[#102a56]'
+              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
           }`}
         >
-          <Phone className="w-3.5 h-3.5" />
-          Kontak & Rekening BCA
+          <Phone className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Kontak &amp; BCA</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveSection('faqs')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+          className={`w-full sm:w-auto px-3 sm:px-4 min-h-[40px] py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 ${
             activeSection === 'faqs'
-              ? 'bg-[#102a56] text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#102a56] text-white shadow-xs border border-[#102a56]'
+              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
           }`}
         >
-          <HelpCircle className="w-3.5 h-3.5" />
-          FAQ Pertanyaan
+          <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">FAQ Pertanyaan</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveSection('notice')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+          className={`col-span-2 sm:col-span-1 w-full sm:w-auto px-3 sm:px-4 min-h-[40px] py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 ${
             activeSection === 'notice'
-              ? 'bg-[#102a56] text-white'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-[#102a56] text-white shadow-xs border border-[#102a56]'
+              : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
           }`}
         >
-          <Megaphone className="w-3.5 h-3.5" />
-          Banner Informasi
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Banner Informasi</span>
         </button>
       </div>
 

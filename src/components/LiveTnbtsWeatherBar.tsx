@@ -65,35 +65,35 @@ export const LiveTnbtsWeatherBar: React.FC<LiveTnbtsWeatherBarProps> = ({
   };
 
   return (
-    <div className="w-full bg-[#000000] text-white border-b border-neutral-900 text-[10px] sm:text-xs py-1.5 px-2.5 sm:px-6 relative z-30">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 overflow-hidden">
+    <div className="w-full bg-[#000000] text-white border-b border-neutral-900 text-[10.5px] sm:text-xs py-1.5 px-3 sm:px-6 relative z-30">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 min-w-0">
         
         {/* Left Side: Status Buka TNBTS & Live Weather */}
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
           {/* Status TNBTS Badge */}
-          <div className="flex items-center gap-1 font-bold shrink-0">
-            <span className="flex h-2 w-2 relative">
+          <div className="flex items-center gap-1.5 font-bold min-w-0 shrink">
+            <span className="flex h-2 w-2 relative shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="text-emerald-400 font-extrabold uppercase tracking-tight">
-              <span className="hidden xs:inline">{t('weatherBar.officialStatus', 'STATUS BROMO : ')} </span>
+            <span className="text-emerald-400 font-extrabold uppercase tracking-tight truncate">
+              <span className="hidden sm:inline">{t('weatherBar.officialStatus', 'STATUS BROMO : ')} </span>
               {getLocalizedStatusBadge(tnbtsStatus.statusBadge)}
             </span>
           </div>
 
-          <span className="text-slate-600 hidden sm:inline" aria-hidden="true">|</span>
+          <span className="text-slate-600 shrink-0" aria-hidden="true">|</span>
 
           {/* PVMBG Level (Desktop only) */}
-          <div className="hidden lg:flex items-center gap-1.5 text-slate-300">
+          <div className="hidden lg:flex items-center gap-1.5 text-slate-300 shrink-0">
             <Activity className="w-3.5 h-3.5 text-[#fff700]" />
             <span>PVMBG: <strong className="text-white font-bold">{getLocalizedPvmbg(tnbtsStatus.pvmbgLevel)}</strong></span>
           </div>
 
-          <span className="text-slate-600 hidden md:inline" aria-hidden="true">|</span>
+          <span className="text-slate-600 hidden lg:inline shrink-0" aria-hidden="true">|</span>
 
           {/* Live Cuaca Bromo */}
-          <div className="flex items-center gap-1 text-white/90 truncate">
+          <div className="flex items-center gap-1 text-white/90 shrink-0">
             {renderMiniWeatherIcon(weather.weatherCode)}
             <span className="font-mono font-bold text-white tabular-nums">{weather.temperature}°C</span>
             <span className="text-slate-300 hidden sm:inline">{getLocalizedCondition(weather.conditionText)}</span>
@@ -102,13 +102,13 @@ export const LiveTnbtsWeatherBar: React.FC<LiveTnbtsWeatherBarProps> = ({
         </div>
 
         {/* Right Side: Refresh & CTA to Open Details */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onRefreshWeather}
             disabled={isLoadingWeather}
             title={language === 'en' ? 'Refresh weather' : language === 'zh' ? '刷新天气' : 'Perbarui data cuaca'}
-            className="p-1 hover:bg-white/10 rounded-lg text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            className="h-7 w-7 inline-flex items-center justify-center hover:bg-white/10 rounded-lg text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Refresh cuaca live"
           >
             <RefreshCw className={`w-3 h-3 ${isLoadingWeather ? 'animate-spin' : ''}`} />
@@ -117,10 +117,11 @@ export const LiveTnbtsWeatherBar: React.FC<LiveTnbtsWeatherBarProps> = ({
           <button
             type="button"
             onClick={onOpenDetails}
-            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-[#fff700] hover:bg-yellow-300 text-black rounded-lg font-black text-[10px] sm:text-[11px] transition-all cursor-pointer whitespace-nowrap shadow-xs"
+            className="inline-flex items-center gap-1 h-7 px-2.5 bg-[#fff700] hover:bg-yellow-300 text-black rounded-lg font-extrabold text-[10.5px] sm:text-[11px] transition-all cursor-pointer whitespace-nowrap shadow-xs"
           >
-            <span>{t('weatherBar.viewStatus', 'Live Info Cuaca')}</span>
-            <ChevronRight className="w-3 h-3 text-black" />
+            <span className="sm:hidden">Info Cuaca</span>
+            <span className="hidden sm:inline">{t('weatherBar.viewStatus', 'Live Info Cuaca')}</span>
+            <ChevronRight className="w-3 h-3 text-black shrink-0" />
           </button>
         </div>
       </div>

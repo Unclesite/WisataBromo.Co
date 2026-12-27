@@ -55,18 +55,18 @@ export const Navbar: React.FC<NavbarProps> = ({
       style={{ transform: 'translateZ(0)' }}
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-18 gap-2 sm:gap-4 lg:gap-6">
-          {/* Brand Wordmark & Official Mountain Logo */}
-          <div className="flex items-center shrink-0 pr-3 sm:pr-4 lg:pr-6 border-r border-slate-200/80 mr-1 sm:mr-2 lg:mr-4">
+        <div className="flex items-center justify-between h-15 sm:h-18 gap-2 sm:gap-4 lg:gap-6">
+          {/* Brand Wordmark & Official Mountain Logo — Bounded on mobile so right controls never shift */}
+          <div className="flex items-center min-w-0 flex-1 lg:flex-initial lg:shrink-0 sm:pr-4 lg:pr-6 sm:border-r sm:border-slate-200/80 sm:mr-2 lg:mr-4">
             <a
               href="/"
-              className="flex items-center group transition-transform active:scale-95 py-1"
+              className="inline-flex items-center min-w-0 max-w-full group transition-transform active:scale-95 py-1"
               aria-label="WisataBromo.co - Beranda"
             >
               <img
                 src={topLogoImg || "/wisatabromo-top-logo.png"}
                 alt="WisataBromo.co"
-                className="h-10 sm:h-12 w-auto max-h-12 object-contain transition-transform group-hover:scale-105"
+                className="h-7.5 min-[390px]:h-8.5 sm:h-12 w-auto max-w-[124px] min-[390px]:max-w-[146px] sm:max-w-none max-h-12 object-contain object-left transition-transform group-hover:scale-105"
               />
             </a>
           </div>
@@ -333,30 +333,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             </a>
           </div>
 
-          {/* Mobile & Tablet Header Right Controls */}
+          {/* Mobile & Tablet Header Right Controls — Unified h-9 Geometry, Guaranteed Fit >= 320px */}
           <div className="flex lg:hidden items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Compact Language Switcher for Mobile Header */}
+            {/* Compact Language Switcher aligned at exact h-9 */}
             <LanguageSwitcher variant="compact" />
 
             {onOpenLiveStatus && (
               <button
                 type="button"
                 onClick={onOpenLiveStatus}
-                className="hidden sm:flex items-center gap-1 bg-[#e5f4ff] text-[#0996f5] px-2 py-1 rounded-lg border border-[#0996f5]/20 text-[11px] font-bold whitespace-nowrap"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 bg-[#e5f4ff] text-[#0996f5] px-2.5 rounded-xl border border-[#0996f5]/25 text-[11px] font-bold whitespace-nowrap cursor-pointer"
               >
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
-                </span>
                 <span>{t('navbar.liveWeather', 'Cuaca')}</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={() => onOpenBooking()}
-              className="px-2.5 sm:px-3 py-1.5 text-xs font-black text-white bg-[#0996f5] hover:bg-[#0782d6] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center h-9 px-2.5 sm:px-3.5 text-[11.5px] sm:text-xs font-extrabold text-white bg-[#0996f5] hover:bg-[#0782d6] rounded-xl border border-[#0996f5] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              {t('navbar.bookingButton', 'Booking')}
+              <span className="sm:hidden">Booking</span>
+              <span className="hidden sm:inline">{t('navbar.bookingButton', 'Booking')}</span>
             </button>
 
             <a
@@ -369,7 +367,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
               aria-label="Kwitansi"
               title="Kwitansi"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0996f5] hover:bg-slate-100 transition-colors shrink-0 flex items-center justify-center"
+              className="inline-flex items-center justify-center h-9 w-9 rounded-xl border border-slate-200/90 bg-white text-slate-500 hover:text-[#0996f5] hover:border-[#0996f5]/40 hover:bg-slate-50 transition-colors shrink-0"
             >
               <User className="w-4 h-4" />
             </a>
@@ -377,160 +375,207 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 text-[#111318] hover:text-[#0996f5] rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+              className={`inline-flex items-center justify-center h-9 w-9 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                mobileMenuOpen
+                  ? 'bg-[#071A2B] text-white border-[#071A2B]'
+                  : 'bg-white text-[#111318] border-slate-200/90 hover:text-[#0996f5] hover:border-[#0996f5]/40 hover:bg-slate-50'
+              }`}
               aria-label="Buka menu navigasi"
             >
-              {mobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer — Crisp Framed Card Groups & Locked Borders */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-4 space-y-2.5 shadow-lg max-h-[85vh] overflow-y-auto animate-fadeIn">
+        <div className="lg:hidden bg-[#F8FAFC] border-t border-slate-200/90 border-b border-slate-200 px-3.5 py-3.5 space-y-3 shadow-xl max-h-[82vh] overflow-y-auto overflow-x-hidden animate-fadeIn">
           {/* Mobile Drawer Language Switcher */}
-          <LanguageSwitcher variant="drawer" className="mb-2" />
+          <div className="rounded-2xl bg-white border border-slate-200/90 p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <LanguageSwitcher variant="drawer" />
+          </div>
 
-          <div className="text-[11px] font-bold text-slate-400 uppercase px-2 pt-1">{t('navbar.tourPackages', 'Pilihan Paket Wisata')}:</div>
-          <button
-            onClick={() => scrollTo('paket-wisata', 'open_trip')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerOpenTrip', 'Open Trip (Sharing Hemat Mulai Rp 275rb)')}
-          </button>
-          <button
-            onClick={() => scrollTo('paket-wisata', 'private_trip')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerPrivateTrip', 'Private Trip & Sewa Jeep FJ40')}
-          </button>
-          <button
-            onClick={() => scrollTo('paket-wisata', 'long_jeep')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerLongJeep', 'Paket Long Jeep (9 Peserta)')}
-          </button>
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false);
-              if (onOpenPicnic) {
-                onOpenPicnic();
-              } else {
-                window.location.href = '/picnic';
-              }
-            }}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerPicnic', 'Bromo Picnic Experience (8 Pilihan Menu)')}
-          </button>
-          <button
-            onClick={() => scrollTo('piknik-dan-trail')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerTrail', 'Sewa Trail Sukapura (Adventure)')}
-          </button>
+          {/* Group 1: Tour Packages */}
+          <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 tracking-wide">
+              {t('navbar.tourPackages', 'Pilihan Paket Wisata')}
+            </div>
+            <div className="divide-y divide-slate-100">
+              <button
+                type="button"
+                onClick={() => scrollTo('paket-wisata', 'open_trip')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-[#0996f5] shrink-0" />
+                <span className="truncate">{t('navbar.drawerOpenTrip', 'Open Trip (Sharing Hemat Mulai Rp 275rb)')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('paket-wisata', 'private_trip')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Compass className="w-4 h-4 text-[#0996f5] shrink-0" />
+                <span className="truncate">{t('navbar.drawerPrivateTrip', 'Private Trip & Sewa Jeep FJ40')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('paket-wisata', 'long_jeep')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <span className="truncate">{t('navbar.drawerLongJeep', 'Paket Long Jeep (9 Peserta)')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  if (onOpenPicnic) {
+                    onOpenPicnic();
+                  } else {
+                    window.location.href = '/picnic';
+                  }
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Utensils className="w-4 h-4 text-[#0996f5] shrink-0" />
+                <span className="truncate">{t('navbar.drawerPicnic', 'Bromo Picnic Experience (8 Pilihan Menu)')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('piknik-dan-trail')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Mountain className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate">{t('navbar.drawerTrail', 'Sewa Trail Sukapura (Adventure)')}</span>
+              </button>
+            </div>
+          </div>
 
-          <div className="text-[11px] font-bold text-slate-400 uppercase px-2 pt-2 border-t border-slate-100">{t('navbar.infoGuides', 'Informasi & Panduan:')}</div>
-          <PWAInstallButton variant="mobile-menu" />
-          
-          {onOpenLiveStatus && (
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenLiveStatus();
-              }}
-              className="w-full text-left py-2 px-2.5 text-xs font-bold text-white bg-[#102a56] hover:bg-[#1e3a8a] rounded-xl flex items-center justify-between shadow-xs cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <span className="flex h-2 w-2 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          {/* Group 2: Info & Guides */}
+          <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 tracking-wide">
+              {t('navbar.infoGuides', 'Informasi & Panduan')}
+            </div>
+
+            <div className="p-2.5 space-y-2 border-b border-slate-100">
+              <PWAInstallButton variant="mobile-menu" />
+
+              {onOpenLiveStatus && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenLiveStatus();
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 text-left text-xs font-bold text-white bg-[#071A2B] hover:bg-[#0D2E4D] rounded-xl flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="truncate">{t('navbar.drawerLiveStatus', 'Status Buka TNBTS & Cuaca Live')}</span>
+                  <span className="text-[10px] bg-emerald-500 text-white font-bold px-2 py-0.5 rounded-md shrink-0">
+                    {t('navbar.normalOpen', 'Buka Normal')}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              <button
+                type="button"
+                onClick={() => scrollTo('vip-kementerian')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="truncate">{t('navbar.drawerVvipProof', 'Bukti Layanan VVIP Menteri RI')}</span>
+                <span className="text-[10px] bg-[#fff700] text-slate-900 font-extrabold px-2 py-0.5 rounded-md shrink-0">
+                  {t('navbar.officialBadge', 'Resmi')}
                 </span>
-                <span>{t('navbar.drawerLiveStatus', 'Status Buka TNBTS & Cuaca Live')}</span>
-              </div>
-              <span className="text-[10px] bg-emerald-500 text-white font-bold px-1.5 py-0.5 rounded">
-                {t('navbar.normalOpen', 'Buka Normal')}
-              </span>
-            </button>
-          )}
+              </button>
 
-          <button
-            onClick={() => scrollTo('vip-kementerian')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg flex items-center justify-between cursor-pointer"
-          >
-            <span>{t('navbar.drawerVvipProof', 'Bukti Layanan VVIP Menteri RI')}</span>
-            <span className="text-[10px] bg-[#fff700] text-black font-black px-1.5 py-0.5 rounded">{t('navbar.officialBadge', 'Resmi')}</span>
-          </button>
-          
-          <button
-            onClick={() => scrollTo('spot-sunrise')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerSpots', '8 Spot Sunrise & Kaldera (Ketinggian MDPL)')}
-          </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('spot-sunrise')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                <span className="truncate">{t('navbar.drawerSpots', '8 Spot Sunrise & Kaldera (Ketinggian MDPL)')}</span>
+              </button>
 
-          <button
-            onClick={() => scrollTo('titik-start')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerStartPoints', 'Titik Start (Malang, Batu, Surabaya, Tosari)')}
-          </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('titik-start')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#0996f5] shrink-0" />
+                <span className="truncate">{t('navbar.drawerStartPoints', 'Titik Start (Malang, Batu, Surabaya, Tosari)')}</span>
+              </button>
 
-          <button
-            onClick={() => scrollTo('tips-dan-panduan')}
-            className="block w-full text-left py-2 px-2 text-xs font-bold text-[#111318] hover:bg-[#e5f4ff] rounded-lg cursor-pointer"
-          >
-            {t('navbar.drawerTips', 'Tips Pakaian & Suhu 2°C - 10°C')}
-          </button>
+              <button
+                type="button"
+                onClick={() => scrollTo('tips-dan-panduan')}
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#111318] hover:bg-[#EAF6FF]/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Thermometer className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span className="truncate">{t('navbar.drawerTips', 'Tips Pakaian & Suhu 2°C - 10°C')}</span>
+              </button>
 
-          {onOpenArticles && (
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenArticles();
-              }}
-              className="block w-full text-left py-2 px-2 text-xs font-bold text-[#0996f5] hover:bg-[#e5f4ff] rounded-lg flex items-center justify-between cursor-pointer"
-            >
-              <span>{t('navbar.drawerArticles', 'Artikel Riset & Ensiklopedia Bromo')}</span>
-              <span className="text-[10px] bg-[#0996f5] text-white font-bold px-1.5 py-0.5 rounded">
-                {t('navbar.articlesCount', 'Artikel')}
-              </span>
-            </button>
-          )}
+              {onOpenArticles && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenArticles();
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#0996f5] hover:bg-[#EAF6FF]/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <BookOpen className="w-4 h-4 text-[#0996f5] shrink-0" />
+                    <span className="truncate">{t('navbar.drawerArticles', 'Artikel Riset & Ensiklopedia Bromo')}</span>
+                  </span>
+                  <span className="text-[10px] bg-[#0996f5]/12 text-[#0996f5] font-bold px-2 py-0.5 rounded-md shrink-0">
+                    {t('navbar.articlesCount', 'Artikel')}
+                  </span>
+                </button>
+              )}
 
-          {onOpenAbout && (
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenAbout();
-              }}
-              className="block w-full text-left py-2 px-2 text-xs font-bold text-[#102a56] hover:bg-[#e5f4ff] rounded-lg flex items-center justify-between cursor-pointer"
-            >
-              <span>{t('navbar.drawerAbout', 'Tentang Kami (PT Global Travel Healing)')}</span>
-              <span className="text-[10px] bg-slate-200 text-slate-700 font-bold px-1.5 py-0.5 rounded">
-                {t('navbar.profileBadge', 'Profil')}
-              </span>
-            </button>
-          )}
+              {onOpenAbout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAbout();
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-xs font-bold text-[#102a56] hover:bg-[#EAF6FF]/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="truncate">{t('navbar.drawerAbout', 'Tentang Kami (PT Global Travel Healing)')}</span>
+                  </span>
+                  <span className="text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-md shrink-0">
+                    {t('navbar.profileBadge', 'Profil')}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
 
-          <div className="pt-3 border-t border-slate-200 flex flex-col gap-2">
+          {/* Primary Actions */}
+          <div className="grid grid-cols-1 gap-2 pt-0.5">
             <a
               href="https://wa.me/6281222290318?text=Halo%20Admin%20WisataBromo.co,%20saya%20mau%20konsultasi%20trip%20Bromo"
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full py-2.5 px-3 text-xs font-bold text-[#102a56] bg-[#e5f4ff] hover:bg-[#d8e7ff] rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 px-3.5 text-xs font-bold text-[#102a56] bg-white hover:bg-[#EAF6FF] border border-[#0996f5]/30 rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <PhoneCall className="w-4 h-4 text-[#0996f5]" />
+              <PhoneCall className="w-4 h-4 text-[#0996f5] shrink-0" />
               <span>{t('navbar.drawerWa', 'WhatsApp Admin (0812-2229-0318)')}</span>
             </a>
 
             <button
+              type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
                 onOpenBooking();
               }}
-              className="w-full py-3 px-3 text-xs font-black text-white bg-[#0996f5] hover:bg-[#0782d6] rounded-xl transition-all shadow-md shadow-[#0996f5]/25 text-center cursor-pointer"
+              className="w-full min-h-[44px] py-3 px-3.5 text-xs font-extrabold text-white bg-[#0996f5] hover:bg-[#0782d6] rounded-xl transition-all shadow-sm shadow-[#0996f5]/25 text-center cursor-pointer"
             >
               {t('navbar.drawerCalc', 'Buka Kalkulator & Booking Online')}
             </button>

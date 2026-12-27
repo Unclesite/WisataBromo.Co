@@ -63,16 +63,16 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
         <button
           type="button"
           onClick={() => setDropdownOpen(!dropdownOpen)}
-          className="flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200/80 text-slate-800 rounded-lg border border-slate-200/80 text-xs font-black transition-all cursor-pointer shadow-2xs"
+          className="inline-flex items-center justify-center gap-1 h-9 px-2 sm:px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200/90 text-xs font-extrabold transition-all cursor-pointer"
           aria-label="Ganti Bahasa"
         >
-          <span className="text-sm">
+          <span className="text-sm leading-none">
             {LANGUAGES.find((l) => l.code === language)?.flag || '🇮🇩'}
           </span>
-          <span className="text-[11px] font-mono">
+          <span className="text-[11px] font-mono leading-none">
             {LANGUAGES.find((l) => l.code === language)?.shortLabel || 'ID'}
           </span>
-          <ChevronDown className="w-3 h-3 text-slate-400" />
+          <ChevronDown className="hidden sm:inline w-3 h-3 text-slate-400" />
         </button>
 
         {dropdownOpen && (

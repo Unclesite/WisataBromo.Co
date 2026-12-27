@@ -151,32 +151,43 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row font-sans text-slate-800">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 flex flex-col md:flex-row font-sans text-slate-800">
       {/* Mobile Top Header */}
-      <div className="md:hidden bg-[#102a56] text-white p-4 flex items-center justify-between shadow-md sticky top-0 z-40">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-400/30 flex items-center justify-center font-black text-sm text-blue-200">
+      <div className="md:hidden bg-[#102a56] text-white px-3.5 py-3 flex items-center justify-between border-b border-white/10 shadow-sm sticky top-0 z-40">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center font-black text-xs text-blue-200 shrink-0">
             WB
           </div>
-          <div>
-            <div className="font-bold text-sm leading-none">WisataBromo.co</div>
-            <div className="text-[10px] text-blue-200/80 mt-0.5">Admin Management</div>
+          <div className="min-w-0">
+            <div className="font-bold text-sm leading-tight truncate">WisataBromo.co</div>
+            <div className="text-[11px] text-blue-200/80 truncate">Admin Management</div>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="p-2 text-white/80 hover:text-white rounded-lg focus:outline-none cursor-pointer"
+          aria-label={isMobileMenuOpen ? 'Tutup menu admin' : 'Buka menu admin'}
+          className="h-10 w-10 inline-flex items-center justify-center text-white/90 hover:text-white bg-white/10 hover:bg-white/15 border border-white/15 rounded-xl focus:outline-none cursor-pointer shrink-0 transition"
         >
           {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
       </div>
 
+      {/* Mobile Drawer Backdrop */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[2px] md:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed md:sticky top-0 left-0 h-screen w-64 bg-[#102a56] text-white flex flex-col justify-between z-50 transition-transform duration-300 md:translate-x-0 ${
+        className={`fixed md:sticky top-0 left-0 h-screen w-68 max-w-[82vw] bg-[#102a56] text-white flex flex-col justify-between z-50 transition-transform duration-200 md:translate-x-0 border-r border-white/10 ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        } shadow-xl md:shadow-none shrink-0`}
+        } shadow-2xl md:shadow-none shrink-0`}
       >
         <div>
           {/* Brand Logo & Header */}

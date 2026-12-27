@@ -81,14 +81,15 @@ export const PackageExplorer: React.FC<PackageExplorerProps> = ({
           </p>
         </div>
 
-        {/* Category Filter Controls */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 p-1.5 bg-[#EAF6FF] border border-[#0996F5]/20 rounded-2xl max-w-4xl mx-auto mb-5 shadow-xs">
+        {/* Category Filter Controls — Symmetrical 2x3 Grid on Mobile, Flex Row on Desktop */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-1.5 sm:gap-2 p-1.5 bg-[#EAF6FF]/90 border border-[#0996F5]/20 rounded-2xl max-w-4xl mx-auto mb-5 shadow-2xs">
           {categoryTabs.map((tab) => {
             const isActive = selectedCategory === tab.id;
             const tabLabel = t(`catalog.categories.${tab.id}`, tab.fallback);
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => {
                   if (tab.id === 'picnic') {
                     const el = document.getElementById('picnic-experience') || document.getElementById('piknik-dan-trail');
@@ -99,40 +100,49 @@ export const PackageExplorer: React.FC<PackageExplorerProps> = ({
                   }
                   onSelectCategory(tab.id);
                 }}
-                className={`px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer min-h-[40px] ${
+                className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 sm:py-2.5 text-[11.5px] sm:text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[40px] flex items-center justify-center text-center ${
                   isActive
-                    ? 'bg-[#0996F5] text-white shadow-md shadow-[#0996F5]/25'
-                    : 'text-[#0B1220] hover:bg-white hover:text-[#0996F5]'
+                    ? 'bg-[#0996F5] text-white shadow-sm shadow-[#0996F5]/25 border border-[#0996F5]'
+                    : 'bg-white/75 sm:bg-transparent text-[#0B1220] border border-[#0996F5]/10 sm:border-transparent hover:bg-white hover:text-[#0996F5]'
                 }`}
               >
-                {tabLabel}
+                <span className="truncate">{tabLabel}</span>
               </button>
             );
           })}
         </div>
 
-        {/* City Filter Pills */}
-        <div className="flex items-center justify-center flex-wrap gap-1.5 sm:gap-2 mb-8 sm:mb-10">
-          <span className="text-xs font-bold text-[#0B1220] mr-1 flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5 text-[#0996F5]" /> {t('catalog.startPoint', 'Titik Start:')}
-          </span>
-          {cityFilters.map((city) => {
-            const isActive = selectedCity === city.id;
-            const cityLabel = t(`catalog.cities.${city.id}`, city.fallback);
-            return (
-              <button
-                key={city.id}
-                onClick={() => onSelectCity(city.id)}
-                className={`text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors border cursor-pointer min-h-[34px] ${
-                  isActive
-                    ? 'bg-[#0996F5] text-white border-[#0996F5] font-bold shadow-xs'
-                    : 'bg-[#ffffff] text-[#0B1220] border-slate-200 hover:border-[#0996F5] hover:text-[#0996F5]'
-                }`}
-              >
-                {cityLabel}
-              </button>
-            );
-          })}
+        {/* City Filter Bar — Symmetrical Framed Layout on Mobile */}
+        <div className="max-w-4xl mx-auto mb-8 sm:mb-10">
+          <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 mb-2 sm:hidden">
+            <MapPin className="w-3.5 h-3.5 text-[#0996F5]" />
+            <span>{t('catalog.startPoint', 'Titik Start')}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center sm:flex-wrap gap-1.5 sm:gap-2">
+            <span className="hidden sm:inline-flex text-xs font-bold text-[#0B1220] mr-1 items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-[#0996F5]" /> {t('catalog.startPoint', 'Titik Start:')}
+            </span>
+            {cityFilters.map((city) => {
+              const isActive = selectedCity === city.id;
+              const cityLabel = t(`catalog.cities.${city.id}`, city.fallback);
+              return (
+                <button
+                  key={city.id}
+                  type="button"
+                  onClick={() => onSelectCity(city.id)}
+                  className={`${
+                    city.id === 'all' ? 'col-span-2 sm:col-span-1' : ''
+                  } w-full sm:w-auto text-[11.5px] sm:text-xs px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg transition-colors border cursor-pointer min-h-[38px] sm:min-h-[34px] flex items-center justify-center ${
+                    isActive
+                      ? 'bg-[#0996F5] text-white border-[#0996F5] font-bold shadow-xs'
+                      : 'bg-[#ffffff] text-[#0B1220] border-slate-200/90 hover:border-[#0996F5] hover:text-[#0996F5]'
+                  }`}
+                >
+                  <span className="truncate">{cityLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Packages Grid with Perfectly Aligned Cards */}
