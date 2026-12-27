@@ -39,7 +39,6 @@ import {
   Briefcase,
   KeyRound,
   Unlock,
-  Phone,
   X,
   CalendarPlus,
   Clock,
@@ -103,7 +102,7 @@ import { BookingOperationsTable } from './kwitansi/BookingOperationsTable';
 import { VendorSettlementTab } from './kwitansi/VendorSettlementTab';
 import { ReminderScheduleTab, countUrgentReminders } from './kwitansi/ReminderScheduleTab';
 import { AccountingLedgerTab } from './kwitansi/AccountingLedgerTab';
-import { OFFICIAL_VENDORS, findVendorContact } from '../data/vendorDirectory';
+import { OFFICIAL_VENDORS } from '../data/vendorDirectory';
 import {
   ADMIN_SIGNATURES,
   KWITANSI_LABELS,
@@ -541,6 +540,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [isAuthenticatingOwner, setIsAuthenticatingOwner] = useState(false);
   const [ownerAuthError, setOwnerAuthError] = useState<string | null>(null);
   const [showOwnerUnlockModal, setShowOwnerUnlockModal] = useState(false);
+  const [ownerUnlockReason, setOwnerUnlockReason] = useState<string | null>(null);
+  const pendingOwnerActionRef = useRef<(() => void) | null>(null);
 
   // Calculator + Receipt editor state
   const [calcState, setCalcState] = useState<CalculatorState>(() => createInitialCalculator());
@@ -1164,13 +1165,6 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       }
 
       setAuthToken(result.token);
-      if (result.ownerToken) {
-        setOwnerFinanceToken(result.ownerToken);
-        setExportFeedback({
-          type: 'success',
-          text: 'Mode Owner aktif — Pembukuan, Pengingat WA Customer & Vendor, Setoran Vendor, dan Direktori 11 Vendor terbuka.',
-        });
-      }
       setPasswordInput('');
       setAuthError(null);
     } catch {
@@ -1178,6 +1172,20 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     } finally {
       setIsAuthenticating(false);
     }
+  };
+
+  const handleRequestOwnerUnlock = (reason?: string, onUnlocked?: () => void) => {
+    setOwnerAuthError(null);
+    setOwnerUnlockReason(reason || null);
+    pendingOwnerActionRef.current = onUnlocked || null;
+    setShowOwnerUnlockModal(true);
+  };
+
+  const handleCloseOwnerUnlockModal = () => {
+    setShowOwnerUnlockModal(false);
+    setOwnerUnlockReason(null);
+    setOwnerAuthError(null);
+    pendingOwnerActionRef.current = null;
   };
 
   const handleOwnerFinanceLogin = async (e: React.FormEvent) => {
@@ -1206,9 +1214,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       setOwnerPasswordInput('');
       setOwnerAuthError(null);
       setShowOwnerUnlockModal(false);
+      setOwnerUnlockReason(null);
+      const pendingAction = pendingOwnerActionRef.current;
+      pendingOwnerActionRef.current = null;
+      if (pendingAction) {
+        pendingAction();
+      }
       setExportFeedback({
         type: 'success',
-        text: 'Mode Owner aktif — Pengingat WA Customer & Vendor, Pembukuan, Setoran Vendor, dan Direktori 11 Vendor terbuka.',
+        text: 'Mode Owner aktif — Harga Setor, No. WA Vendor, Edit Vendor, WA Vendor, Pengingat WA, Setoran Vendor & Pembukuan terbuka.',
       });
     } catch {
       setOwnerAuthError('Gagal terhubung ke server verifikasi. Coba lagi.');
@@ -1221,13 +1235,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setOwnerFinanceToken(null);
     setOwnerPasswordInput('');
     setOwnerAuthError(null);
+    setOwnerUnlockReason(null);
+    pendingOwnerActionRef.current = null;
     setShowOwnerUnlockModal(false);
     if (activeTab === 'vendor' || activeTab === 'reminder' || activeTab === 'accounting') {
       setActiveTab('kwitansi');
     }
     setExportFeedback({
       type: 'success',
-      text: 'Area Pembukuan, Pengingat WA & Vendor dikunci kembali (Mode Staf).',
+      text: 'Harga Setor, No. WA Vendor, Edit Vendor, WA Vendor & Pembukuan dikunci kembali (Mode Admin).',
     });
   };
 
@@ -1238,6 +1254,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     setOwnerFinanceToken(null);
     setOwnerPasswordInput('');
     setOwnerAuthError(null);
+    setOwnerUnlockReason(null);
+    pendingOwnerActionRef.current = null;
     setShowOwnerUnlockModal(false);
     setActiveTab('kwitansi');
     if (billAdminUser) {
@@ -2252,23 +2270,20 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 type="button"
                 onClick={handleLockOwnerFinance}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                title="Kunci kembali Pembukuan, Harga Vendor & Nomor WA Vendor"
+                title="Kunci kembali Harga Vendor, Edit Vendor, WA Vendor & Pembukuan"
               >
                 <Unlock className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Mode Owner</span>
+                <span className="hidden sm:inline">Owner Aktif · Kunci</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setOwnerAuthError(null);
-                  setShowOwnerUnlockModal(true);
-                }}
+                onClick={() => handleRequestOwnerUnlock()}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                title="Buka area Pembukuan, Harga Vendor & Kontak WA Vendor (Khusus Owner)"
+                title="Buka akses Owner (Harga Setor, No. WA Vendor, Edit Vendor, WA Vendor & Pembukuan)"
               >
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Mode Owner</span>
+                <span className="hidden sm:inline">Kunci Owner</span>
               </button>
             )}
             <button
@@ -3564,8 +3579,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
                   {showOperationalFields && (
                     <div className="mt-3 rounded-lg border border-neutral-200 bg-slate-50/70 p-3 space-y-3">
-                      <div className={`grid grid-cols-1 ${isOwnerUnlocked ? 'sm:grid-cols-2' : ''} gap-3`}>
-                        {isOwnerUnlocked && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {isOwnerUnlocked ? (
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                               Nama Vendor / Armada (Khusus Owner)
@@ -3583,15 +3598,15 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                                 <option key={v.id} value={v.name} />
                               ))}
                             </datalist>
-                            {(() => {
-                              const matched = findVendorContact(vendorName);
-                              return matched ? (
-                                <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold text-emerald-700">
-                                  <Phone className="w-3 h-3" />
-                                  <span>WA Vendor: {matched.phoneDisplay}</span>
-                                </div>
-                              ) : null;
-                            })()}
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Nama Vendor (Hanya Lihat)
+                            </label>
+                            <div className="w-full rounded-lg border border-slate-200 bg-slate-100/80 px-2.5 py-2 text-xs font-semibold text-slate-700">
+                              {vendorName.trim() || 'Belum diisi'}
+                            </div>
                           </div>
                         )}
                         <div>
@@ -3641,17 +3656,18 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
                           <span className="inline-flex items-center gap-1.5">
                             <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                            <span>Input Nama Vendor, Harga Setor Vendor &amp; No. WA Vendor terkunci (Khusus Owner).</span>
+                            <span>Edit Vendor, Harga Setor Vendor &amp; No. WA Vendor terkunci (Khusus Owner).</span>
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              setOwnerAuthError(null);
-                              setShowOwnerUnlockModal(true);
-                            }}
-                            className="px-2 py-1 rounded-md bg-amber-800 hover:bg-amber-900 text-[10.5px] font-bold text-white cursor-pointer shrink-0"
+                            onClick={() =>
+                              handleRequestOwnerUnlock(
+                                'Masukkan sandi Owner untuk mengubah vendor & harga setor.'
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-md bg-amber-800 hover:bg-amber-900 text-[10.5px] font-bold text-white cursor-pointer shrink-0"
                           >
-                            Buka Mode Owner
+                            Buka Kunci Owner
                           </button>
                         </div>
                       )}
@@ -4734,6 +4750,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             onConnectWorkspace={handleConnectGoogleWorkspace}
             onLoadRecord={handleLoadSyncedRecord}
             onOpenModal={(type, record) => setActionModal({ type, record })}
+            onRequestOwnerUnlock={handleRequestOwnerUnlock}
             onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
           />
         )}
@@ -4970,7 +4987,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </div>
               <button
                 type="button"
-                onClick={() => setShowOwnerUnlockModal(false)}
+                onClick={handleCloseOwnerUnlockModal}
                 disabled={isAuthenticatingOwner}
                 aria-label="Tutup dialog"
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
@@ -4980,7 +4997,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             </div>
             <form onSubmit={handleOwnerFinanceLogin} className="p-5 space-y-4">
               <p className="text-xs text-slate-600 leading-relaxed">
-                Masukkan password pembukuan owner untuk menampilkan <strong>Pengingat WA Customer &amp; Vendor</strong>, <strong>Setoran Vendor</strong>, <strong>Laba Rugi &amp; Pengeluaran</strong>, <strong>Harga Setor Vendor</strong>, serta <strong>Direktori WA 11 Vendor</strong>.
+                {ownerUnlockReason ? (
+                  <span className="font-semibold text-slate-800">{ownerUnlockReason}</span>
+                ) : (
+                  <>
+                    Masukkan sandi Owner untuk membuka <strong>Harga Setor Vendor</strong>, <strong>No. WA Vendor</strong>, <strong>Edit Vendor</strong>, <strong>Chat WA Vendor</strong>, <strong>Pengingat WA</strong>, <strong>Setoran Vendor</strong>, dan <strong>Laba Rugi</strong>.
+                  </>
+                )}
               </p>
               <div>
                 <label
@@ -5024,7 +5047,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowOwnerUnlockModal(false)}
+                  onClick={handleCloseOwnerUnlockModal}
                   disabled={isAuthenticatingOwner}
                   className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
@@ -5040,7 +5063,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   ) : (
                     <Unlock className="w-3.5 h-3.5 text-amber-300" />
                   )}
-                  <span>{isAuthenticatingOwner ? 'Memverifikasi...' : 'Buka Mode Owner'}</span>
+                  <span>{isAuthenticatingOwner ? 'Memverifikasi...' : 'Buka Kunci Owner'}</span>
                 </button>
               </div>
             </form>

@@ -1,11 +1,10 @@
 import React, { useId, useMemo, useState } from 'react';
-import { AlertCircle, Check, Loader2, Phone, X } from 'lucide-react';
+import { AlertCircle, Check, Loader2, X } from 'lucide-react';
 import {
   BillReconciliationRecord,
   computeVendorSettlementNumbers,
   updateBookingVendorInfo,
 } from '../../services/billSyncService';
-import { findVendorContact } from '../../data/vendorDirectory';
 import { formatRupiah } from '../../utils/kwitansiExport';
 
 interface InlineVendorEditBoxProps {
@@ -120,15 +119,6 @@ export const InlineVendorEditBox: React.FC<InlineVendorEditBoxProps> = ({
               <option key={name} value={name} />
             ))}
           </datalist>
-          {(() => {
-            const matched = findVendorContact(vendorName);
-            return matched ? (
-              <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold text-emerald-700">
-                <Phone className="w-3 h-3" />
-                <span>WA Terhubung: {matched.phoneDisplay}</span>
-              </div>
-            ) : null;
-          })()}
         </div>
 
         <div className="sm:col-span-4">

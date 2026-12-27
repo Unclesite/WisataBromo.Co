@@ -14,6 +14,7 @@ import {
   Lock,
   MessageCircle,
   Pencil,
+  Phone,
   Search,
   Trash2,
   Truck,
@@ -49,6 +50,7 @@ interface BookingOperationsTableProps {
   workspaceAccessToken: string | null;
   isConnectingWorkspace: boolean;
   onConnectWorkspace: () => Promise<string | null>;
+  onRequestOwnerUnlock: (reason?: string, onUnlocked?: () => void) => void;
   onLoadRecord: (record: BillReconciliationRecord) => void;
   onOpenModal: (type: Exclude<BookingActionModalType, null>, record: BillReconciliationRecord) => void;
   onFeedback: (msg: string) => void;
@@ -61,6 +63,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   workspaceAccessToken,
   isConnectingWorkspace,
   onConnectWorkspace,
+  onRequestOwnerUnlock,
   onLoadRecord,
   onOpenModal,
   onFeedback,
@@ -71,6 +74,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   >('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
+  const [revealedPhoneIds, setRevealedPhoneIds] = useState<Record<string, boolean>>({});
 
   // Google Calendar sync state
   const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
@@ -179,9 +183,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       if (statusFilter === 'cancelled' && !isCancelled) return false;
 
       if (q) {
-        const hay = isOwnerUnlocked
-          ? `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase()
-          : `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.tripDate}`.toLowerCase();
+        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -277,8 +279,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isOwnerUnlocked
-                ? 'Edit langsung harga vendor, tandai lunas, reschedule, batal, kirim WA customer & vendor, dan sinkron ke Google Calendar.'
-                : 'Tandai lunas, reschedule, batal, kirim WA customer, dan sinkron ke Google Calendar (data vendor terkunci di Mode Owner).'}
+                ? 'Mode Owner aktif — harga setor, edit vendor, dan WA vendor terbuka (nomor WA tetap disembunyikan sampai diklik).'
+                : 'Admin hanya melihat nama vendor. Harga setor, nomor WA, edit vendor, dan tombol WA vendor terkunci (khusus sandi Owner).'}
             </p>
           </div>
 
@@ -326,11 +328,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                isOwnerUnlocked
-                  ? 'Cari tamu, kwitansi, vendor...'
-                  : 'Cari nama tamu, no. kwitansi, tanggal...'
-              }
+              placeholder="Cari tamu, kwitansi, nama vendor, tanggal..."
               className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
             />
           </div>
@@ -517,22 +515,64 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         </span>
                       )}
                       <span>{rec.paxCount || 1} Pax</span>
-                      {isOwnerUnlocked && (
+                      <span className="inline-flex items-center flex-wrap gap-1.5">
                         <span>
                           Vendor:{' '}
-                          <strong className={rec.vendorName ? 'text-slate-900' : 'text-orange-700'}>
+                          <strong className={rec.vendorName ? 'text-slate-900' : 'text-amber-700'}>
                             {rec.vendorName || 'Belum diisi'}
                           </strong>
-                          {(() => {
-                            const vc = findVendorContact(rec.vendorName);
-                            return vc ? (
-                              <span className="ml-1 font-mono text-[10.5px] text-emerald-700">
-                                ({vc.phoneDisplay})
-                              </span>
-                            ) : null;
-                          })()}
                         </span>
-                      )}
+                        {(() => {
+                          const vc = findVendorContact(rec.vendorName);
+                          if (!vc) return null;
+                          const isPhoneShown = isOwnerUnlocked && Boolean(revealedPhoneIds[rec.id]);
+                          if (isPhoneShown) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: false }))
+                                }
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 font-mono text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                title="Klik untuk sembunyikan nomor WA vendor"
+                              >
+                                <Phone className="w-2.5 h-2.5" />
+                                <span>{vc.phoneDisplay}</span>
+                                <EyeOff className="w-2.5 h-2.5 ml-0.5 text-emerald-600" />
+                              </button>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!isOwnerUnlocked) {
+                                  onRequestOwnerUnlock(
+                                    'Masukkan sandi Owner untuk melihat nomor WA vendor.',
+                                    () =>
+                                      setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: true }))
+                                  );
+                                  return;
+                                }
+                                setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: true }));
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-[10.5px] font-semibold text-slate-500 hover:text-amber-900 cursor-pointer transition-colors"
+                              title={
+                                isOwnerUnlocked
+                                  ? 'Tampilkan nomor WA vendor'
+                                  : 'Nomor WA vendor disembunyikan (buka dengan sandi Owner)'
+                              }
+                            >
+                              {isOwnerUnlocked ? (
+                                <Eye className="w-2.5 h-2.5" />
+                              ) : (
+                                <Lock className="w-2.5 h-2.5 text-amber-600" />
+                              )}
+                              <span>No. Vendor</span>
+                            </button>
+                          );
+                        })()}
+                      </span>
                       <span>
                         Tagihan:{' '}
                         <strong className="font-mono text-slate-900">
@@ -552,13 +592,32 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                             : ' (Transfer Kita)'}
                         </span>
                       )}
-                      {isOwnerUnlocked && !isCancelled && (
-                        <span className={calc.hargaVendor > 0 ? 'text-slate-600' : 'text-orange-700 font-semibold'}>
-                          Harga Vendor:{' '}
-                          <strong className="font-mono text-slate-800">
-                            {formatRupiah(calc.hargaVendor)}
-                          </strong>
-                        </span>
+                      {!isCancelled && (
+                        isOwnerUnlocked ? (
+                          <span className={calc.hargaVendor > 0 ? 'text-slate-600' : 'text-amber-700 font-semibold'}>
+                            Harga Vendor:{' '}
+                            <strong className="font-mono text-slate-800">
+                              {formatRupiah(calc.hargaVendor)}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-slate-500">
+                            <span>Harga Vendor:</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onRequestOwnerUnlock(
+                                  'Masukkan sandi Owner untuk membuka harga setor vendor.'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[10.5px] font-semibold text-amber-900 cursor-pointer transition-colors"
+                              title="Buka harga setor vendor dengan sandi Owner"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              <span>Terkunci</span>
+                            </button>
+                          </span>
+                        )
                       )}
                       {isCancelled && (
                         <span className="text-red-700 font-semibold">
@@ -572,36 +631,65 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
                   {/* Right: Quick Action Buttons — Clean Uniform Hierarchy */}
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {isOwnerUnlocked && !isCancelled && !isFinalized && (
-                      <button
-                        type="button"
-                        onClick={() => setEditingVendorId(isEditingVendor ? null : rec.id)}
-                        className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                          missingVendor
-                            ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
-                        }`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>{missingVendor ? 'Isi Vendor' : 'Edit Vendor'}</span>
-                      </button>
+                    {!isCancelled && !isFinalized && (
+                      isOwnerUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setEditingVendorId(isEditingVendor ? null : rec.id)}
+                          className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                            missingVendor
+                              ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                              : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>{missingVendor ? 'Isi Vendor' : 'Edit Vendor'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRequestOwnerUnlock(
+                              'Masukkan sandi Owner untuk mengisi atau mengedit vendor & harga setor.',
+                              () => setEditingVendorId(rec.id)
+                            )
+                          }
+                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-[11px] font-semibold text-slate-600 hover:text-amber-900 whitespace-nowrap cursor-pointer transition-colors"
+                          title="Edit vendor & harga setor terkunci (khusus sandi Owner)"
+                        >
+                          <Lock className="w-3 h-3 text-amber-600" />
+                          <span>Edit Vendor</span>
+                        </button>
+                      )
                     )}
 
-                    {isOwnerUnlocked && !isCancelled && (
-                      <a
-                        href={buildVendorBriefingWaUrl(rec)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
-                        title={
-                          findVendorContact(rec.vendorName)
-                            ? `Kirim WA langsung ke ${findVendorContact(rec.vendorName)?.name} (${findVendorContact(rec.vendorName)?.phoneDisplay})`
-                            : 'Kirim briefing WA ke vendor / driver'
-                        }
-                      >
-                        <Truck className="w-3.5 h-3.5 text-sky-300" />
-                        <span>WA Vendor</span>
-                      </a>
+                    {!isCancelled && (
+                      isOwnerUnlocked ? (
+                        <a
+                          href={buildVendorBriefingWaUrl(rec)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg bg-[#071A2B] hover:bg-[#0f2c47] text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
+                          title="Kirim briefing WA ke vendor (Khusus Owner)"
+                        >
+                          <Truck className="w-3.5 h-3.5 text-sky-300" />
+                          <span>WA Vendor</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRequestOwnerUnlock(
+                              'Akses chat WA Vendor khusus Owner. Masukkan sandi Owner untuk membuka tombol WA Vendor.'
+                            )
+                          }
+                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-[11px] font-semibold text-slate-600 hover:text-amber-900 whitespace-nowrap cursor-pointer transition-colors"
+                          title="Chat WA Vendor terkunci (khusus sandi Owner)"
+                        >
+                          <Lock className="w-3 h-3 text-amber-600" />
+                          <span>WA Vendor</span>
+                        </button>
+                      )
                     )}
 
                     {!isCancelled && !rec.customerPaidOff && (
