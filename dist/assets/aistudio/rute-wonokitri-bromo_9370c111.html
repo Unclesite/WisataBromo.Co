@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rute Jeep Bromo via Wonokitri</title>
+<link rel="preload" as="image" href="/assets/aistudio/route-media/bg-c439fa5b4b.webp" fetchpriority="high"><style>
+:root{--bg:#f4f1ec;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15130f}}
+html,body{margin:0;background:var(--bg)}
+#stage{position:relative;width:100%;max-width:2048px;margin:0 auto;aspect-ratio:2048/1235;overflow:hidden;background:#111}
+#in{position:absolute;left:0;top:0;width:2048px;height:1235px;transform-origin:0 0}
+.bg{position:absolute;inset:0;width:2048px;height:1235px;opacity:0;transition:opacity .9s ease}
+.bg.on{opacity:1}
+.a{position:absolute;left:0;top:0;will-change:transform,opacity;backface-visibility:hidden;contain:layout style}
+.a img{position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:block}
+#parked,.v{transition:opacity .45s}
+.v{opacity:0}
+#jeep{transition:opacity .45s;opacity:0}
+#horse,#walker{opacity:0;transition:opacity .6s}
+#horse img,#walker img{filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+#jeep img{filter:drop-shadow(0 6px 5px rgba(0,0,0,.35))}
+</style></head><body>
+<div id="stage"><div id="in"></div></div>
+<script>
+const BGS=["/assets/aistudio/route-media/bg-c439fa5b4b.webp", "/assets/aistudio/route-media/bg-7f415ed41a.webp", "/assets/aistudio/route-media/bg-8401113fa1.webp", "/assets/aistudio/route-media/bg-2b4b2607dd.webp", "/assets/aistudio/route-media/bg-0ed3cb2ddb.webp"],SPR={"side8": "/assets/aistudio/route-media/sp-93cb4798b6.webp", "rear1": "/assets/aistudio/route-media/sp-f7226e00b1.webp", "front4": "/assets/aistudio/route-media/sp-e523177384.webp", "top14": "/assets/aistudio/route-media/sp-7a3575f611.webp", "horse": "/assets/aistudio/route-media/sp-30c0442664.webp", "walker": "/assets/aistudio/route-media/sp-a5587bfb80.webp"},META={"horse": [811.0, 253.5], "walker": [1516.5, 578.0]};
+const $=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e};
+const inn=document.getElementById('in'),stage=document.getElementById('stage');
+const bgEls=BGS.map((s,idx)=>{const i=$('img','bg');i.decoding='async';if(idx===0)i.fetchPriority='high';i.src=s;inn.appendChild(i);return i});
+function mk(id,imgs){const d=$('div','a');d.id=id;const o={};for(const k in imgs){const i=$('img');i.decoding='async';i.src=SPR[imgs[k]];d.appendChild(i);o[k]=i}inn.appendChild(d);return[d,o]}
+const [parked,pk]=mk('parked',{t:'top14'});parked.style.opacity=0;
+const [horse]=mk('horse',{h:'horse'});
+const [walker]=mk('walker',{w:'walker'});
+const [jeep,J]=mk('jeep',{s:'side8',r:'rear1',f:'front4',t:'top14'});
+function fit(){const w=stage.clientWidth||window.innerWidth||document.documentElement.clientWidth;if(w>0)inn.style.transform='scale('+w/2048+')'}
+fit();requestAnimationFrame(fit);addEventListener('resize',fit);addEventListener('load',fit);if('ResizeObserver'in window)new ResizeObserver(fit).observe(stage);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const raf=()=>new Promise(r=>requestAnimationFrame(r));
+// spline
+function prep(pts){const P=[],D=[];let L=0;const n=pts.length,g=i=>pts[Math.max(0,Math.min(n-1,i))];
+ for(let i=0;i<n-1;i++){D[i]=L;for(let s=0;s<24;s++){const t=s/24,p0=g(i-1),p1=g(i),p2=g(i+1),p3=g(i+2);
+  const f=(a,b,c,d)=>.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t);
+  const q=[f(p0[0],p1[0],p2[0],p3[0]),f(p0[1],p1[1],p2[1],p3[1])];
+  if(P.length){L+=Math.hypot(q[0]-P[P.length-1][0],q[1]-P[P.length-1][1])}P.push(q);P[P.length-1].d=L}}
+ D[n-1]=L;const e=pts[n-1].slice();L+=Math.hypot(e[0]-P[P.length-1][0],e[1]-P[P.length-1][1]);e.d=L;P.push(e);D[n-1]=L;
+ const at=d=>{d=Math.max(0,Math.min(L,d));let lo=0,hi=P.length-1;while(hi-lo>1){const m=(lo+hi)>>1;P[m].d<=d?lo=m:hi=m}
+  const a=P[lo],b=P[hi],t=(d-a.d)/((b.d-a.d)||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]};
+ return{L,D,at}}
+const W1=[[440,338],[550,332],[620,410],[700,520],[790,610],[880,690],[1000,760],[1100,790],[1200,793],[1300,775],[1400,730],[1470,672],[1500,655],[1500,690],[1470,780],[1420,890],[1370,980],[1330,1070],[1290,1118],[1238,1118]];
+const W2=[[562,805],[605,852],[700,868],[800,840],[880,760],[920,660],[945,590],[990,548],[1050,535],[1110,545],[1140,610],[1200,665],[1270,690],[1300,650],[1300,590],[1300,480],[1340,380],[1398,290],[1450,255],[1485,245]];
+const W3=[[400,462],[560,460],[580,430],[582,365],[597,346],[910,346],[1050,362],[1150,398],[1250,462],[1350,555],[1470,645]];
+const W4=[[432,560],[470,470],[520,410],[600,372],[700,368],[780,385],[860,390],[960,397],[1100,405],[1250,430],[1400,470],[1500,510],[1590,548],[1640,600],[1710,655],[1800,760],[1860,880],[1878,1030],[1880,1100],[1872,1160]];
+const W5=[[1595,452],[1565,405],[1500,340],[1400,292],[1300,262],[1230,246],[1110,237],[1025,255],[900,245],[780,240],[700,255],[648,318],[605,388],[530,420],[483,455],[440,500],[380,565],[310,590],[240,560],[190,500],[165,420],[160,335]];
+const W6=[[1278,1085],[1305,985],[1350,880],[1378,790],[1365,700],[1300,636],[1240,565],[1100,480],[950,425],[800,385],[650,352],[550,334],[470,332]];
+const SP=125;
+const steps=[
+ {bg:0,kind:'car',pts:W1,stops:{0:0,12:1500},speed:SP},
+ {bg:1,kind:'car',pts:W2,stops:{0:0,13:1200},speed:SP},
+ {bg:2,kind:'horse',pts:W3,stops:{0:0,5:2600,10:3000},speed:105,park:[298,452]},
+ {bg:3,kind:'top',pts:W4,stops:{0:0,6:2500},speed:SP},
+ {bg:4,kind:'car',pts:W5,stops:{0:0,14:1500},speed:SP},
+ {bg:0,kind:'car',pts:W6,stops:{0:0},speed:SP}];
+let cur=-1,hv=[1,0],H=[1,0];
+let cv='s';
+function view(x,y){const n=Math.hypot(x,y)||1;x/=n;y/=n;const w={s:x*x,r:y<0?y*y:0,f:y>0?y*y:0};
+ let best=cv;for(const k in w)if(w[k]>w[best]+.12)best=k;cv=best;
+ for(const k in w)J[k].style.opacity=k===cv?1:0;J.t.style.opacity=0;
+ J.s.style.transform='translate(-50%,-50%) scaleX('+(x<0?-1:1)+')';J.r.style.transform='translate(-50%,-50%)';J.f.style.transform='translate(-50%,-50%)'}
+function place(el,x,y,rot,t){el.style.transform='translate3d('+x+'px,'+y+'px,0)'+(rot?' rotate('+rot+'deg)':'')}
+async function setScene(st){
+ jeep.style.opacity=0;horse.style.opacity=0;walker.style.opacity=0;parked.style.opacity=0;
+ if(st.bg!==cur){const first=cur===-1;if(!first)await sleep(450);bgEls.forEach((e,i)=>e.classList.toggle('on',i===st.bg));cur=st.bg;if(!first)await sleep(1000)}
+}
+function play(st){return new Promise(async res=>{
+ await setScene(st);
+ const {L,D,at}=prep(st.pts),top=st.kind==='top',hs=st.kind==='horse';
+ const stops=Object.keys(st.stops).map(Number).sort((a,b)=>a-b).map(i=>({d:D[i],ms:st.stops[i]}));
+ if(!(st.pts.length-1 in st.stops))stops.push({d:L,ms:0});
+ const tan=d=>{const a=at(d-30),b=at(d+30);return[b[0]-a[0],b[1]-a[1]]};
+ let d=0,k=0,last=-1e9,pause=0;let t0=tan(0);H=[t0[0],t0[1]];
+ const el=hs?horse:jeep;
+ if(hs){parked.style.opacity=1;place(parked,st.park[0],st.park[1],0);jeep.style.display='none'}else{jeep.style.display='';if(top){['s','r','f'].forEach(q=>J[q].style.opacity=0);J.t.style.opacity=1}}
+ const draw=(tm,mv)=>{const p=at(d),tt=tan(d),n=Math.hypot(tt[0],tt[1])||1;
+  H[0]+=(tt[0]/n-H[0])*.12;H[1]+=(tt[1]/n-H[1])*.12;
+  const bob=mv?Math.sin(tm/70)*1.1:0;
+  if(hs){horse.style.opacity=1;const m=META.horse;place(horse,p[0],p[1]-55+bob,0);horse.firstChild.style.transform='translate(-50%,-50%) scaleX('+(H[0]<-.3?-1:1)+')'}
+  else if(top){place(jeep,p[0],p[1]+bob,Math.atan2(H[1],H[0])*180/Math.PI)}
+  else{view(H[0],H[1]);place(jeep,p[0],p[1]+bob,0)}};
+ await sleep(60);
+ if(!hs)jeep.style.opacity=1;
+ draw(0,0);let lt=performance.now();
+ const fr=async tm=>{tm=performance.now();const dt=Math.min(.05,(tm-lt)/1000);lt=tm;
+  if(tm<pause){draw(tm,0);return requestAnimationFrame(fr)}
+  while(k<stops.length&&d>=stops[k].d-.5){d=stops[k].d;last=d;const ms=stops[k].ms;k++;
+   if(hs&&st.stops[5]&&Math.abs(d-D[11])<1)walker.style.opacity=1;
+   if(k===stops.length&&ms===0)break;if(ms>0){pause=tm+ms;if(hs&&Math.abs(d-L)<1){const m=META.walker;place(walker,m[0],m[1],0);walker.style.opacity=1}break}}
+  if(tm<pause){draw(tm,0);return requestAnimationFrame(fr)}
+  if(k>=stops.length){res();return}
+  const dn=stops[k].d-d,ds=d-last,v=st.speed*Math.max(.1,Math.min(1,.12+Math.min(dn,ds)/170));
+  d=Math.min(stops[k].d,d+v*dt);draw(tm,1);requestAnimationFrame(fr)};
+ requestAnimationFrame(fr);
+})}
+(async()=>{while(1){for(const st of steps)await play(st);jeep.style.opacity=0;await sleep(600)}})();
+</script></body></html>
