@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
   Edit3,
   ExternalLink,
@@ -14,24 +15,33 @@ import {
   EyeOff,
   Loader2,
   Lock,
+  MapPin,
   MessageCircle,
   Pencil,
   Phone,
   RotateCcw,
   Search,
   Send,
+  Sun,
   Trash2,
   Truck,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
 import {
   BillReconciliationRecord,
+  OFFICIAL_START_CITIES,
+  PACKAGE_CATEGORY_OPTIONS,
+  type PackageCategoryFilterKey,
   buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
   deleteBookingFromBill,
+  extractPackageCategoryKey,
+  extractStartCityLabel,
+  extractTripSessionType,
   formatPaidOffDateLabel,
   getKnownVendorNames,
   getTodayIsoDate,
@@ -42,6 +52,7 @@ import {
 } from '../../services/billSyncService';
 import { findVendorContact } from '../../data/vendorDirectory';
 import {
+  addDaysToIsoDate,
   isWorkspaceAuthError,
   normalizeIsoDate,
   syncAllActiveTripsToGoogleCalendar,
@@ -51,7 +62,12 @@ import { formatRupiah } from '../../utils/kwitansiExport';
 import { BookingActionModalType } from './BookingActionModals';
 import { InlineVendorEditBox } from './InlineVendorEditBox';
 
-type OperationsSortOption = 'booking_newest' | 'booking_oldest' | 'trip_newest' | 'trip_oldest';
+type OperationsSortOption =
+  | 'booking_newest'
+  | 'booking_oldest'
+  | 'trip_upcoming'
+  | 'trip_newest'
+  | 'trip_oldest';
 type OperationsStatusFilter =
   | 'all'
   | 'vendor_unsent'
@@ -61,6 +77,14 @@ type OperationsStatusFilter =
   | 'paid'
   | 'rescheduled'
   | 'cancelled';
+type QuickSchedulePreset =
+  | 'all'
+  | 'trip_today'
+  | 'trip_tomorrow'
+  | 'trip_next7'
+  | 'trip_this_month'
+  | 'booked_today';
+type SessionFilterOption = 'all' | 'sunrise' | 'panorama';
 
 function formatLocalIsoDate(ms: number): string {
   if (!ms || !Number.isFinite(ms)) return '';
@@ -101,7 +125,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   onFeedback,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
+  const [tripDateFilter, setTripDateFilter] = useState('');
+  const [bookingDateFilter, setBookingDateFilter] = useState('');
+  const [quickSchedule, setQuickSchedule] = useState<QuickSchedulePreset>('all');
+  const [startFilter, setStartFilter] = useState<string>('all');
+  const [packageFilter, setPackageFilter] = useState<'all' | PackageCategoryFilterKey>('all');
+  const [sessionFilter, setSessionFilter] = useState<SessionFilterOption>('all');
   const [vendorFilter, setVendorFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<OperationsSortOption>('booking_newest');
   const [statusFilter, setStatusFilter] = useState<OperationsStatusFilter>('all');
@@ -212,6 +241,75 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     return { list, unassignedCount };
   }, [records, knownVendors]);
 
+  const todayIso = getTodayIsoDate();
+  const tomorrowIso = useMemo(() => addDaysToIsoDate(todayIso, 1), [todayIso]);
+  const next7Iso = useMemo(() => addDaysToIsoDate(todayIso, 7), [todayIso]);
+  const currentMonthPrefix = todayIso.slice(0, 7);
+
+  const startFilterOptions = useMemo(() => {
+    const countMap = new Map<string, number>();
+    for (const city of OFFICIAL_START_CITIES) {
+      countMap.set(city, 0);
+    }
+    for (const r of records) {
+      const label = extractStartCityLabel(r.tripOrigin, r.title);
+      countMap.set(label, (countMap.get(label) || 0) + 1);
+    }
+    const officialSet = new Set<string>(OFFICIAL_START_CITIES);
+    const officialList = OFFICIAL_START_CITIES.map((label) => ({
+      label,
+      count: countMap.get(label) || 0,
+    }));
+    const extraList = Array.from(countMap.entries())
+      .filter(([label, count]) => !officialSet.has(label) && count > 0)
+      .sort((a, b) => a[0].localeCompare(b[0], 'id-ID'))
+      .map(([label, count]) => ({ label, count }));
+    return [...officialList, ...extraList];
+  }, [records]);
+
+  const packageFilterOptions = useMemo(() => {
+    const countsByPkg = new Map<PackageCategoryFilterKey, number>();
+    for (const r of records) {
+      const key = extractPackageCategoryKey(r.title);
+      countsByPkg.set(key, (countsByPkg.get(key) || 0) + 1);
+    }
+    return PACKAGE_CATEGORY_OPTIONS.map((opt) => ({
+      ...opt,
+      count: countsByPkg.get(opt.id) || 0,
+    }));
+  }, [records]);
+
+  const sessionCounts = useMemo(() => {
+    let sunrise = 0;
+    let panorama = 0;
+    for (const r of records) {
+      if (extractTripSessionType(r.tripTime, r.title) === 'panorama') panorama += 1;
+      else sunrise += 1;
+    }
+    return { sunrise, panorama };
+  }, [records]);
+
+  const quickScheduleCounts = useMemo(() => {
+    let tripToday = 0;
+    let tripTomorrow = 0;
+    let tripNext7 = 0;
+    let tripThisMonth = 0;
+    let bookedToday = 0;
+    for (const r of records) {
+      const bookingIso = formatLocalIsoDate(getBookingTimestampMs(r));
+      if (bookingIso === todayIso) bookedToday += 1;
+
+      if (r.bookingStatus === 'cancelled') continue;
+      const tripIso = normalizeIsoDate(r.tripDate);
+      if (!tripIso) continue;
+      if (tripIso === todayIso) tripToday += 1;
+      if (tripIso === tomorrowIso) tripTomorrow += 1;
+      if (tripIso >= todayIso && tripIso <= next7Iso) tripNext7 += 1;
+      if (tripIso.startsWith(currentMonthPrefix)) tripThisMonth += 1;
+    }
+    return { tripToday, tripTomorrow, tripNext7, tripThisMonth, bookedToday };
+  }, [records, todayIso, tomorrowIso, next7Iso, currentMonthPrefix]);
+
   const counts = useMemo(() => {
     let missingVendor = 0;
     let vendorSent = 0;
@@ -249,14 +347,24 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
-    Boolean(dateFilter) ||
+    Boolean(tripDateFilter) ||
+    Boolean(bookingDateFilter) ||
+    quickSchedule !== 'all' ||
+    startFilter !== 'all' ||
+    packageFilter !== 'all' ||
+    sessionFilter !== 'all' ||
     vendorFilter !== 'all' ||
     statusFilter !== 'all' ||
     sortBy !== 'booking_newest';
 
   const handleResetFilters = () => {
     setSearchQuery('');
-    setDateFilter('');
+    setTripDateFilter('');
+    setBookingDateFilter('');
+    setQuickSchedule('all');
+    setStartFilter('all');
+    setPackageFilter('all');
+    setSessionFilter('all');
     setVendorFilter('all');
     setStatusFilter('all');
     setSortBy('booking_newest');
@@ -283,6 +391,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       const isRescheduled =
         !isCancelled && (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate));
       const isSentToVendor = !isCancelled && isVendorBriefingSent(r, localVendorSentOverrides);
+      const tripIso = normalizeIsoDate(r.tripDate);
+      const endIso = normalizeIsoDate(r.tripEndDate);
+      const bookingIso = formatLocalIsoDate(getBookingTimestampMs(r));
 
       if (statusFilter === 'vendor_sent' && !isSentToVendor) return false;
       if (statusFilter === 'vendor_unsent' && (isCancelled || isSentToVendor)) return false;
@@ -292,27 +403,54 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       if (statusFilter === 'rescheduled' && !isRescheduled) return false;
       if (statusFilter === 'cancelled' && !isCancelled) return false;
 
+      if (quickSchedule === 'trip_today') {
+        if (isCancelled || tripIso !== todayIso) return false;
+      } else if (quickSchedule === 'trip_tomorrow') {
+        if (isCancelled || tripIso !== tomorrowIso) return false;
+      } else if (quickSchedule === 'trip_next7') {
+        if (isCancelled || !tripIso || tripIso < todayIso || tripIso > next7Iso) return false;
+      } else if (quickSchedule === 'trip_this_month') {
+        if (isCancelled || !tripIso || !tripIso.startsWith(currentMonthPrefix)) return false;
+      } else if (quickSchedule === 'booked_today') {
+        if (bookingIso !== todayIso) return false;
+      }
+
+      if (startFilter !== 'all') {
+        const recStart = extractStartCityLabel(r.tripOrigin, r.title);
+        if (recStart !== startFilter) return false;
+      }
+
+      if (packageFilter !== 'all') {
+        if (extractPackageCategoryKey(r.title) !== packageFilter) return false;
+      }
+
+      if (sessionFilter !== 'all') {
+        if (extractTripSessionType(r.tripTime, r.title) !== sessionFilter) return false;
+      }
+
       if (vendorFilter === '__unassigned__') {
         if ((r.vendorName || '').trim()) return false;
       } else if (vendorFilter !== 'all') {
         if ((r.vendorName || '').trim().toLowerCase() !== targetVendor) return false;
       }
 
-      if (dateFilter) {
-        const tripIso = normalizeIsoDate(r.tripDate);
-        const endIso = normalizeIsoDate(r.tripEndDate);
-        const bookingIso = formatLocalIsoDate(getBookingTimestampMs(r));
-        if (tripIso !== dateFilter && endIso !== dateFilter && bookingIso !== dateFilter) {
+      if (tripDateFilter) {
+        if (tripIso !== tripDateFilter && endIso !== tripDateFilter) {
+          return false;
+        }
+      }
+
+      if (bookingDateFilter) {
+        if (bookingIso !== bookingDateFilter) {
           return false;
         }
       }
 
       if (q) {
         const formattedTripDate = formatPaidOffDateLabel(r.tripDate);
-        const formattedBookingDate = formatPaidOffDateLabel(
-          formatLocalIsoDate(getBookingTimestampMs(r))
-        );
-        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.vendorName} ${r.tripDate} ${formattedTripDate} ${formattedBookingDate}`.toLowerCase();
+        const formattedBookingDate = formatPaidOffDateLabel(bookingIso);
+        const startLabel = extractStartCityLabel(r.tripOrigin, r.title);
+        const hay = `${r.customerName} ${r.customerPhone} ${r.receiptNumber} ${r.publicInvoiceCode} ${r.title} ${r.tripOrigin} ${startLabel} ${r.vendorName} ${r.tripDate} ${formattedTripDate} ${bookingIso} ${formattedBookingDate} ${r.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -331,6 +469,17 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       }
       const aTrip = normalizeIsoDate(a.tripDate);
       const bTrip = normalizeIsoDate(b.tripDate);
+      if (sortBy === 'trip_upcoming') {
+        const aUpcoming = Boolean(aTrip && aTrip >= todayIso);
+        const bUpcoming = Boolean(bTrip && bTrip >= todayIso);
+        if (aUpcoming && !bUpcoming) return -1;
+        if (!aUpcoming && bUpcoming) return 1;
+        if (aTrip && bTrip) {
+          const cmp = aUpcoming ? aTrip.localeCompare(bTrip) : bTrip.localeCompare(aTrip);
+          if (cmp !== 0) return cmp;
+        }
+        return getBookingTimestampMs(b) - getBookingTimestampMs(a);
+      }
       if (aTrip && !bTrip) return -1;
       if (!aTrip && bTrip) return 1;
       if (aTrip && bTrip) {
@@ -342,13 +491,32 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   }, [
     records,
     searchQuery,
-    dateFilter,
+    tripDateFilter,
+    bookingDateFilter,
+    quickSchedule,
+    startFilter,
+    packageFilter,
+    sessionFilter,
     vendorFilter,
     statusFilter,
     sortBy,
     isOwnerUnlocked,
     localVendorSentOverrides,
+    todayIso,
+    tomorrowIso,
+    next7Iso,
+    currentMonthPrefix,
   ]);
+
+  const filteredActivePaxTotal = useMemo(() => {
+    let total = 0;
+    for (const r of filteredRecords) {
+      if (r.bookingStatus !== 'cancelled') {
+        total += Math.max(1, Number(r.paxCount) || 1);
+      }
+    }
+    return total;
+  }, [filteredRecords]);
 
   const handleCopyLink = async (rec: BillReconciliationRecord) => {
     if (!rec.publicInvoiceCode) return;
@@ -481,105 +649,295 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           </div>
         </div>
 
-        {/* Row 1: Search Nama, Search Tanggal, Filter Nama Vendor, Urutkan */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
-          {/* Search Nama */}
-          <div className="relative lg:col-span-4">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama tamu, no. kwitansi, paket..."
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
-            />
-            {searchQuery && (
+        {/* Quick Schedule Presets (1-tap operational filters) */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: `Semua Jadwal (${counts.all})` },
+              {
+                id: 'trip_today',
+                label: `Berangkat Hari Ini (${quickScheduleCounts.tripToday})`,
+                urgent: quickScheduleCounts.tripToday > 0,
+              },
+              {
+                id: 'trip_tomorrow',
+                label: `Besok H-1 (${quickScheduleCounts.tripTomorrow})`,
+                urgent: quickScheduleCounts.tripTomorrow > 0,
+              },
+              {
+                id: 'trip_next7',
+                label: `7 Hari Ke Depan (${quickScheduleCounts.tripNext7})`,
+              },
+              {
+                id: 'trip_this_month',
+                label: `Bulan Ini (${quickScheduleCounts.tripThisMonth})`,
+              },
+              {
+                id: 'booked_today',
+                label: `Booking Hari Ini (${quickScheduleCounts.bookedToday})`,
+                accent: quickScheduleCounts.bookedToday > 0,
+              },
+            ] as Array<{
+              id: QuickSchedulePreset;
+              label: string;
+              urgent?: boolean;
+              accent?: boolean;
+            }>
+          ).map((preset) => {
+            const active = quickSchedule === preset.id;
+            return (
               <button
+                key={preset.id}
                 type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Hapus pencarian nama"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+                onClick={() => {
+                  setQuickSchedule(preset.id);
+                  if (preset.id !== 'all') {
+                    setTripDateFilter('');
+                    setBookingDateFilter('');
+                  }
+                }}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer truncate ${
+                  active
+                    ? 'bg-[#071A2B] border-[#071A2B] text-white shadow-xs'
+                    : preset.urgent
+                    ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                    : preset.accent
+                    ? 'bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                {preset.label}
               </button>
-            )}
+            );
+          })}
+        </div>
+
+        {/* Row 1: Search + Tanggal Keberangkatan/Sunrise + Tanggal Booking */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          {/* Search Nama / Kwitansi / WA / Lokasi / Paket / Vendor */}
+          <div className="md:col-span-6">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Pencarian Cepat
+            </label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama tamu, WA, no. kwitansi, paket, lokasi, vendor..."
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Search Tanggal */}
-          <div className="relative lg:col-span-2">
-            <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              aria-label="Cari berdasarkan tanggal keberangkatan atau booking"
-              title="Cari tanggal keberangkatan/sunrise atau tanggal booking"
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-7 text-xs text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors"
-            />
-            {dateFilter && (
-              <button
-                type="button"
-                onClick={() => setDateFilter('')}
-                aria-label="Hapus filter tanggal"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md bg-white text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+          {/* Dedicated Date Pickers (2 cols side-by-side on mobile & desktop) */}
+          <div className="md:col-span-6 grid grid-cols-2 gap-2">
+            {/* Tanggal Keberangkatan / Sunrise */}
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 truncate">
+                Tgl Sunrise / Trip
+              </label>
+              <div className="relative">
+                <Calendar className="w-3.5 h-3.5 text-[#0996F5] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="date"
+                  value={tripDateFilter}
+                  onChange={(e) => {
+                    setTripDateFilter(e.target.value);
+                    if (e.target.value) setQuickSchedule('all');
+                  }}
+                  aria-label="Filter tanggal keberangkatan atau sunrise"
+                  title="Filter berdasarkan tanggal keberangkatan / sunrise"
+                  className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-6 text-xs text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors"
+                />
+                {tripDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setTripDateFilter('')}
+                    aria-label="Hapus tanggal sunrise"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded bg-white text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
 
-          {/* Filter Nama Vendor */}
-          <div className="relative lg:col-span-3">
-            <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={vendorFilter}
-              onChange={(e) => setVendorFilter(e.target.value)}
-              aria-label="Filter berdasarkan nama vendor"
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
-            >
-              <option value="all">Semua Vendor ({counts.all})</option>
-              <option value="__unassigned__">
-                Belum Diisi Vendor ({vendorFilterOptions.unassignedCount})
-              </option>
-              {vendorFilterOptions.list.map((v) => (
-                <option key={v.label} value={v.label}>
-                  {v.label} ({v.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Sort: Booking Terbaru/Terlama & Sunrise/Keberangkatan Terbaru/Terlama */}
-          <div className="relative lg:col-span-3">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as OperationsSortOption)}
-              aria-label="Urutkan daftar transaksi"
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-semibold text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
-            >
-              <option value="booking_newest">Urutkan: Booking Terbaru</option>
-              <option value="booking_oldest">Urutkan: Booking Terlama</option>
-              <option value="trip_newest">Urutkan: Keberangkatan / Sunrise Terbaru</option>
-              <option value="trip_oldest">Urutkan: Keberangkatan / Sunrise Terlama</option>
-            </select>
+            {/* Tanggal Booking */}
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 truncate">
+                Tgl Booking
+              </label>
+              <div className="relative">
+                <CalendarClock className="w-3.5 h-3.5 text-emerald-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="date"
+                  value={bookingDateFilter}
+                  onChange={(e) => {
+                    setBookingDateFilter(e.target.value);
+                    if (e.target.value) setQuickSchedule('all');
+                  }}
+                  aria-label="Filter tanggal booking"
+                  title="Filter berdasarkan tanggal transaksi dibuat / booking"
+                  className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-6 text-xs text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors"
+                />
+                {bookingDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setBookingDateFilter('')}
+                    aria-label="Hapus tanggal booking"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded bg-white text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Row 2: Status & Pengiriman Vendor Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1">
+        {/* Row 2: Start Keberangkatan, Jenis Paket, Sesi (Sunrise/Panorama), Vendor, Urutkan */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+          {/* Filter Keberangkatan / Start (Sukapura, Tosari, Gubugklakah, Malang, Batu, Surabaya, Savana) */}
+          <div className="lg:col-span-3">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Keberangkatan / Start
+            </label>
+            <div className="relative">
+              <MapPin className="w-3.5 h-3.5 text-[#0996F5] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={startFilter}
+                onChange={(e) => setStartFilter(e.target.value)}
+                aria-label="Filter keberangkatan start"
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="all">Semua Start ({counts.all})</option>
+                {startFilterOptions.map((opt) => (
+                  <option key={opt.label} value={opt.label}>
+                    Start {opt.label} ({opt.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Filter Jenis Paket */}
+          <div className="lg:col-span-2">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Jenis Paket
+            </label>
+            <div className="relative">
+              <Compass className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={packageFilter}
+                onChange={(e) => setPackageFilter(e.target.value as 'all' | PackageCategoryFilterKey)}
+                aria-label="Filter jenis paket"
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="all">Semua Paket ({counts.all})</option>
+                {packageFilterOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} ({opt.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Filter Sesi Trip (Sunrise / Panorama) */}
+          <div className="lg:col-span-2">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Sesi Trip
+            </label>
+            <div className="relative">
+              <Sun className="w-3.5 h-3.5 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={sessionFilter}
+                onChange={(e) => setSessionFilter(e.target.value as SessionFilterOption)}
+                aria-label="Filter sesi sunrise atau panorama"
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="all">Semua Sesi ({counts.all})</option>
+                <option value="sunrise">Sunrise ({sessionCounts.sunrise})</option>
+                <option value="panorama">Panorama ({sessionCounts.panorama})</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Filter Nama Vendor */}
+          <div className="lg:col-span-2">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Vendor / Armada
+            </label>
+            <div className="relative">
+              <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={vendorFilter}
+                onChange={(e) => setVendorFilter(e.target.value)}
+                aria-label="Filter berdasarkan nama vendor"
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="all">Semua Vendor ({counts.all})</option>
+                <option value="__unassigned__">
+                  Belum Diisi ({vendorFilterOptions.unassignedCount})
+                </option>
+                {vendorFilterOptions.list.map((v) => (
+                  <option key={v.label} value={v.label}>
+                    {v.label} ({v.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Sort: Booking Terbaru/Terlama & Sunrise/Keberangkatan Terdekat/Terbaru/Terlama */}
+          <div className="lg:col-span-3">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Urutkan Daftar
+            </label>
+            <div className="relative">
+              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as OperationsSortOption)}
+                aria-label="Urutkan daftar transaksi"
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs font-semibold text-slate-800 focus:border-[#0996F5] focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="booking_newest">Urutkan: Booking Terbaru</option>
+                <option value="booking_oldest">Urutkan: Booking Terlama</option>
+                <option value="trip_upcoming">Urutkan: Keberangkatan / Sunrise Terdekat</option>
+                <option value="trip_newest">Urutkan: Keberangkatan / Sunrise Terbaru</option>
+                <option value="trip_oldest">Urutkan: Keberangkatan / Sunrise Terlama</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 3: Status & Pengiriman Vendor Tabs + Live Summary */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+          <div className="grid grid-cols-2 sm:inline-flex sm:flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/70 p-1">
             {(
               [
                 { id: 'all', label: `Semua (${counts.all})` },
                 {
                   id: 'vendor_unsent',
-                  label: `Belum Kirim ke Vendor (${counts.vendorUnsent})`,
+                  label: `Belum Kirim Vendor (${counts.vendorUnsent})`,
                   highlight: counts.vendorUnsent > 0,
                 },
                 {
                   id: 'vendor_sent',
-                  label: `Sudah Kirim ke Vendor (${counts.vendorSent})`,
+                  label: `Sudah Kirim Vendor (${counts.vendorSent})`,
                   tone: 'emerald' as const,
                 },
                 ...(isOwnerUnlocked
@@ -608,7 +966,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setStatusFilter(opt.id)}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                  className={`h-8 sm:h-7 px-2.5 rounded-lg text-[11px] font-semibold truncate transition-all duration-150 cursor-pointer ${
                     active
                       ? opt.tone === 'emerald'
                         ? 'bg-emerald-600 text-white shadow-xs'
@@ -626,16 +984,25 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             })}
           </div>
 
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset Filter</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700">
+              <Users className="w-3.5 h-3.5 text-[#0996F5]" />
+              <span>
+                {filteredRecords.length} Trip · {filteredActivePaxTotal} Pax Aktif
+              </span>
+            </span>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-bold text-rose-700 cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Filter</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {calError && (
@@ -727,6 +1094,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         }`}
                       >
                         {isCancelled ? 'DIBATALKAN' : rec.customerPaidOff ? 'LUNAS' : 'DP / BELUM LUNAS'}
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-bold">
+                        <MapPin className="w-2.5 h-2.5 text-[#0996F5]" />
+                        <span>Start {extractStartCityLabel(rec.tripOrigin, rec.title)}</span>
                       </span>
 
                       {!isCancelled &&

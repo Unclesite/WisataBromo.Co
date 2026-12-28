@@ -517,22 +517,106 @@ function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+export const OFFICIAL_START_CITIES = [
+  'Sukapura',
+  'Tosari',
+  'Gubugklakah',
+  'Kota Malang',
+  'Kota Batu',
+  'Surabaya',
+  'Savana Bromo',
+] as const;
+
+export type PackageCategoryFilterKey =
+  | 'open_trip'
+  | 'private_trip'
+  | 'long_jeep'
+  | 'trail'
+  | 'picnic'
+  | 'other';
+
+export const PACKAGE_CATEGORY_OPTIONS: Array<{
+  id: PackageCategoryFilterKey;
+  label: string;
+}> = [
+  { id: 'open_trip', label: 'Open Trip' },
+  { id: 'private_trip', label: 'Private Trip / Jeep' },
+  { id: 'long_jeep', label: 'Long Jeep (9 Pax)' },
+  { id: 'trail', label: 'Sewa Trail' },
+  { id: 'picnic', label: 'Piknik Bromo' },
+  { id: 'other', label: 'Lainnya' },
+];
+
 /**
  * Extracts a clean canonical start-city label from tripOrigin or package title
- * so H-1 Reminder & Vendor Settlement filters group departures consistently.
+ * so Operational Table, H-1 Reminder & Vendor Settlement filters group departures consistently.
  */
 export function extractStartCityLabel(origin?: string | null, title?: string | null): string {
   const combined = `${origin || ''} ${title || ''}`.toLowerCase();
-  if (combined.includes('surabaya') || /\bsby\b/.test(combined)) return 'Surabaya';
+  if (
+    combined.includes('surabaya') ||
+    combined.includes('sidoarjo') ||
+    combined.includes('juanda') ||
+    /\bsby\b/.test(combined)
+  ) {
+    return 'Surabaya';
+  }
   if (combined.includes('batu')) return 'Kota Batu';
-  if (combined.includes('gubugklakah') || combined.includes('gubukklakah') || combined.includes('tumpang')) {
+  if (
+    combined.includes('gubugklakah') ||
+    combined.includes('gubukklakah') ||
+    combined.includes('tumpang')
+  ) {
     return 'Gubugklakah';
   }
-  if (combined.includes('tosari') || combined.includes('pasuruan')) return 'Tosari';
-  if (combined.includes('sukapura') || combined.includes('probolinggo')) return 'Sukapura';
+  if (
+    combined.includes('tosari') ||
+    combined.includes('wonokitri') ||
+    combined.includes('pasuruan')
+  ) {
+    return 'Tosari';
+  }
+  if (
+    combined.includes('sukapura') ||
+    combined.includes('probolinggo') ||
+    combined.includes('cemoro lawang') ||
+    combined.includes('cemara lawang') ||
+    combined.includes('ngadisari')
+  ) {
+    return 'Sukapura';
+  }
   if (combined.includes('malang') || /\bmlg\b/.test(combined)) return 'Kota Malang';
+  if (
+    combined.includes('picnic') ||
+    combined.includes('piknik') ||
+    combined.includes('savana') ||
+    combined.includes('widodaren')
+  ) {
+    return 'Savana Bromo';
+  }
   const cleaned = (origin || '').trim();
   return cleaned ? cleaned.slice(0, 40) : 'Lainnya';
+}
+
+export function extractPackageCategoryKey(title?: string | null): PackageCategoryFilterKey {
+  const lower = (title || '').toLowerCase();
+  if (lower.includes('picnic') || lower.includes('piknik')) return 'picnic';
+  if (lower.includes('trail') || lower.includes('klx') || lower.includes('crf')) return 'trail';
+  if (lower.includes('long jeep') || lower.includes('long chassis')) return 'long_jeep';
+  if (lower.includes('open trip') || lower.includes('sharing')) return 'open_trip';
+  if (lower.includes('private') || lower.includes('jeep') || lower.includes('sewa jeep')) {
+    return 'private_trip';
+  }
+  return 'other';
+}
+
+export function extractTripSessionType(
+  tripTime?: string | null,
+  title?: string | null
+): 'sunrise' | 'panorama' {
+  const combined = `${tripTime || ''} ${title || ''}`.toLowerCase();
+  if (combined.includes('panorama')) return 'panorama';
+  return 'sunrise';
 }
 
 function getCityKeyFromOrigin(origin?: string | null, title?: string | null): string {
