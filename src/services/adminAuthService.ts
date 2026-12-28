@@ -58,7 +58,6 @@ export const clearStoredAdminSession = () => {
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
-  login_hint: PRIMARY_ADMIN_EMAIL,
   prompt: 'select_account'
 });
 
@@ -221,7 +220,7 @@ export const loginAdminWithGoogle = async (): Promise<AdminLoginResult> => {
       clearStoredAdminSession();
       return {
         success: false,
-        error: `Akses ditolak. Email (${user.email}) tidak memiliki hak akses administrator. Hubungi wisatabromo.co@gmail.com.`
+        error: 'Akses ditolak. Akun ini tidak memiliki hak akses administrator.'
       };
     }
 
@@ -262,7 +261,6 @@ export const loginAdminWithGoogle = async (): Promise<AdminLoginResult> => {
       try {
         const bridgeProvider = new GoogleAuthProvider();
         bridgeProvider.setCustomParameters({
-          login_hint: PRIMARY_ADMIN_EMAIL,
           prompt: 'select_account'
         });
         const billResult = await signInWithPopup(billAuth, bridgeProvider, browserPopupRedirectResolver);
@@ -270,7 +268,7 @@ export const loginAdminWithGoogle = async (): Promise<AdminLoginResult> => {
           await signOut(billAuth);
           return {
             success: false,
-            error: `Akses ditolak. Email (${billResult.user.email || 'tidak diketahui'}) bukan akun resmi wisatabromo.co@gmail.com.`
+            error: 'Akses ditolak. Akun ini tidak memiliki hak akses administrator.'
           };
         }
 
@@ -300,7 +298,6 @@ export const loginAdminWithGoogle = async (): Promise<AdminLoginResult> => {
           const client = (window as any).google.accounts.oauth2.initTokenClient({
             client_id: WEB_GOOGLE_OAUTH_CLIENT_ID,
             scope: 'email profile openid',
-            hint: PRIMARY_ADMIN_EMAIL,
             callback: async (tokenResponse: any) => {
               if (tokenResponse?.access_token) {
                 try {
@@ -333,7 +330,7 @@ export const loginAdminWithGoogle = async (): Promise<AdminLoginResult> => {
                   } else {
                     resolve({
                       success: false,
-                      error: `Email Google yang dipilih (${userInfo?.email}) bukan akun resmi wisatabromo.co@gmail.com.`
+                      error: 'Akses ditolak. Akun Google yang dipilih tidak memiliki hak akses administrator.'
                     });
                     return;
                   }
@@ -475,7 +472,7 @@ export const loginAdminWithEmail = async (
 
   return {
     success: false,
-    error: 'Email atau kata sandi tidak valid. Gunakan Google Admin atau kata sandi master: BromoAdmin2026!'
+    error: 'Email atau kata sandi tidak valid.'
   };
 };
 
@@ -484,7 +481,13 @@ export const loginAdminWithEmail = async (
  */
 export const requestPasswordReset = async (email: string): Promise<{ success: boolean; message: string }> => {
   try {
-    const targetEmail = (email || PRIMARY_ADMIN_EMAIL).trim();
+    const targetEmail = (email || '').trim();
+    if (!targetEmail) {
+      return {
+        success: false,
+        message: 'Masukkan email terlebih dahulu untuk mengirim link reset kata sandi.'
+      };
+    }
     await sendPasswordResetEmail(auth, targetEmail);
     return {
       success: true,

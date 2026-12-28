@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
-import { ShieldCheck, AlertCircle, ArrowLeft, LogIn, Lock, Eye, EyeOff, KeyRound, CheckCircle2, ExternalLink } from 'lucide-react';
-import { 
-  loginAdminWithGoogle, 
-  loginAdminWithEmail, 
-  requestPasswordReset, 
-  PRIMARY_ADMIN_EMAIL, 
-  MASTER_ADMIN_PASSKEYS,
-  WEB_FIREBASE_AUTH_SETTINGS_URL
+import {
+  ShieldCheck,
+  AlertCircle,
+  ArrowLeft,
+  LogIn,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  loginAdminWithGoogle,
+  loginAdminWithEmail,
+  requestPasswordReset,
+  WEB_FIREBASE_AUTH_SETTINGS_URL,
 } from '../../services/adminAuthService';
 import { AdminUser } from '../../types/admin';
 
@@ -19,9 +26,9 @@ interface AdminLoginModalProps {
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   isOpen,
   onSuccess,
-  onBackToWebsite
+  onBackToWebsite,
 }) => {
-  const [email, setEmail] = useState(PRIMARY_ADMIN_EMAIL);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -44,8 +51,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         setErrorMsg(res.error || 'Akses ditolak. Akun tidak memiliki otorisasi administrator.');
         setNeedsDomainFix(Boolean(res.needsAuthorizedDomain));
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal login via Google.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal login via Google.');
     } finally {
       setIsLoading(false);
     }
@@ -53,8 +60,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      setErrorMsg('Harap masukkan email dan password admin.');
+    if (!email.trim() || !password) {
+      setErrorMsg('Harap masukkan email dan kata sandi.');
       return;
     }
     setIsLoading(true);
@@ -65,23 +72,20 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       if (res.success && res.user) {
         onSuccess(res.user);
       } else {
-        setErrorMsg(res.error || 'Email atau password salah.');
+        setErrorMsg(res.error || 'Email atau kata sandi salah.');
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal masuk.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleUseMasterPass = () => {
-    setEmail(PRIMARY_ADMIN_EMAIL);
-    setPassword(MASTER_ADMIN_PASSKEYS[0]);
-    setErrorMsg(null);
-    setSuccessMsg('Kata sandi master terisi otomatis. Silakan klik "Masuk ke Dashboard".');
-  };
-
   const handleResetPassword = async () => {
+    if (!email.trim()) {
+      setErrorMsg('Masukkan email terlebih dahulu untuk mengirim link reset kata sandi.');
+      return;
+    }
     setIsLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -92,8 +96,8 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       } else {
         setErrorMsg(res.message);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal mengirim email reset.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim email reset.');
     } finally {
       setIsLoading(false);
     }
@@ -102,7 +106,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200 overflow-y-auto">
       <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden my-auto">
-        {/* Header pattern */}
+        {/* Header */}
         <div className="bg-gradient-to-br from-[#102a56] to-[#1e3a8a] text-white p-6 sm:p-7 text-center relative">
           <div className="inline-flex items-center justify-center w-13 h-13 rounded-2xl bg-white/10 backdrop-blur-md mb-3 border border-white/20 shadow-inner">
             <ShieldCheck className="w-7 h-7 text-blue-200" />
@@ -114,22 +118,6 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         </div>
 
         <div className="p-6 sm:p-7">
-          {/* Instructions Box */}
-          <div className="mb-5 p-3.5 bg-blue-50/80 border border-blue-200/80 rounded-xl text-blue-900 text-xs leading-relaxed">
-            <p className="font-semibold text-blue-950 flex items-center gap-1.5 mb-1">
-              <KeyRound className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              2 Cara Mudah Masuk Admin:
-            </p>
-            <ol className="list-decimal list-inside space-y-1 text-slate-700">
-              <li>
-                <strong className="text-blue-900">Tombol Google di bawah:</strong> 1-klik masuk via Gmail <code className="bg-white px-1 py-0.5 rounded text-[11px] font-mono text-blue-800">wisatabromo.co@gmail.com</code> tanpa kata sandi.
-              </li>
-              <li>
-                <strong className="text-blue-900">Atau Sandi Master:</strong> Gunakan kata sandi <code className="bg-white px-1 py-0.5 rounded text-[11px] font-mono text-emerald-700 font-bold">BromoAdmin2026!</code>
-              </li>
-            </ol>
-          </div>
-
           {errorMsg && (
             <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-800 text-xs sm:text-sm">
               <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
@@ -185,50 +173,49 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             <span>{isLoading ? 'Memverifikasi...' : 'Masuk dengan Akun Google Admin'}</span>
           </button>
 
-          <div className="relative flex items-center justify-center mb-5">
-            <div className="border-t border-slate-200 w-full" />
-            <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              atau kredensial email & sandi
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+              atau email &amp; sandi
             </span>
+            <div className="h-px flex-1 bg-slate-200" />
           </div>
 
           {/* Email / Password Form */}
           <form onSubmit={handleEmailLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Administrator</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Email Administrator
+              </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="wisatabromo.co@gmail.com"
+                placeholder="Masukkan email"
+                autoComplete="username"
                 required
                 className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition"
               />
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Kata Sandi</label>
-                <button
-                  type="button"
-                  onClick={handleUseMasterPass}
-                  className="text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
-                >
-                  Isi Sandi Master Otomatis
-                </button>
-              </div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Kata Sandi
+              </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Masukkan kata sandi"
+                  autoComplete="current-password"
                   required
-                  className="w-full px-3.5 py-2.5 pr-10 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition font-mono"
+                  className="w-full px-3.5 py-2.5 pr-10 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-1"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -257,7 +244,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             </button>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
+          <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-start">
             <button
               type="button"
               onClick={onBackToWebsite}
@@ -266,11 +253,6 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               <ArrowLeft className="w-3.5 h-3.5" />
               Kembali ke Website
             </button>
-
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-              <Lock className="w-3 h-3 text-slate-400" />
-              Enkripsi TLS 256-bit
-            </span>
           </div>
         </div>
       </div>

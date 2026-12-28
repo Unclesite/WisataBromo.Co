@@ -220,7 +220,6 @@ export async function signInBillAdminWithGoogle(options?: {
     provider.addScope(scope);
   }
   provider.setCustomParameters({
-    login_hint: BILL_ADMIN_EMAIL,
     prompt: options?.forceConsent ? 'consent' : 'select_account',
   });
   try {
@@ -229,9 +228,7 @@ export async function signInBillAdminWithGoogle(options?: {
     if (!isAuthorizedBillAdmin(user)) {
       clearGoogleWorkspaceAccessToken();
       await signOut(billAuth);
-      throw new Error(
-        `Akun ${user.email || '(tidak diketahui)'} bukan admin resmi. Gunakan akun Google ${BILL_ADMIN_EMAIL}.`
-      );
+      throw new Error('Akses ditolak. Akun Google ini tidak memiliki hak akses admin.');
     }
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const accessToken = credential?.accessToken ?? null;

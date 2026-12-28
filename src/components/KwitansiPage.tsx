@@ -2136,17 +2136,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </span>
             </div>
 
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              Halaman Kwitansi &amp; Operasional
-            </h1>
-            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
-              Pilih salah satu cara masuk: login langsung dengan akun Gmail admin atau gunakan password akses kwitansi.
-            </p>
-
             {/* Option 1: Login with Google / Gmail */}
-            <div className="mt-6 space-y-2.5">
+            <div className="space-y-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Pilihan 1 — Akun Google (Gmail Admin)
+                Pilihan 1 — Akun Google
               </div>
               <button
                 type="button"
@@ -2177,7 +2170,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                   </svg>
                 )}
                 <span>
-                  {isSigningInBill ? 'Menghubungkan Google...' : `Masuk dengan Gmail (${BILL_ADMIN_EMAIL})`}
+                  {isSigningInBill ? 'Menghubungkan Google...' : 'Masuk dengan Gmail'}
                 </span>
               </button>
               {billError && (
@@ -2210,11 +2203,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               <div className="h-px flex-1 bg-neutral-200" />
             </div>
 
-            {/* Option 2: Login with Kwitansi Password */}
+            {/* Option 2: Login with Password */}
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
                 <label htmlFor="kwitansi-password" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                  Pilihan 2 — Password Admin Kwitansi
+                  Pilihan 2 — Password
                 </label>
                 <div className="relative">
                   <input
@@ -2225,7 +2218,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                       setPasswordInput(e.target.value);
                       if (authError) setAuthError(null);
                     }}
-                    placeholder="Masukkan password kwitansi"
+                    placeholder="Masukkan password"
                     autoComplete="current-password"
                     className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none focus:ring-2 focus:ring-[#0996F5]/20"
                   />
@@ -2257,11 +2250,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               </button>
             </form>
 
-            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-900 leading-relaxed">
-              <strong>Info Keamanan:</strong> Akses pembukuan, nilai setor vendor, pengingat WA customer &amp; vendor, serta nomor WA vendor dikunci terpisah dengan <strong>Password Khusus Owner</strong> di dalam dashboard.
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-between">
+            <div className="mt-6 pt-4 border-t border-neutral-100 flex items-center justify-between">
               <button
                 type="button"
                 onClick={onBackToHome}
