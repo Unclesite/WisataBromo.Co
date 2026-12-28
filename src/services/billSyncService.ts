@@ -31,6 +31,7 @@ import {
 import { calculateBromoTripSchedule } from '../utils/highSeasonCalendar';
 import {
   OFFICIAL_VENDORS,
+  type OfficialVendorContact,
   buildApiWhatsAppUrl,
   buildVendorDirectWaUrl,
   normalizeWaDigits,
@@ -197,6 +198,21 @@ export function getTodayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function formatLocalIsoDate(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getBookingTimestampMs(
+  record: Pick<BillReconciliationRecord, 'createdAtMs' | 'updatedAtMs'>
+): number {
+  return record.createdAtMs || record.updatedAtMs || 0;
 }
 
 function toTimestampMs(val: unknown): number {
@@ -617,6 +633,27 @@ export function extractTripSessionType(
   const combined = `${tripTime || ''} ${title || ''}`.toLowerCase();
   if (combined.includes('panorama')) return 'panorama';
   return 'sunrise';
+}
+
+/**
+ * Recommends official vendors whose primary operational area matches a start city.
+ */
+export function getSuggestedVendorsForStartCity(startCity: string): OfficialVendorContact[] {
+  const lower = (startCity || '').toLowerCase();
+  let targetArea: OfficialVendorContact['area'] | null = null;
+  if (lower.includes('sukapura')) targetArea = 'Sukapura';
+  else if (lower.includes('tosari')) targetArea = 'Tosari';
+  else if (lower.includes('surabaya')) targetArea = 'Surabaya';
+  else if (lower.includes('savana') || lower.includes('piknik')) targetArea = 'Piknik';
+  else if (
+    lower.includes('malang') ||
+    lower.includes('batu') ||
+    lower.includes('gubugklakah')
+  ) {
+    targetArea = 'Malang';
+  }
+  if (!targetArea) return [];
+  return OFFICIAL_VENDORS.filter((v) => v.area === targetArea);
 }
 
 function getCityKeyFromOrigin(origin?: string | null, title?: string | null): string {
@@ -1648,6 +1685,112 @@ export async function updateBookingVendorInfo(
   } catch (error) {
     handleBillFirestoreError(error, BillOperationType.UPDATE, path);
   }
+}
+
+/**
+ * Atomic batch update for multiple vendor names & prices at once from Setor Vendor Quick Edit.
+ */
+export async function updateBookingVendorInfoBatch(
+  entries: Array<{
+    record: BillReconciliationRecord;
+    vendorName: string;
+    vendorLumpSum: number;
+  }>
+): Promise<number> {
+  assertBillAdmin();
+  const valid = entries.filter(
+    ({ record }) => record.status !== 'finalized' && record.bookingStatus !== 'cancelled'
+  );
+  if (valid.length === 0) return 0;
+
+  const batch = writeBatch(billDb);
+  for (const { record, vendorName, vendorLumpSum } of valid) {
+    const safeVendorName = clampStr(vendorName, 140);
+    const safeLumpSum = Math.max(0, Math.round(Number(vendorLumpSum) || 0));
+    const extraCost = Math.max(0, Math.round(Number(record.extraCost) || 0));
+    const totalVendor = safeLumpSum + extraCost;
+    const totalCustomer = Math.max(0, Math.round(Number(record.totalCustomer) || 0));
+    const netMargin = totalCustomer - totalVendor;
+
+    batch.update(doc(billDb, 'reconciliations', record.id), {
+      vendorName: safeVendorName,
+      vendorMode: 'lump_sum',
+      vendorLumpSum: safeLumpSum,
+      totalVendor,
+      netMargin,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+    return valid.length;
+  } catch (error) {
+    handleBillFirestoreError(
+      error,
+      BillOperationType.UPDATE,
+      `reconciliations/vendorBatch(${valid.length})`
+    );
+  }
+}
+
+const CUSTOMER_WA_REMINDER_STORAGE_KEY = 'wisatabromo_customer_wa_reminded_v1';
+
+function buildCustomerReminderKey(
+  record: Pick<BillReconciliationRecord, 'id' | 'tripDate'>
+): string {
+  return `${record.id}::${normalizeIsoDateOrEmpty(record.tripDate) || 'nodate'}`;
+}
+
+export function readLocalCustomerWaRemindedMap(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CUSTOMER_WA_REMINDER_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function isCustomerReminderSent(
+  record: Pick<BillReconciliationRecord, 'id' | 'tripDate'>,
+  localOverrides?: Record<string, string | null>
+): boolean {
+  const key = buildCustomerReminderKey(record);
+  if (localOverrides && Object.prototype.hasOwnProperty.call(localOverrides, key)) {
+    return Boolean(localOverrides[key]);
+  }
+  const map = readLocalCustomerWaRemindedMap();
+  return Boolean(map[key]);
+}
+
+export function markCustomerReminderSent(
+  record: Pick<BillReconciliationRecord, 'id' | 'tripDate'>,
+  sent: boolean
+): { key: string; stamp: string | null } {
+  const key = buildCustomerReminderKey(record);
+  const stamp = sent ? getTodayIsoDate() : null;
+  const map = readLocalCustomerWaRemindedMap();
+  if (sent && stamp) {
+    map[key] = stamp;
+  } else {
+    delete map[key];
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CUSTOMER_WA_REMINDER_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return { key, stamp };
 }
 
 export async function updateBookingCustomerPhone(
