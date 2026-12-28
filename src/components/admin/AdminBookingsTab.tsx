@@ -19,9 +19,27 @@ import {
   Check,
   Send,
   ShieldCheck,
-  SunMedium
+  SunMedium,
+  Trash2,
+  Lock,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  Loader2
 } from 'lucide-react';
-import { StoredBookingRecord, updateBookingInFirestore } from '../../services/firestoreBookingService';
+import {
+  StoredBookingRecord,
+  deleteBookingFromFirestore,
+  updateBookingInFirestore,
+} from '../../services/firestoreBookingService';
+import {
+  deleteBillRecordsByBookingCode,
+  syncAdminBookingStatusToBill,
+} from '../../services/billSyncService';
+import {
+  markBookingDeletedTombstone,
+  verifyDeleteBookingPassword,
+} from '../../services/deletePasswordService';
 import { TOUR_PACKAGES } from '../../data/packagesData';
 import { BookingFormState } from '../../types';
 import { generateBookingInvoicePDF } from '../../utils/pdfInvoiceGenerator';
@@ -47,12 +65,97 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
   const [updateFeedback, setUpdateFeedback] = useState<string | null>(null);
   const [proofModalOpen, setProofModalOpen] = useState(false);
 
+  // Password-verified delete state (2-way synced with Admin Kwitansi)
+  const [deleteTarget, setDeleteTarget] = useState<StoredBookingRecord | null>(null);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   // Sync if parent passes booking
   React.useEffect(() => {
     if (selectedBookingProp) {
       setActiveDetail(selectedBookingProp);
     }
   }, [selectedBookingProp]);
+
+  const openDeleteModal = (booking: StoredBookingRecord, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setDeleteTarget(booking);
+    setDeletePassword('');
+    setShowDeletePassword(false);
+    setDeleteError(null);
+  };
+
+  const closeDeleteModal = () => {
+    if (isDeleting) return;
+    setDeleteTarget(null);
+    setDeletePassword('');
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    const trimmed = deletePassword.trim();
+    if (!trimmed) {
+      setDeleteError('Masukkan sandi verifikasi terlebih dahulu.');
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const verifyResult = await verifyDeleteBookingPassword(trimmed);
+      if (!verifyResult.verified) {
+        setDeleteError(verifyResult.message || 'Sandi verifikasi hapus salah.');
+        return;
+      }
+
+      const code = deleteTarget.bookingCode;
+      markBookingDeletedTombstone([code]);
+
+      const webDeleteRes = await deleteBookingFromFirestore(code, {
+        customerName: deleteTarget.fullName,
+        tripDate: deleteTarget.tripDate,
+        grandTotal: deleteTarget.grandTotal,
+      });
+
+      if (webDeleteRes.needsWebAdminAuth) {
+        setDeleteError(
+          'Sesi Google Admin belum terhubung ke Cloud Firestore. Klik "Hubungkan Google Admin Sekarang" terlebih dahulu agar data bisa dihapus permanen.'
+        );
+        return;
+      }
+
+      if (!webDeleteRes.success && webDeleteRes.error) {
+        setDeleteError(`Gagal menghapus reservasi dari database: ${webDeleteRes.error}`);
+        return;
+      }
+
+      const billDeleteRes = await deleteBillRecordsByBookingCode(deleteTarget);
+
+      if (activeDetail && activeDetail.bookingCode === code) {
+        setActiveDetail(null);
+        if (onClearSelectedProp) onClearSelectedProp();
+      }
+
+      setDeleteTarget(null);
+      setDeletePassword('');
+      onRefresh();
+
+      setUpdateFeedback(
+        billDeleteRes.deletedFromBill
+          ? `Reservasi ${code} (${deleteTarget.fullName}) berhasil dihapus permanen dari Admin Portal & Admin Kwitansi.`
+          : `Reservasi ${code} (${deleteTarget.fullName}) berhasil dihapus dari Admin Portal & masuk antrean sinkron hapus Admin Kwitansi.`
+      );
+      setTimeout(() => setUpdateFeedback(null), 5000);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Gagal menghapus reservasi dari database.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const formatRupiah = (num: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -85,8 +188,10 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
     try {
       const res = await updateBookingInFirestore(activeDetail.bookingCode, { status: newStatus });
       if (res.success) {
-        setActiveDetail({ ...activeDetail, status: newStatus });
-        setUpdateFeedback(`Status berhasil diubah ke ${newStatus}`);
+        const updated = { ...activeDetail, status: newStatus };
+        setActiveDetail(updated);
+        void syncAdminBookingStatusToBill(updated, newStatus);
+        setUpdateFeedback(`Status berhasil diubah ke ${newStatus} & disinkronkan ke Admin Kwitansi`);
         onRefresh();
         setTimeout(() => setUpdateFeedback(null), 3500);
       } else {
@@ -105,10 +210,12 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
     try {
       const res = await updateBookingInFirestore(booking.bookingCode, { status: 'VERIFIED' });
       if (res.success) {
+        const updated = { ...booking, status: 'VERIFIED' as const };
         if (activeDetail && activeDetail.bookingCode === booking.bookingCode) {
-          setActiveDetail({ ...activeDetail, status: 'VERIFIED' });
+          setActiveDetail(updated);
         }
-        setUpdateFeedback(`Pembayaran ${booking.bookingCode} berhasil diverifikasi!`);
+        void syncAdminBookingStatusToBill(updated, 'VERIFIED');
+        setUpdateFeedback(`Pembayaran ${booking.bookingCode} berhasil diverifikasi & disinkronkan ke Admin Kwitansi!`);
         onRefresh();
         setTimeout(() => setUpdateFeedback(null), 3500);
       }
@@ -262,6 +369,23 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
         </div>
       </div>
 
+      {/* Global Action Feedback Banner */}
+      {updateFeedback && !activeDetail && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-2xl flex items-center justify-between gap-3 font-semibold shadow-xs">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{updateFeedback}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUpdateFeedback(null)}
+            className="p-1 text-emerald-600 hover:text-emerald-900 rounded-lg cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Main Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
@@ -398,9 +522,19 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
 
                         <button
                           onClick={() => setActiveDetail(item)}
-                          className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-blue-600 hover:text-white rounded-lg transition"
+                          className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-blue-600 hover:text-white rounded-lg transition cursor-pointer"
                         >
                           Detail
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => openDeleteModal(item, e)}
+                          className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-600 hover:text-white border border-rose-200 rounded-lg transition cursor-pointer"
+                          title="Hapus Permanen (Admin Portal & Kwitansi)"
+                          aria-label={`Hapus reservasi ${item.bookingCode}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>
@@ -700,21 +834,140 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <span className="text-[11px] text-slate-400">
                 Waktu Booking: {activeDetail.createdAt || '-'}
               </span>
-              <button
-                onClick={() => {
-                  setActiveDetail(null);
-                  if (onClearSelectedProp) onClearSelectedProp();
-                }}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs rounded-xl transition cursor-pointer"
-              >
-                Tutup Detail
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(activeDetail)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-semibold text-xs rounded-xl transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Permanen
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveDetail(null);
+                    if (onClearSelectedProp) onClearSelectedProp();
+                  }}
+                  className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs rounded-xl transition cursor-pointer"
+                >
+                  Tutup Detail
+                </button>
+              </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Password-Verified Permanent Delete Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={(e) => void handleConfirmDelete(e)}
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-rose-100 bg-rose-50/80">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-rose-950">Hapus Reservasi Permanen</h3>
+                  <p className="text-[11px] text-rose-700">
+                    Menghapus dari Admin Portal &amp; Admin Kwitansi sekaligus
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                disabled={isDeleting}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs text-slate-700">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+                <div className="font-bold text-slate-900">{deleteTarget.fullName}</div>
+                <div className="text-[11px] text-slate-600">{deleteTarget.packageTitle || '-'}</div>
+                <div className="text-[11px] font-mono text-slate-500">
+                  {deleteTarget.bookingCode} · {deleteTarget.tripDate || '-'}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  Masukkan Sandi Verifikasi Hapus
+                </label>
+                <div className="relative">
+                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showDeletePassword ? 'text' : 'password'}
+                    value={deletePassword}
+                    onChange={(e) => {
+                      setDeletePassword(e.target.value);
+                      if (deleteError) setDeleteError(null);
+                    }}
+                    placeholder="Masukkan sandi verifikasi..."
+                    autoFocus
+                    disabled={isDeleting}
+                    className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-9 py-2.5 text-xs text-slate-900 focus:border-rose-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDeletePassword((v) => !v)}
+                    className="p-1 text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                    aria-label="Tampilkan atau sembunyikan sandi"
+                  >
+                    {showDeletePassword ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {deleteError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] text-rose-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                disabled={isDeleting}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isDeleting || !deletePassword.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-xs font-bold text-white cursor-pointer"
+              >
+                {isDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isDeleting ? 'Menghapus...' : 'Verifikasi & Hapus'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

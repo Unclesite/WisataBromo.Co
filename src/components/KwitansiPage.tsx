@@ -79,6 +79,7 @@ import {
   buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
   buildPublicInvoiceUrl,
+  flushPendingBillDeletes,
   formatPaidOffDateLabel,
   normalizeWhatsAppPhone,
   resolveCustomerPhone,
@@ -96,11 +97,18 @@ import {
 } from '../services/googleWorkspaceService';
 import {
   auth as webBookingAuth,
+  deleteBookingFromFirestore,
+  flushPendingWebDeletes,
   isWebBookingAdminUser,
   listenToBookingsRealtime,
   syncKwitansiToAdminBooking,
   type StoredBookingRecord,
 } from '../services/firestoreBookingService';
+import {
+  isBookingDeletedTombstone,
+  normalizeBookingSyncKey,
+  removeBookingDeletedTombstone,
+} from '../services/deletePasswordService';
 import {
   WEB_FIREBASE_AUTH_SETTINGS_URL,
   bridgeWebFirebaseAuthWithGoogleToken,
@@ -748,8 +756,17 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     };
   }, [isKwitansiUnlocked, isOwnerUnlocked, billAuthReady, billAdminUid]);
 
+  // Flush any deletions queued from Admin Portal while Admin Kwitansi was not yet signed in
+  useEffect(() => {
+    if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
+      return;
+    }
+    void flushPendingBillDeletes();
+  }, [isKwitansiUnlocked, billAdminUid, isBillEmailUnverified, hasLoadedBillRecords]);
+
   // Real-time auto-sync bridge: listen to submitted package-card bookings (DP_SUBMITTED / VERIFIED)
   // and sync new ones straight to Dashboard (/reconciliations + /public_invoices), Calendar & Sheets.
+  // Respects deletion tombstones & pending delete queues so deleted records NEVER reappear on refresh.
   useEffect(() => {
     if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
       return;
@@ -759,8 +776,32 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     const unsubscribe = listenToBookingsRealtime(
       async (webBookings: StoredBookingRecord[]) => {
         if (cancelled) return;
-        setWebBookingsList(webBookings);
-        const eligible = webBookings.filter(
+
+        // First flush any pending deletes toward Website Admin Portal Firestore
+        await flushPendingWebDeletes().catch(() => {
+          // ignore silent flush notice
+        });
+
+        // Purge any tombstoned booking still lingering in Website Firestore instead of resurrecting it
+        const tombstonedWebBookings = webBookings.filter(
+          (b) => b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
+        );
+        if (tombstonedWebBookings.length > 0) {
+          for (const dead of tombstonedWebBookings) {
+            void deleteBookingFromFirestore(dead.bookingCode, {
+              customerName: dead.fullName,
+              tripDate: dead.tripDate,
+              grandTotal: dead.grandTotal,
+            });
+          }
+        }
+
+        const activeWebBookings = webBookings.filter(
+          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+        );
+        setWebBookingsList(activeWebBookings);
+
+        const eligible = activeWebBookings.filter(
           (b) =>
             (b.status === 'DP_SUBMITTED' || b.status === 'VERIFIED') &&
             Boolean(b.bookingCode?.trim()) &&
@@ -768,18 +809,19 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             Number(b.grandTotal) > 0
         );
 
-        const existingReceipts = new Set(
-          syncedRecordsRef.current.map((r) => (r.receiptNumber || '').trim().toUpperCase())
+        const existingKeys = new Set(
+          syncedRecordsRef.current
+            .map((r) => normalizeBookingSyncKey(r.receiptNumber))
+            .filter(Boolean)
         );
 
         const pending = eligible.filter((b) => {
           const code = b.bookingCode.trim();
-          const kwtCode = code.toUpperCase().startsWith('KWT-')
-            ? code.toUpperCase()
-            : `KWT-${code.toUpperCase()}`;
-          if (syncedWebBookingCodesRef.current.has(code)) return false;
-          if (existingReceipts.has(kwtCode) || existingReceipts.has(code.toUpperCase())) {
-            syncedWebBookingCodesRef.current.add(code);
+          const normKey = normalizeBookingSyncKey(code);
+          if (!normKey || isBookingDeletedTombstone(code)) return false;
+          if (syncedWebBookingCodesRef.current.has(normKey)) return false;
+          if (existingKeys.has(normKey)) {
+            syncedWebBookingCodesRef.current.add(normKey);
             return false;
           }
           return true;
@@ -788,7 +830,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         if (pending.length === 0) return;
 
         // Guard immediately before awaiting to avoid duplicate writes across snapshots
-        pending.forEach((b) => syncedWebBookingCodesRef.current.add(b.bookingCode.trim()));
+        pending.forEach((b) => {
+          const key = normalizeBookingSyncKey(b.bookingCode.trim());
+          if (key) syncedWebBookingCodesRef.current.add(key);
+        });
         setWebSyncInFlightCount((c) => c + pending.length);
 
         const newlySyncedRecords: BillReconciliationRecord[] = [];
@@ -813,7 +858,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               }
             }
           } catch (err) {
-            syncedWebBookingCodesRef.current.delete(booking.bookingCode.trim());
+            const failKey = normalizeBookingSyncKey(booking.bookingCode.trim());
+            if (failKey) syncedWebBookingCodesRef.current.delete(failKey);
             console.warn('Auto-sync web booking skipped:', booking.bookingCode, err);
           }
         }
@@ -1795,6 +1841,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         publicInvoiceCode: result.publicInvoiceCode,
       }));
 
+      // Clear any prior tombstone if this receipt number is intentionally created/saved again
+      removeBookingDeletedTombstone(result.record.receiptNumber);
+
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({
         receiptNumber: result.record.receiptNumber,
@@ -1921,6 +1970,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: saved.publicInvoiceCode,
       }));
+
+      // Clear any prior tombstone if this receipt number is intentionally created/saved again
+      removeBookingDeletedTombstone(saved.record.receiptNumber);
 
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({

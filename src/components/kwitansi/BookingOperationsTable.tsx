@@ -59,6 +59,7 @@ import {
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
 import { formatRupiah } from '../../utils/kwitansiExport';
+import { verifyDeleteBookingPassword } from '../../services/deletePasswordService';
 import { BookingActionModalType } from './BookingActionModals';
 import { InlineVendorEditBox } from './InlineVendorEditBox';
 
@@ -183,25 +184,21 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const verifyRes = await fetch('/api/auth/verify-delete-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: trimmed }),
-      });
-      const verifyData = (await verifyRes.json().catch(() => ({}))) as {
-        verified?: boolean;
-        message?: string;
-      };
-      if (!verifyRes.ok || !verifyData.verified) {
-        setDeleteError(verifyData.message || 'Sandi verifikasi hapus salah.');
+      const verifyResult = await verifyDeleteBookingPassword(trimmed);
+      if (!verifyResult.verified) {
+        setDeleteError(verifyResult.message || 'Sandi verifikasi hapus salah.');
         return;
       }
 
-      await deleteBookingFromBill(deleteTarget);
+      const deleteResult = await deleteBookingFromBill(deleteTarget);
       const label = deleteTarget.receiptNumber || deleteTarget.customerName || 'Transaksi';
       setDeleteTarget(null);
       setDeletePassword('');
-      onFeedback(`Transaksi "${label}" berhasil dihapus permanen dari daftar operasional & pembukuan.`);
+      onFeedback(
+        deleteResult.deletedFromAdminPortal
+          ? `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi & Admin Portal.`
+          : `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi (antrean sinkron hapus Admin Portal aktif).`
+      );
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : 'Gagal menghapus transaksi dari database.'

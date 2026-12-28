@@ -6,6 +6,7 @@ import {
   setDoc, 
   getDoc, 
   updateDoc, 
+  deleteDoc,
   getDocFromServer,
   collection,
   query,
@@ -17,6 +18,12 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from './firebaseConfig';
 import { triggerBookingEmailNotification } from './emailNotificationService';
+import {
+  clearPendingWebDelete,
+  getCandidateBookingCodes,
+  getPendingWebDeletes,
+  normalizeBookingSyncKey,
+} from './deletePasswordService';
 
 export const ADMIN_TARGET_EMAIL = 'wisatabromo.co@gmail.com';
 
@@ -205,10 +212,53 @@ export const saveBookingToLocalDb = (record: StoredBookingRecord) => {
 
 export const getStoredBookingsFromDb = (): StoredBookingRecord[] => {
   try {
-    const raw = localStorage.getItem('wisatabromo_bookings_db');
+    const raw = localStorage.getItem(LOCAL_BOOKINGS_CACHE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
+  }
+};
+
+export const removeBookingFromLocalDb = (
+  codeOrCodes: string | string[],
+  fallbackMatch?: { customerName?: string; tripDate?: string; grandTotal?: number }
+): void => {
+  try {
+    const list = getStoredBookingsFromDb();
+    if (list.length === 0) return;
+
+    const codeArr = Array.isArray(codeOrCodes) ? codeOrCodes : [codeOrCodes];
+    const targetKeys = new Set(
+      codeArr.map((c) => normalizeBookingSyncKey(c)).filter(Boolean)
+    );
+    const rawSet = new Set(codeArr.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean));
+    const matchName = (fallbackMatch?.customerName || '').trim().toLowerCase();
+    const matchDate = (fallbackMatch?.tripDate || '').trim();
+    const matchTotal = typeof fallbackMatch?.grandTotal === 'number' ? Math.round(fallbackMatch.grandTotal) : null;
+
+    const filtered = list.filter((item) => {
+      const code = String(item?.bookingCode || '').trim();
+      const norm = normalizeBookingSyncKey(code);
+      if (rawSet.has(code.toUpperCase()) || (norm && targetKeys.has(norm))) {
+        return false;
+      }
+      if (
+        matchName &&
+        matchDate &&
+        (item.fullName || '').trim().toLowerCase() === matchName &&
+        (item.tripDate || '').trim() === matchDate &&
+        (matchTotal === null || Math.round(Number(item.grandTotal) || 0) === matchTotal)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (filtered.length !== list.length) {
+      cacheBookingsSafely(filtered);
+    }
+  } catch (e) {
+    console.warn('Failed to purge deleted booking from local cache:', e);
   }
 };
 
@@ -411,16 +461,168 @@ export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord
       bookings.push(docSnap.data() as StoredBookingRecord);
     });
 
-    // Update local cache safely (without heavy base64 proof blobs)
-    if (bookings.length > 0) {
-      cacheBookingsSafely(bookings);
-    }
+    // Always refresh local cache (including empty array when last booking is deleted)
+    cacheBookingsSafely(bookings);
 
     return bookings;
   } catch (err: any) {
     console.warn('Error fetching all bookings from Firestore:', err?.code || err?.message);
     return getStoredBookingsFromDb();
   }
+};
+
+export interface DeleteWebBookingResult {
+  success: boolean;
+  deletedFromCloud: boolean;
+  deletedCodes: string[];
+  needsWebAdminAuth: boolean;
+  error?: string;
+}
+
+/**
+ * Permanently deletes a booking from Website Firestore `bookings` collection
+ * and purges it from local browser cache so it never reappears on refresh.
+ * Accepts one or more candidate bookingCode/receiptNumber strings plus an optional
+ * (customerName + tripDate + grandTotal) fallback matcher for legacy records.
+ */
+export const deleteBookingFromFirestore = async (
+  bookingCodeOrCandidates: string | string[],
+  fallbackMatch?: { customerName?: string; tripDate?: string; grandTotal?: number }
+): Promise<DeleteWebBookingResult> => {
+  const rawList = Array.isArray(bookingCodeOrCandidates)
+    ? bookingCodeOrCandidates
+    : [bookingCodeOrCandidates];
+
+  const candidateIds = Array.from(
+    new Set(rawList.flatMap((c) => getCandidateBookingCodes(c)).filter(Boolean))
+  );
+  const targetKeys = new Set(
+    rawList.map((c) => normalizeBookingSyncKey(c)).filter(Boolean)
+  );
+
+  // Immediately purge local cache
+  removeBookingFromLocalDb(candidateIds.length > 0 ? candidateIds : rawList, fallbackMatch);
+
+  try {
+    if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+  } catch {
+    // ignore authStateReady error
+  }
+
+  if (!isWebBookingAdminUser(auth.currentUser)) {
+    return {
+      success: false,
+      deletedFromCloud: false,
+      deletedCodes: [],
+      needsWebAdminAuth: true,
+      error: 'Sesi Google Admin Website belum aktif untuk menghapus data dari Admin Portal.',
+    };
+  }
+
+  const deletedCodes: string[] = [];
+  let lastError: string | undefined;
+
+  // 1. Delete any directly matching document IDs
+  for (const id of candidateIds) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) continue;
+    try {
+      const docRef = doc(db, 'bookings', id);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        await deleteDoc(docRef);
+        deletedCodes.push(id);
+        clearPendingWebDelete(id);
+      }
+    } catch (err: any) {
+      lastError = err?.message || String(err);
+      console.warn(`deleteBookingFromFirestore direct delete notice (${id}):`, lastError);
+    }
+  }
+
+  // 2. Scan recent bookings for normalized key match (e.g. different casing/prefix) or exact customer+date+total fallback
+  try {
+    const colRef = collection(db, 'bookings');
+    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+    const snapshot = await getDocs(q);
+    const matchName = (fallbackMatch?.customerName || '').trim().toLowerCase();
+    const matchDate = (fallbackMatch?.tripDate || '').trim();
+    const matchTotal =
+      typeof fallbackMatch?.grandTotal === 'number' ? Math.round(fallbackMatch.grandTotal) : null;
+
+    for (const docSnap of snapshot.docs) {
+      const data = docSnap.data() as StoredBookingRecord;
+      const docId = docSnap.id;
+      if (deletedCodes.includes(docId)) continue;
+
+      const docCode = String(data?.bookingCode || docId).trim();
+      const docNorm = normalizeBookingSyncKey(docCode);
+      const docIdNorm = normalizeBookingSyncKey(docId);
+
+      const matchedByKey =
+        (docNorm && targetKeys.has(docNorm)) || (docIdNorm && targetKeys.has(docIdNorm));
+
+      const matchedByFallback =
+        !matchedByKey &&
+        deletedCodes.length === 0 &&
+        Boolean(matchName) &&
+        Boolean(matchDate) &&
+        (data?.fullName || '').trim().toLowerCase() === matchName &&
+        (data?.tripDate || '').trim() === matchDate &&
+        (matchTotal === null || Math.round(Number(data?.grandTotal) || 0) === matchTotal);
+
+      if (matchedByKey || matchedByFallback) {
+        try {
+          await deleteDoc(doc(db, 'bookings', docId));
+          deletedCodes.push(docId);
+          removeBookingFromLocalDb([docId, docCode]);
+          clearPendingWebDelete(docId);
+          clearPendingWebDelete(docCode);
+        } catch (err: any) {
+          lastError = err?.message || String(err);
+          console.warn(`deleteBookingFromFirestore scan delete notice (${docId}):`, lastError);
+        }
+      }
+    }
+  } catch (err: any) {
+    lastError = err?.message || String(err);
+    console.warn('deleteBookingFromFirestore collection scan notice:', lastError);
+  }
+
+  // Clear pending markers for all candidate keys once cloud check finished cleanly without auth failure
+  if (!lastError) {
+    for (const c of rawList) {
+      clearPendingWebDelete(c);
+    }
+  }
+
+  return {
+    success: !lastError || deletedCodes.length > 0,
+    deletedFromCloud: !lastError || deletedCodes.length > 0,
+    deletedCodes,
+    needsWebAdminAuth: false,
+    ...(lastError && deletedCodes.length === 0 ? { error: lastError } : {}),
+  };
+};
+
+/**
+ * Flushes any deletions queued from Admin Kwitansi while Website Firebase Auth was not yet connected.
+ */
+export const flushPendingWebDeletes = async (): Promise<string[]> => {
+  const pending = getPendingWebDeletes();
+  if (pending.length === 0) return [];
+  if (!isWebBookingAdminUser(auth.currentUser)) return [];
+
+  const deletedAll: string[] = [];
+  for (const code of pending) {
+    const res = await deleteBookingFromFirestore(code);
+    if (res.deletedFromCloud) {
+      deletedAll.push(...res.deletedCodes);
+      clearPendingWebDelete(code);
+    }
+  }
+  return deletedAll;
 };
 
 /**

@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -36,7 +37,21 @@ import {
   buildVendorDirectWaUrl,
   normalizeWaDigits,
 } from '../data/vendorDirectory';
-import type { StoredBookingRecord } from './firestoreBookingService';
+import {
+  auth as webBookingAuth,
+  deleteBookingFromFirestore,
+  isWebBookingAdminUser,
+  updateBookingInFirestore,
+  type StoredBookingRecord,
+} from './firestoreBookingService';
+import {
+  clearPendingBillDelete,
+  getCandidateBookingCodes,
+  getPendingBillDeletes,
+  isBookingDeletedTombstone,
+  markBookingDeletedTombstone,
+  normalizeBookingSyncKey,
+} from './deletePasswordService';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
 export type BillBookingStatus = 'active' | 'rescheduled' | 'cancelled';
@@ -1346,6 +1361,18 @@ export async function markBookingPaidOff(
       `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
     );
   }
+
+  // Best-effort 2-way sync: mark matching Admin Portal booking as VERIFIED & paid in full
+  if (isWebBookingAdminUser(webBookingAuth.currentUser) && record.receiptNumber) {
+    const candidates = getCandidateBookingCodes(record.receiptNumber);
+    for (const code of candidates) {
+      const res = await updateBookingInFirestore(code, {
+        status: 'VERIFIED',
+        downPayment: totalCustomer,
+      });
+      if (res.success) break;
+    }
+  }
 }
 
 export async function rescheduleBooking(
@@ -1400,6 +1427,18 @@ export async function rescheduleBooking(
       `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
     );
   }
+
+  // Best-effort 2-way sync: update rescheduled trip date/time on Admin Portal
+  if (isWebBookingAdminUser(webBookingAuth.currentUser) && record.receiptNumber) {
+    const candidates = getCandidateBookingCodes(record.receiptNumber);
+    for (const code of candidates) {
+      const res = await updateBookingInFirestore(code, {
+        tripDate: safeNewDate,
+        pickupTime: safeTime,
+      });
+      if (res.success) break;
+    }
+  }
 }
 
 export async function cancelBooking(
@@ -1448,13 +1487,61 @@ export async function cancelBooking(
       `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
     );
   }
+
+  // Best-effort 2-way sync: mark matching Admin Portal booking as CANCELLED
+  if (isWebBookingAdminUser(webBookingAuth.currentUser) && record.receiptNumber) {
+    const candidates = getCandidateBookingCodes(record.receiptNumber);
+    for (const code of candidates) {
+      const res = await updateBookingInFirestore(code, {
+        status: 'CANCELLED',
+      });
+      if (res.success) break;
+    }
+  }
+}
+
+export interface DeleteBookingFromBillResult {
+  deletedFromBill: boolean;
+  deletedFromAdminPortal: boolean;
+  needsWebAdminAuth: boolean;
+}
+
+async function deleteReconciliationAndPublicInvoiceDoc(
+  reconciliationId: string,
+  publicInvoiceCode?: string | null
+): Promise<void> {
+  const recRef = doc(billDb, 'reconciliations', reconciliationId);
+  const cleanPubCode = (publicInvoiceCode || '').trim();
+
+  if (cleanPubCode) {
+    const batch = writeBatch(billDb);
+    batch.delete(recRef);
+    batch.delete(doc(billDb, 'public_invoices', cleanPubCode));
+    try {
+      await batch.commit();
+      return;
+    } catch {
+      // Fallback: never let a missing/restricted public_invoices doc block deleting reconciliations/{id}
+      await deleteDoc(recRef);
+      try {
+        await deleteDoc(doc(billDb, 'public_invoices', cleanPubCode));
+      } catch {
+        // Ignore non-fatal public invoice cleanup failure
+      }
+      return;
+    }
+  }
+
+  await deleteDoc(recRef);
 }
 
 /**
- * Permanently deletes an operational transaction from /reconciliations
- * and its paired /public_invoices/{publicInvoiceCode} document atomically.
+ * Permanently deletes an operational transaction from /reconciliations + /public_invoices
+ * AND synchronizes the deletion to Admin Portal (/bookings) so it never resurrects on refresh.
  */
-export async function deleteBookingFromBill(record: BillReconciliationRecord): Promise<void> {
+export async function deleteBookingFromBill(
+  record: BillReconciliationRecord
+): Promise<DeleteBookingFromBillResult> {
   const { user, emailVerified } = await ensureFreshBillAdminToken();
   if (!emailVerified) {
     throw new Error(
@@ -1462,20 +1549,296 @@ export async function deleteBookingFromBill(record: BillReconciliationRecord): P
     );
   }
 
-  const batch = writeBatch(billDb);
-  batch.delete(doc(billDb, 'reconciliations', record.id));
-  if (record.publicInvoiceCode) {
-    batch.delete(doc(billDb, 'public_invoices', record.publicInvoiceCode));
-  }
-
   const path = record.publicInvoiceCode
     ? `reconciliations/${record.id} + public_invoices/${record.publicInvoiceCode}`
     : `reconciliations/${record.id}`;
 
   try {
-    await batch.commit();
+    await deleteReconciliationAndPublicInvoiceDoc(record.id, record.publicInvoiceCode);
   } catch (error) {
     handleBillFirestoreError(error, BillOperationType.DELETE, path);
+  }
+
+  // Sweep any duplicate reconciliations with the exact same normalized receiptNumber owned by this admin
+  const targetSyncKey = normalizeBookingSyncKey(record.receiptNumber);
+  if (targetSyncKey) {
+    try {
+      const q = query(
+        collection(billDb, 'reconciliations'),
+        where('ownerId', '==', user.uid),
+        limit(300)
+      );
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        if (d.id === record.id) continue;
+        const data = d.data() as Record<string, unknown>;
+        const recNo = typeof data.receiptNumber === 'string' ? data.receiptNumber : '';
+        if (recNo && normalizeBookingSyncKey(recNo) === targetSyncKey) {
+          const pubCode =
+            typeof data.publicInvoiceCode === 'string' ? data.publicInvoiceCode : undefined;
+          await deleteReconciliationAndPublicInvoiceDoc(d.id, pubCode).catch(() => {
+            // Best-effort duplicate cleanup
+          });
+        }
+      }
+    } catch {
+      // Ignore secondary sweep error
+    }
+  }
+
+  // CRITICAL 2-WAY SYNC: Delete matching record from Admin Portal Website Firebase (/bookings)
+  // so auto-sync NEVER resurrects the deleted record on page refresh!
+  const candidateCodes = Array.from(
+    new Set(
+      [
+        record.receiptNumber,
+        record.publicInvoiceCode,
+        ...getCandidateBookingCodes(record.receiptNumber),
+      ].filter((v): v is string => Boolean(v && v.trim()))
+    )
+  );
+
+  // Immediately register tombstone before awaiting so even a concurrent snapshot skips resurrection
+  markBookingDeletedTombstone(candidateCodes);
+
+  const webRes = await deleteBookingFromFirestore(candidateCodes, {
+    customerName: record.customerName,
+    tripDate: record.tripDate,
+    grandTotal: record.totalCustomer,
+  });
+
+  if (webRes.needsWebAdminAuth || !webRes.deletedFromCloud) {
+    // Queue for automatic deletion the moment Website Admin Firebase Auth connects
+    markBookingDeletedTombstone(candidateCodes, 'web');
+  }
+
+  if (targetSyncKey) {
+    clearPendingBillDelete(targetSyncKey);
+  }
+
+  return {
+    deletedFromBill: true,
+    deletedFromAdminPortal: webRes.deletedFromCloud,
+    needsWebAdminAuth: webRes.needsWebAdminAuth,
+  };
+}
+
+export interface DeleteBillByBookingResult {
+  deletedFromBill: boolean;
+  deletedCount: number;
+  needsBillAdminAuth: boolean;
+  error?: string;
+}
+
+/**
+ * Deletes any matching Admin Kwitansi (/reconciliations + /public_invoices) records
+ * corresponding to a booking deleted from Admin Portal (/bookings).
+ */
+export async function deleteBillRecordsByBookingCode(
+  booking: Pick<StoredBookingRecord, 'bookingCode' | 'fullName' | 'tripDate' | 'grandTotal'>
+): Promise<DeleteBillByBookingResult> {
+  const rawCode = (booking.bookingCode || '').trim();
+  const targetKey = normalizeBookingSyncKey(rawCode);
+  if (!targetKey) {
+    return { deletedFromBill: false, deletedCount: 0, needsBillAdminAuth: false };
+  }
+
+  // Register tombstone immediately so neither side re-creates it
+  markBookingDeletedTombstone([rawCode, targetKey]);
+
+  try {
+    if (!billAuth.currentUser && typeof billAuth.authStateReady === 'function') {
+      await billAuth.authStateReady();
+    }
+  } catch {
+    // ignore authStateReady error
+  }
+
+  if (!isAuthorizedBillAdmin(billAuth.currentUser)) {
+    markBookingDeletedTombstone([rawCode, targetKey], 'bill');
+    return {
+      deletedFromBill: false,
+      deletedCount: 0,
+      needsBillAdminAuth: true,
+    };
+  }
+
+  try {
+    const { user, emailVerified } = await ensureFreshBillAdminToken();
+    if (!emailVerified) {
+      markBookingDeletedTombstone([rawCode, targetKey], 'bill');
+      return {
+        deletedFromBill: false,
+        deletedCount: 0,
+        needsBillAdminAuth: true,
+      };
+    }
+
+    const q = query(
+      collection(billDb, 'reconciliations'),
+      where('ownerId', '==', user.uid),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+
+    const matchName = (booking.fullName || '').trim().toLowerCase();
+    const matchDate = (booking.tripDate || '').trim();
+    const matchTotal =
+      typeof booking.grandTotal === 'number' ? Math.round(booking.grandTotal) : null;
+
+    let deletedCount = 0;
+
+    for (const d of snap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const recNo = typeof data.receiptNumber === 'string' ? data.receiptNumber : '';
+      const pubCode = typeof data.publicInvoiceCode === 'string' ? data.publicInvoiceCode : '';
+      const recName = typeof data.customerName === 'string' ? data.customerName.trim().toLowerCase() : '';
+      const recDate = typeof data.tripDate === 'string' ? data.tripDate.trim() : '';
+      const recTotal = typeof data.totalCustomer === 'number' ? Math.round(data.totalCustomer) : null;
+
+      const matchedByKey =
+        (recNo && normalizeBookingSyncKey(recNo) === targetKey) ||
+        (pubCode && normalizeBookingSyncKey(pubCode) === targetKey);
+
+      const matchedByFallback =
+        !matchedByKey &&
+        Boolean(matchName) &&
+        Boolean(matchDate) &&
+        recName === matchName &&
+        recDate === matchDate &&
+        (matchTotal === null || recTotal === matchTotal);
+
+      if (matchedByKey || matchedByFallback) {
+        await deleteReconciliationAndPublicInvoiceDoc(d.id, pubCode || undefined);
+        deletedCount += 1;
+      }
+    }
+
+    clearPendingBillDelete(targetKey);
+    clearPendingBillDelete(rawCode);
+    return {
+      deletedFromBill: true,
+      deletedCount,
+      needsBillAdminAuth: false,
+    };
+  } catch (err: any) {
+    markBookingDeletedTombstone([rawCode, targetKey], 'bill');
+    return {
+      deletedFromBill: false,
+      deletedCount: 0,
+      needsBillAdminAuth: false,
+      error: err?.message || String(err),
+    };
+  }
+}
+
+/**
+ * Flushes any deletions queued from Admin Portal while Admin Kwitansi Firebase Auth was not yet connected.
+ */
+export async function flushPendingBillDeletes(): Promise<number> {
+  const pending = getPendingBillDeletes();
+  if (pending.length === 0) return 0;
+  if (!isAuthorizedBillAdmin(billAuth.currentUser)) return 0;
+
+  let totalDeleted = 0;
+  for (const key of pending) {
+    const res = await deleteBillRecordsByBookingCode({
+      bookingCode: key,
+      fullName: '',
+      tripDate: '',
+      grandTotal: 0,
+    });
+    if (res.deletedFromBill) {
+      totalDeleted += res.deletedCount;
+      clearPendingBillDelete(key);
+    }
+  }
+  return totalDeleted;
+}
+
+/**
+ * 2-way status sync when Admin Portal updates a booking's status (VERIFIED / DP_SUBMITTED / CANCELLED).
+ */
+export async function syncAdminBookingStatusToBill(
+  booking: StoredBookingRecord,
+  newStatus: 'WAITING_DP' | 'DP_SUBMITTED' | 'VERIFIED' | 'CANCELLED'
+): Promise<boolean> {
+  const targetKey = normalizeBookingSyncKey(booking.bookingCode);
+  if (!targetKey || isBookingDeletedTombstone(booking.bookingCode)) return false;
+
+  try {
+    if (!billAuth.currentUser && typeof billAuth.authStateReady === 'function') {
+      await billAuth.authStateReady();
+    }
+  } catch {
+    return false;
+  }
+
+  if (!isAuthorizedBillAdmin(billAuth.currentUser)) return false;
+
+  try {
+    const { user, emailVerified } = await ensureFreshBillAdminToken();
+    if (!emailVerified) return false;
+
+    const q = query(
+      collection(billDb, 'reconciliations'),
+      where('ownerId', '==', user.uid),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    const existingDoc = snap.docs.find((d) => {
+      const recNo = typeof d.data()?.receiptNumber === 'string' ? d.data().receiptNumber : '';
+      return recNo && normalizeBookingSyncKey(recNo) === targetKey;
+    });
+
+    if (newStatus === 'CANCELLED') {
+      if (existingDoc) {
+        const data = existingDoc.data() as Record<string, unknown>;
+        const pubCode = typeof data.publicInvoiceCode === 'string' ? data.publicInvoiceCode : '';
+        const batch = writeBatch(billDb);
+        batch.update(doc(billDb, 'reconciliations', existingDoc.id), {
+          bookingStatus: 'cancelled',
+          cancelPolicy: 'dp_forfeited',
+          updatedAt: serverTimestamp(),
+        });
+        if (pubCode) {
+          batch.update(doc(billDb, 'public_invoices', pubCode), {
+            bookingStatus: 'cancelled',
+            cancelPolicy: 'dp_forfeited',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit().catch(async () => {
+          await updateDoc(doc(billDb, 'reconciliations', existingDoc.id), {
+            bookingStatus: 'cancelled',
+            cancelPolicy: 'dp_forfeited',
+            updatedAt: serverTimestamp(),
+          });
+        });
+        return true;
+      }
+      return false;
+    }
+
+    if (newStatus === 'DP_SUBMITTED' || newStatus === 'VERIFIED') {
+      if (!existingDoc) {
+        await syncWebBookingToBill({ ...booking, status: newStatus });
+        return true;
+      }
+      // If previously cancelled in Kwitansi and restored in Admin Portal, reactivate it
+      if (existingDoc.data()?.bookingStatus === 'cancelled') {
+        await updateDoc(doc(billDb, 'reconciliations', existingDoc.id), {
+          bookingStatus: 'active',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return true;
+    }
+
+    return false;
+  } catch (err) {
+    console.warn('syncAdminBookingStatusToBill notice:', err);
+    return false;
   }
 }
 

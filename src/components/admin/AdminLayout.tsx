@@ -22,11 +22,16 @@ import {
 } from '../../services/adminAuthService';
 import {
   auth,
+  deleteBookingFromFirestore,
+  flushPendingWebDeletes,
   isWebBookingAdminUser,
   listenToBookingsRealtime,
   StoredBookingRecord,
   getAllBookingsFromFirestore,
 } from '../../services/firestoreBookingService';
+import { billAuth, isAuthorizedBillAdmin } from '../../services/billFirebase';
+import { flushPendingBillDeletes } from '../../services/billSyncService';
+import { isBookingDeletedTombstone } from '../../services/deletePasswordService';
 import { AdminDashboardTab } from './AdminDashboardTab';
 import { AdminBookingsTab } from './AdminBookingsTab';
 import { AdminEmailTab } from './AdminEmailTab';
@@ -65,23 +70,59 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       setIsFirebaseAuthReady(true);
       if (connected) {
         setConnectError(null);
-        getAllBookingsFromFirestore().then((data) => {
-          if (data && data.length > 0) setBookings(data);
-        });
+        void flushPendingWebDeletes().then(() =>
+          getAllBookingsFromFirestore().then((data) => {
+            setBookings(
+              (Array.isArray(data) ? data : []).filter(
+                (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+              )
+            );
+          })
+        );
       }
     });
     return () => unsubAuth();
+  }, []);
+
+  // Track Pembukuan/Kwitansi Firebase Auth session to flush any queued 2-way deletes
+  useEffect(() => {
+    const unsubBillAuth = onAuthStateChanged(billAuth, (billUser) => {
+      if (isAuthorizedBillAdmin(billUser)) {
+        void flushPendingBillDeletes();
+      }
+    });
+    return () => unsubBillAuth();
   }, []);
 
   // Attach realtime listener for bookings
   useEffect(() => {
     // Initial fetch (waits for authStateReady inside getAllBookingsFromFirestore)
     getAllBookingsFromFirestore().then((data) => {
-      if (data && data.length > 0) setBookings(data);
+      setBookings(
+        (Array.isArray(data) ? data : []).filter(
+          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+        )
+      );
     });
 
     const unsubscribe = listenToBookingsRealtime((updatedList) => {
-      setBookings(updatedList);
+      const deadOnes = updatedList.filter(
+        (b) => b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
+      );
+      if (deadOnes.length > 0) {
+        for (const dead of deadOnes) {
+          void deleteBookingFromFirestore(dead.bookingCode, {
+            customerName: dead.fullName,
+            tripDate: dead.tripDate,
+            grandTotal: dead.grandTotal,
+          });
+        }
+      }
+      setBookings(
+        updatedList.filter(
+          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+        )
+      );
     });
 
     return () => {
@@ -97,8 +138,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       if (!res.success) {
         setConnectError(res.error || 'Gagal menghubungkan akun Google Admin.');
       } else {
+        await flushPendingWebDeletes().catch(() => {});
         const refreshed = await getAllBookingsFromFirestore();
-        if (refreshed.length > 0) setBookings(refreshed);
+        setBookings(
+          (Array.isArray(refreshed) ? refreshed : []).filter(
+            (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+          )
+        );
       }
     } catch (err: any) {
       setConnectError(err?.message || 'Gagal menghubungkan akun Google Admin.');
@@ -394,7 +440,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <AdminBookingsTab
               bookings={bookings}
               onRefresh={() => {
-                getAllBookingsFromFirestore().then(data => setBookings(data));
+                void flushPendingWebDeletes().finally(() => {
+                  getAllBookingsFromFirestore().then((data) =>
+                    setBookings(
+                      (Array.isArray(data) ? data : []).filter(
+                        (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+                      )
+                    )
+                  );
+                });
               }}
               selectedBookingProp={selectedBookingForDetail}
               onClearSelectedProp={() => setSelectedBookingForDetail(null)}
