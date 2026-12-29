@@ -8,8 +8,10 @@ interface PicnicPricingSummaryProps {
   packageItem: PicnicPackage;
   paxCount: number;
   tripDate: string;
+  breakfastTime?: string;
   location?: PicnicLocation | null;
   decorationColor?: string;
+  selectedMenuLines?: string[];
   selectedAddons?: PicnicAddon[];
   birthdayDetails?: BirthdayDetails;
   pricing: PicnicPricingBreakdown;
@@ -22,8 +24,10 @@ export const PicnicPricingSummary: React.FC<PicnicPricingSummaryProps> = ({
   packageItem,
   paxCount,
   tripDate,
+  breakfastTime,
   location,
   decorationColor,
+  selectedMenuLines = [],
   selectedAddons = [],
   birthdayDetails,
   pricing,
@@ -44,11 +48,26 @@ export const PicnicPricingSummary: React.FC<PicnicPricingSummaryProps> = ({
         </h4>
         <div className="text-xs text-[#526273] mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>📅 {tripDate || (language === 'en' ? 'Select travel date' : language === 'zh' ? '选择出行日期' : 'Pilih tanggal trip')}</span>
+          {breakfastTime && <span>⏰ {breakfastTime.replace(':', '.')} WIB</span>}
           <span>👥 {paxCount} pax</span>
           <span>📍 {location ? location.name : (language === 'en' ? 'Select location' : language === 'zh' ? '选择场地' : 'Pilih lokasi')}</span>
           {decorationColor && <span className="font-bold text-[#0996F5]">🎨 {decorationColor}</span>}
         </div>
       </div>
+
+      {/* Selected Menu Breakdown */}
+      {selectedMenuLines.length > 0 && (
+        <div className="p-3 bg-[#F4FAFF] rounded-xl border border-[#DCEAF5] space-y-1">
+          <div className="text-[10px] font-black text-[#0996F5] uppercase tracking-wider">
+            {language === 'en' ? 'Selected Food & Drinks' : language === 'zh' ? '已选餐品与饮品' : 'Pilihan Menu Makanan & Minuman'}
+          </div>
+          {selectedMenuLines.map((line, idx) => (
+            <div key={idx} className="text-[11px] text-[#0B1220] leading-snug">
+              • {line}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Breakdown Lines */}
       <div className="space-y-2 text-xs">

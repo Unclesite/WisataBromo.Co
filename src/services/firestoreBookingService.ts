@@ -141,9 +141,12 @@ export interface BookingPayload {
   packagePrice?: number;
   locationId?: string;
   locationName?: string;
+  decorationColor?: string;
+  breakfastTime?: string;
   selectedMenuGroups?: Record<string, string>;
   selectedMenus?: Record<string, any>;
   selectedMenuItems?: string[];
+  includedMenus?: Array<{ sectionTitle: string; items: string[] }>;
   addons?: any[];
   birthdayDetails?: any;
   packageSubtotal?: number;
@@ -385,7 +388,10 @@ export function sanitizeForFirestore<T = any>(val: T): T {
 /**
  * Save booking document directly to Firestore collection 'bookings'
  */
-export const saveBookingToFirestore = async (record: StoredBookingRecord): Promise<{ success: boolean; id: string; error?: string }> => {
+export const saveBookingToFirestore = async (
+  record: StoredBookingRecord,
+  options?: { skipEmail?: boolean }
+): Promise<{ success: boolean; id: string; error?: string }> => {
   // Always update local cache for resilience
   saveBookingToLocalDb(record);
 
@@ -438,9 +444,11 @@ export const saveBookingToFirestore = async (record: StoredBookingRecord): Promi
     if (record.locationId) rawCleanRecord.locationId = record.locationId;
     if (record.locationName) rawCleanRecord.locationName = record.locationName;
     if (record.decorationColor) rawCleanRecord.decorationColor = record.decorationColor;
+    if (record.breakfastTime) rawCleanRecord.breakfastTime = record.breakfastTime;
     if (record.selectedMenuGroups) rawCleanRecord.selectedMenuGroups = record.selectedMenuGroups;
     if (record.selectedMenus) rawCleanRecord.selectedMenus = record.selectedMenus;
     if (record.selectedMenuItems) rawCleanRecord.selectedMenuItems = record.selectedMenuItems;
+    if (record.includedMenus) rawCleanRecord.includedMenus = record.includedMenus;
     if (record.addons) rawCleanRecord.addons = record.addons;
     if (record.birthdayDetails) rawCleanRecord.birthdayDetails = record.birthdayDetails;
     if (typeof record.packageSubtotal === 'number') rawCleanRecord.packageSubtotal = record.packageSubtotal;
@@ -451,10 +459,12 @@ export const saveBookingToFirestore = async (record: StoredBookingRecord): Promi
     // Deep sanitize to guarantee absolutely NO undefined value reaches Firestore
     const cleanRecord = sanitizeForFirestore(rawCleanRecord);
 
-    // Guarantee immediate email notification dispatch to admin & customer
-    triggerBookingEmailNotification(cleanRecord as any).catch(err => {
-      console.warn('Booking email dispatch notice:', err);
-    });
+    // Guarantee immediate email notification dispatch to admin & customer unless caller triggers it directly
+    if (!options?.skipEmail) {
+      triggerBookingEmailNotification(cleanRecord as any).catch(err => {
+        console.warn('Booking email dispatch notice:', err);
+      });
+    }
 
     const docRef = doc(db, 'bookings', record.bookingCode);
     await setDoc(docRef, cleanRecord, { merge: true });

@@ -47,7 +47,13 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import topLogoImg from '../assets/images/wisatabromo-top-logo.png';
 import whiteLogoImg from '../assets/images/wisatabromo-footer-logo.png';
 import { TOUR_PACKAGES } from '../data/packagesData';
-import { PICNIC_PACKAGES, PICNIC_LOCATIONS } from '../data/picnicData';
+import { PICNIC_PACKAGES, PICNIC_LOCATIONS, PICNIC_DECORATION_OPTIONS } from '../data/picnicData';
+import { calculatePicnicSurcharge } from '../utils/picnicPricingEngine';
+import {
+  PICNIC_BREAKFAST_TIMES,
+  encodePicnicNotesTag,
+  normalizePicnicLocationLabel,
+} from '../utils/picnicMenuHelpers';
 import {
   calculateBromoTripSchedule,
   checkIsHighSeason,
@@ -161,6 +167,12 @@ interface CalculatorState {
   openTripIncludeDoc: boolean;
   longJeepPickupExtra: 'none' | 'malang' | 'batu';
   picnicLocationId: string;
+  picnicDecorationColor: string;
+  picnicBreakfastTime: string;
+  picnicMenuMakanan: string;
+  picnicMenuSnack: string;
+  picnicMenuDessert: string;
+  picnicMenuMinuman: string;
   // Add-ons: 1. Drone, 2. Fotografer Foto Video, 3. Piknik
   addonDroneEnabled: boolean;
   addonDroneQty: number;
@@ -250,6 +262,17 @@ function buildCalculatedItems(
       unitPrice: picnicPkg.pricePerPax,
       source: 'package',
     });
+
+    const surchargeFee = calculatePicnicSurcharge(pax);
+    if (surchargeFee > 0) {
+      items.push({
+        id: 'calc-picnic-surcharge',
+        description: `Penyesuaian Kuota Minimum Operasional Piknik (${pax} Pax)`,
+        qty: 1,
+        unitPrice: surchargeFee,
+        source: 'package',
+      });
+    }
 
     const loc = PICNIC_LOCATIONS.find((l) => l.id === calc.picnicLocationId);
     const locFee = loc?.transportFee ?? 0;
@@ -508,6 +531,12 @@ function createInitialCalculator(): CalculatorState {
     openTripIncludeDoc: true,
     longJeepPickupExtra: 'none',
     picnicLocationId: 'view-bromo',
+    picnicDecorationColor: 'Coklat Putih',
+    picnicBreakfastTime: '07:00',
+    picnicMenuMakanan: '',
+    picnicMenuSnack: '',
+    picnicMenuDessert: '',
+    picnicMenuMinuman: '',
     addonDroneEnabled: false,
     addonDroneQty: 1,
     addonPhotographerEnabled: false,
@@ -1914,21 +1943,45 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       const packageTitle =
         calcState.customPackageTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey);
       const totalPax = Math.max(1, (Number(calcState.paxCount) || 1) + (Number(calcState.wnaCount) || 0));
+      const matchedPicnicPkg = isPicnicMainSelected
+        ? PICNIC_PACKAGES.find((p) => p.id === calcState.selectedPackageKey.replace('picnic:', ''))
+        : undefined;
+      const picnicEncodedNotes = isPicnicMainSelected
+        ? encodePicnicNotesTag(
+            {
+              paket: matchedPicnicPkg?.name || packageTitle,
+              makanan: calcState.picnicMenuMakanan.trim(),
+              snack: calcState.picnicMenuSnack.trim(),
+              dessert: calcState.picnicMenuDessert.trim(),
+              minuman: calcState.picnicMenuMinuman.trim(),
+              decor: calcState.picnicDecorationColor || 'Coklat Putih',
+              lokasi: normalizePicnicLocationLabel(
+                PICNIC_LOCATIONS.find((l) => l.id === calcState.picnicLocationId)?.name || formData.pickupLocation
+              ),
+              jam: calcState.picnicBreakfastTime || '07:00',
+            },
+            formData.notes
+          )
+        : formData.notes;
+
       const result = await saveKwitansiToBill({
         formData: {
           ...formData,
+          notes: picnicEncodedNotes,
           departureScheduleText: departureScheduleDisplay,
         },
         packageTitle,
         packageId: calcState.selectedPackageKey,
-        startCity: resolvedCalcStartCity,
+        startCity: isPicnicMainSelected ? 'piknik' : resolvedCalcStartCity,
         pickupAreaExtra: calcState.longJeepPickupExtra,
         paxCount: totalPax,
         vendorName,
         vendorMode,
         vendorLumpSum,
         paymentSchemeOverride: paymentSchemeChoice === 'auto' ? undefined : paymentSchemeChoice,
-        tripTimeOverride: effectiveTripTime || undefined,
+        tripTimeOverride: isPicnicMainSelected
+          ? calcState.picnicBreakfastTime || '07:00'
+          : effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
         existingVendorFileNames:
@@ -2043,22 +2096,46 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         calcState.customPackageTitle.trim() || getDefaultPackageTitle(calcState.selectedPackageKey);
       const totalPax = Math.max(1, (Number(calcState.paxCount) || 1) + (Number(calcState.wnaCount) || 0));
 
+      const matchedPicnicPkgCal = isPicnicMainSelected
+        ? PICNIC_PACKAGES.find((p) => p.id === calcState.selectedPackageKey.replace('picnic:', ''))
+        : undefined;
+      const picnicEncodedNotesCal = isPicnicMainSelected
+        ? encodePicnicNotesTag(
+            {
+              paket: matchedPicnicPkgCal?.name || packageTitle,
+              makanan: calcState.picnicMenuMakanan.trim(),
+              snack: calcState.picnicMenuSnack.trim(),
+              dessert: calcState.picnicMenuDessert.trim(),
+              minuman: calcState.picnicMenuMinuman.trim(),
+              decor: calcState.picnicDecorationColor || 'Coklat Putih',
+              lokasi: normalizePicnicLocationLabel(
+                PICNIC_LOCATIONS.find((l) => l.id === calcState.picnicLocationId)?.name || formData.pickupLocation
+              ),
+              jam: calcState.picnicBreakfastTime || '07:00',
+            },
+            formData.notes
+          )
+        : formData.notes;
+
       // Save to Pembukuan first so Kwitansi, Pembukuan, Link Publik & Google Calendar are 100% integral
       const saved = await saveKwitansiToBill({
         formData: {
           ...formData,
+          notes: picnicEncodedNotesCal,
           departureScheduleText: departureScheduleDisplay,
         },
         packageTitle,
         packageId: calcState.selectedPackageKey,
-        startCity: resolvedCalcStartCity,
+        startCity: isPicnicMainSelected ? 'piknik' : resolvedCalcStartCity,
         pickupAreaExtra: calcState.longJeepPickupExtra,
         paxCount: totalPax,
         vendorName,
         vendorMode,
         vendorLumpSum,
         paymentSchemeOverride: paymentSchemeChoice === 'auto' ? undefined : paymentSchemeChoice,
-        tripTimeOverride: effectiveTripTime || undefined,
+        tripTimeOverride: isPicnicMainSelected
+          ? calcState.picnicBreakfastTime || '07:00'
+          : effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
         existingVendorFileNames:
@@ -3596,24 +3673,127 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
                 </div>
               )}
 
-              {/* Conditional options: Main Picnic Spot Location */}
+              {/* Conditional options: Main Picnic Spot Location, Tema Decor, Jam Breakfast & Menu */}
               {isPicnicMainSelected && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Spot Lokasi Piknik</label>
-                  <select
-                    value={calcState.picnicLocationId}
-                    onChange={(e) =>
-                      applyCalculatorUpdate((prev) => ({ ...prev, picnicLocationId: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-slate-900"
-                  >
-                    {PICNIC_LOCATIONS.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.id === 'widodaren' ? 'View Widodaren' : loc.name} (+{formatRupiah(loc.transportFee ?? 0)})
-                      </option>
-                    ))}
-                    <option value="none">Tanpa Biaya Tambahan Lokasi (Rp 0)</option>
-                  </select>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-3">
+                  <div className="text-xs font-bold text-emerald-900">
+                    Detail Order Piknik (Otomatis masuk ke Format WA Vendor Piknik)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Spot Lokasi Piknik</label>
+                      <select
+                        value={calcState.picnicLocationId}
+                        onChange={(e) =>
+                          applyCalculatorUpdate((prev) => ({ ...prev, picnicLocationId: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {PICNIC_LOCATIONS.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.id === 'widodaren' ? 'Widodaren' : loc.name} (+{formatRupiah(loc.transportFee ?? 0)})
+                          </option>
+                        ))}
+                        <option value="none">Tanpa Biaya Lokasi (Rp 0)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Tema Dekorasi</label>
+                      <select
+                        value={calcState.picnicDecorationColor}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicDecorationColor: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {PICNIC_DECORATION_OPTIONS.map((dec) => (
+                          <option key={dec.id} value={dec.name}>
+                            {dec.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Jam Breakfast</label>
+                      <select
+                        value={calcState.picnicBreakfastTime}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicBreakfastTime: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {PICNIC_BREAKFAST_TIMES.map((tOpt) => (
+                          <option key={tOpt} value={tOpt}>
+                            Jam {tOpt.replace(':', '.')} WIB
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Pilihan Makanan &amp; Jumlah
+                      </label>
+                      <input
+                        type="text"
+                        value={calcState.picnicMenuMakanan}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicMenuMakanan: e.target.value }))
+                        }
+                        placeholder="Contoh: 2x Nasi Rawon, 2x Nasi Goreng"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Pilihan Minuman &amp; Jumlah
+                      </label>
+                      <input
+                        type="text"
+                        value={calcState.picnicMenuMinuman}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicMenuMinuman: e.target.value }))
+                        }
+                        placeholder="Contoh: 2x Kopi, 2x Jahe"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Pilihan Snack &amp; Jumlah (Jika paket ada snack)
+                      </label>
+                      <input
+                        type="text"
+                        value={calcState.picnicMenuSnack}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicMenuSnack: e.target.value }))
+                        }
+                        placeholder="Contoh: 2x Dimsum, 2x Kentang Goreng"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Pilihan Dessert &amp; Jumlah (Opsional / Paket 3)
+                      </label>
+                      <input
+                        type="text"
+                        value={calcState.picnicMenuDessert}
+                        onChange={(e) =>
+                          setCalcState((prev) => ({ ...prev, picnicMenuDessert: e.target.value }))
+                        }
+                        placeholder="Contoh: 2x Brownies, 2x Buah Potong"
+                        className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 

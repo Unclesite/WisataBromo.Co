@@ -26,6 +26,14 @@ export function formatRupiah(value: number): string {
   }).format(value || 0);
 }
 
+export function calculatePicnicSurcharge(paxCount: number): number {
+  const safePax = Math.max(1, Math.round(paxCount || 1));
+  if (safePax === 1) return 150000;
+  if (safePax === 2) return 100000;
+  if (safePax === 3) return 50000;
+  return 0;
+}
+
 export function calculatePicnicPricing({
   packageItem,
   paxCount,
@@ -37,14 +45,7 @@ export function calculatePicnicPricing({
   const packageSubtotal = packagePrice * safePax;
 
   // Surcharge adjustment for small groups (below 4 pax)
-  let surcharge = 0;
-  if (safePax === 1) {
-    surcharge = 150000;
-  } else if (safePax === 2) {
-    surcharge = 100000;
-  } else if (safePax === 3) {
-    surcharge = 50000;
-  }
+  const surcharge = calculatePicnicSurcharge(safePax);
 
   // Location fee / transport surcharge if applicable
   const locationFee = Number(location?.price ?? location?.transportFee ?? 0);

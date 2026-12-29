@@ -34,6 +34,11 @@ import {
   updateBookingInFirestore,
 } from '../../services/firestoreBookingService';
 import {
+  extractPicnicCategoriesFromBooking,
+  formatPicnicBreakfastTime,
+  normalizePicnicLocationLabel,
+} from '../../utils/picnicMenuHelpers';
+import {
   deleteBillRecordsByBookingCode,
   syncAdminBookingStatusToBill,
 } from '../../services/billSyncService';
@@ -776,6 +781,63 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
                           )}
                         </div>
                       </div>
+
+                      {(() => {
+                        const isPicnicDetail =
+                          activeDetail.bookingType === 'PICNIC' ||
+                          String(activeDetail.bookingCode || '').toUpperCase().includes('PICNIC') ||
+                          String(activeDetail.packageTitle || '').toLowerCase().includes('picnic') ||
+                          String(activeDetail.packageTitle || '').toLowerCase().includes('piknik');
+                        if (!isPicnicDetail) return null;
+                        const picnicInfo = extractPicnicCategoriesFromBooking(activeDetail);
+                        const jamBreakfast = formatPicnicBreakfastTime(
+                          activeDetail.breakfastTime || activeDetail.pickupTime
+                        );
+                        const lokasiPicnic = normalizePicnicLocationLabel(
+                          activeDetail.locationName || activeDetail.pickupAddress
+                        );
+                        return (
+                          <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 sm:col-span-2 space-y-2">
+                            <div className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+                              Detail Menu &amp; Setup Piknik Bromo
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                              <div className="bg-white/80 rounded-lg p-2 border border-emerald-100">
+                                <span className="text-[10px] text-slate-500 block">Lokasi Spot</span>
+                                <span className="font-bold text-slate-900">{lokasiPicnic}</span>
+                              </div>
+                              <div className="bg-white/80 rounded-lg p-2 border border-emerald-100">
+                                <span className="text-[10px] text-slate-500 block">Tema Dekorasi</span>
+                                <span className="font-bold text-slate-900">{activeDetail.decorationColor || 'Coklat Putih'}</span>
+                              </div>
+                              <div className="bg-white/80 rounded-lg p-2 border border-emerald-100">
+                                <span className="text-[10px] text-slate-500 block">Jam Breakfast</span>
+                                <span className="font-bold text-slate-900">{jamBreakfast} WIB</span>
+                              </div>
+                            </div>
+                            <div className="space-y-1 text-xs text-slate-800 pt-1">
+                              {picnicInfo.makanan && (
+                                <div><strong className="text-emerald-900">• Makanan:</strong> {picnicInfo.makanan}</div>
+                              )}
+                              {picnicInfo.snack && (
+                                <div><strong className="text-emerald-900">• Snack:</strong> {picnicInfo.snack}</div>
+                              )}
+                              {picnicInfo.dessert && (
+                                <div><strong className="text-emerald-900">• Dessert:</strong> {picnicInfo.dessert}</div>
+                              )}
+                              {picnicInfo.minuman && (
+                                <div><strong className="text-emerald-900">• Minuman:</strong> {picnicInfo.minuman}</div>
+                              )}
+                              {Array.isArray(activeDetail.addons) && activeDetail.addons.length > 0 && (
+                                <div>
+                                  <strong className="text-emerald-900">• Add-on:</strong>{' '}
+                                  {activeDetail.addons.map((a: any) => a.name || a.id).filter(Boolean).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {activeDetail.specialNotes && (
                         <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200/60 sm:col-span-2">

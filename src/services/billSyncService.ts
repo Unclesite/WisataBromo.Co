@@ -55,6 +55,14 @@ import {
   parseFlexibleTimestampMs,
   resolveEffectiveBookingTimestampMs,
 } from './deletePasswordService';
+import {
+  encodePicnicNotesTag,
+  extractPicnicCategoriesFromBooking,
+  findPicnicPackageByBooking,
+  formatPicnicBreakfastTime,
+  normalizePicnicLocationLabel,
+  parsePicnicNotesTag,
+} from '../utils/picnicMenuHelpers';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
 export type BillBookingStatus = 'active' | 'rescheduled' | 'cancelled';
@@ -721,7 +729,112 @@ function extractCustomInvoiceNote(rawNote?: string | null): string {
   return filteredParts.join(' · ').trim();
 }
 
+export function isPicnicReconciliationRecord(
+  record: Pick<BillReconciliationRecord, 'title' | 'receiptNumber' | 'tripOrigin' | 'notes'>
+): boolean {
+  const combined = `${record.title || ''} ${record.receiptNumber || ''} ${record.tripOrigin || ''} ${record.notes || ''}`.toLowerCase();
+  return (
+    combined.includes('[piknik]') ||
+    combined.includes('picnic') ||
+    combined.includes('piknik')
+  );
+}
+
 export function buildVendorBriefingMessage(record: BillReconciliationRecord): string {
+  // Dedicated Vendor WA format for Bromo Picnic Experience orders
+  if (isPicnicReconciliationRecord(record)) {
+    const parsedMeta = parsePicnicNotesTag(record.notes);
+    const matchedPkg = findPicnicPackageByBooking({
+      packageName: parsedMeta.paket,
+      packageTitle: record.title,
+    });
+
+    const cleanCustomerName = (record.customerName || '-').trim();
+    const isoTripDate = normalizeIsoDateOrEmpty(record.tripDate);
+    const tanggalText = formatPaidOffDateLabel(isoTripDate) || record.tripDate || '-';
+    const paxCount = Math.max(1, Math.round(Number(record.paxCount) || 1));
+
+    const paketName =
+      parsedMeta.paket ||
+      matchedPkg?.name ||
+      (record.title || '')
+        .replace(/^bromo\s+picnic\s+experience\s*[—:-]?\s*/i, '')
+        .replace(/^picnic\s+experience\s*[—:-]?\s*/i, '')
+        .replace(new RegExp(`\\s*-\\s*${cleanCustomerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '')
+        .trim() ||
+      'Paket Piknik';
+
+    // Fill fixed menu items from matchedPkg if not explicitly present in notes
+    let makananText = parsedMeta.makanan || '';
+    let snackText = parsedMeta.snack || '';
+    let dessertText = parsedMeta.dessert || '';
+    const minumanText = parsedMeta.minuman || '';
+
+    if (matchedPkg?.includedSections && matchedPkg.includedSections.length > 0) {
+      matchedPkg.includedSections.forEach((sec) => {
+        const tLower = (sec.sectionTitle || sec.title || '').toLowerCase();
+        const joined = sec.items.join(', ');
+        if (!joined) return;
+        if (tLower.includes('snack')) {
+          if (!snackText) snackText = joined;
+        } else if (tLower.includes('dessert')) {
+          if (!dessertText) dessertText = joined;
+        } else {
+          if (!makananText) makananText = joined;
+        }
+      });
+    }
+
+    const hasSnackInPkg =
+      Boolean(snackText) ||
+      Boolean(
+        matchedPkg?.selectionGroups?.some((g) => g.category === 'snack') ||
+          matchedPkg?.includedSections?.some((s) => (s.sectionTitle || s.title || '').toLowerCase().includes('snack'))
+      );
+
+    const decorText = parsedMeta.decor || 'Coklat Putih';
+    const lokasiText = normalizePicnicLocationLabel(parsedMeta.lokasi || record.tripOrigin);
+
+    // Resolve Jam Breakfast (avoid default night sunrise pickup time like 23:00 on legacy records)
+    const rawTimeCandidate = parsedMeta.jam || record.tripTime || '';
+    const normalizedTime = normalizeTripTimeHHMM(rawTimeCandidate, '');
+    const hourNum = normalizedTime ? parseInt(normalizedTime.split(':')[0], 10) : NaN;
+    const jamBreakfastText =
+      parsedMeta.jam
+        ? formatPicnicBreakfastTime(parsedMeta.jam)
+        : Number.isFinite(hourNum) && hourNum >= 5 && hourNum <= 15
+        ? formatPicnicBreakfastTime(normalizedTime)
+        : '07.00';
+
+    const picnicLines: string[] = [
+      'Format Order Piknik',
+      '',
+      `Nama peserta : ${cleanCustomerName}`,
+      'Nama travel agent : wisatabromo.co',
+      '(Untuk ditulis di papan decor)',
+      `Tanggal : ${tanggalText}`,
+      `Jumlah pesanan : ${paxCount} Pax`,
+      `Paket : ${paketName}`,
+      'Pilihan Menu :',
+      `• Makanan : ${makananText || '-'}`,
+    ];
+
+    if (hasSnackInPkg) {
+      picnicLines.push(`• Snack : ${snackText || '-'}`);
+    }
+    if (dessertText) {
+      picnicLines.push(`• Dessert : ${dessertText}`);
+    }
+    picnicLines.push(`• Minuman : ${minumanText || '-'}`);
+    picnicLines.push(`Tema Decor : ${decorText}`);
+    picnicLines.push(`Lokasi : ${lokasiText}`);
+    picnicLines.push(`Jam Breakfast : ${jamBreakfastText}`);
+    picnicLines.push('Jml Driver Jeep & Guide (free makan) : -');
+    picnicLines.push('NOTE : ');
+
+    return picnicLines.join('\n');
+  }
+
   const { pelunasanLapangan, isFullTransferToUs } = computeVendorSettlementNumbers(record);
   const isPaidOff = Boolean(record.customerPaidOff) || isFullTransferToUs || pelunasanLapangan <= 0;
 
@@ -1267,19 +1380,45 @@ export async function syncWebBookingToBill(
   const isPaidOff = totalAmount > 0 && dpAmount >= totalAmount;
   const paxCount = Math.max(1, Math.round(Number(booking.paxCount) || 1));
   const wnaCount = Math.max(0, Math.round(Number(booking.wnaCount) || 0));
+  const isPicnicBooking =
+    booking.bookingType === 'PICNIC' ||
+    String(booking.bookingCode || '').toUpperCase().includes('PICNIC') ||
+    String(booking.packageTitle || '').toLowerCase().includes('picnic') ||
+    String(booking.packageTitle || '').toLowerCase().includes('piknik');
+
   const docTag = booking.includeDocumentation ? 'Dokumentasi: Ya' : 'Dokumentasi: Tidak';
   const wnaTag = wnaCount > 0 ? `WNA: ${wnaCount} pax` : 'WNI';
-  const extraParts = [
-    booking.specialNotes?.trim() || '',
-    docTag,
-    wnaTag,
-    booking.includeDrone ? 'Add-on Drone' : '',
-    booking.paymentProofName ? `Bukti TF: ${booking.paymentProofName}` : '',
-  ].filter(Boolean);
+
+  let resolvedNotes = '';
+  if (isPicnicBooking) {
+    const extracted = extractPicnicCategoriesFromBooking(booking);
+    resolvedNotes = encodePicnicNotesTag(
+      {
+        paket: extracted.packageName,
+        makanan: extracted.makanan,
+        snack: extracted.snack,
+        dessert: extracted.dessert,
+        minuman: extracted.minuman,
+        decor: booking.decorationColor || 'Coklat Putih',
+        lokasi: booking.locationName || booking.pickupAddress || 'View Bromo',
+        jam: booking.breakfastTime || booking.pickupTime || '07:00',
+      },
+      booking.specialNotes?.trim() || ''
+    );
+  } else {
+    const extraParts = [
+      booking.specialNotes?.trim() || '',
+      docTag,
+      wnaTag,
+      booking.includeDrone ? 'Add-on Drone' : '',
+      booking.paymentProofName ? `Bukti TF: ${booking.paymentProofName}` : '',
+    ].filter(Boolean);
+    resolvedNotes = extraParts.join(' · ').slice(0, 500);
+  }
 
   const packageTitle =
     (booking.packageTitle || booking.packageName || 'Paket Wisata Bromo').trim() +
-    (isPanorama ? ' (Panorama)' : '');
+    (isPanorama && !isPicnicBooking ? ' (Panorama)' : '');
 
   const voucherDiscount = Math.max(0, Math.round(Number(booking.voucherDiscount) || 0));
   const itemPrice = totalAmount + voucherDiscount;
@@ -1303,8 +1442,9 @@ export async function syncWebBookingToBill(
     customerEmail: (booking.email || '').trim(),
     tripDateType: isPanorama ? 'panorama' : 'sunrise',
     tripDate: normalizeIsoDateOrEmpty(booking.tripDate) || getTodayIsoDate(),
-    pickupLocation:
-      (booking.pickupAddress || booking.locationName || booking.startCity || 'Kota Malang').trim(),
+    pickupLocation: isPicnicBooking
+      ? `Lokasi Piknik: ${normalizePicnicLocationLabel(booking.locationName || booking.pickupAddress)}`
+      : (booking.pickupAddress || booking.locationName || booking.startCity || 'Kota Malang').trim(),
     items,
     discount: voucherDiscount,
     useManualTotal: false,
@@ -1317,7 +1457,7 @@ export async function syncWebBookingToBill(
         : booking.paymentMethod === 'ovo'
         ? 'E-Wallet OVO (08113212318 a/n Achmad J)'
         : 'Transfer Bank BCA (5200888415 a/n PT Global Travel Healing)',
-    notes: extraParts.join(' · ').slice(0, 500),
+    notes: resolvedNotes,
     adminKey: 'achmad',
     issuerName: 'Admin Achmad',
     issuerTitle: 'WisataBromo.co',
@@ -1328,9 +1468,13 @@ export async function syncWebBookingToBill(
     formData,
     packageTitle,
     packageId: booking.packageId,
-    startCity: booking.startCity || getCityKeyFromOrigin(booking.pickupAddress, packageTitle),
+    startCity: isPicnicBooking
+      ? 'piknik'
+      : booking.startCity || getCityKeyFromOrigin(booking.pickupAddress, packageTitle),
     paxCount: paxCount + wnaCount,
-    tripTimeOverride: booking.pickupTime || undefined,
+    tripTimeOverride: isPicnicBooking
+      ? booking.breakfastTime || booking.pickupTime || '07:00'
+      : booking.pickupTime || undefined,
     paymentSchemeOverride: isPaidOff ? 'full_to_us' : 'dp_onsite',
     originalCreatedAtIso: booking.createdAt,
   });

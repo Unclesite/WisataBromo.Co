@@ -533,50 +533,160 @@ const handleBookingEmail = async (req, res) => {
 
     // Process Picnic Menu & Customization details if present
     let picnicMenuHtml = '';
-    const isPicnic = booking.bookingType === 'PICNIC' || String(booking.packageTitle || '').toLowerCase().includes('picnic');
-    const hasMenuItems = (Array.isArray(booking.selectedMenuItems) && booking.selectedMenuItems.length > 0) || (booking.selectedMenus && Object.keys(booking.selectedMenus).length > 0);
-    
+    const isPicnic =
+      booking.bookingType === 'PICNIC' ||
+      String(booking.packageTitle || '').toLowerCase().includes('picnic') ||
+      String(booking.packageTitle || '').toLowerCase().includes('piknik');
+    const hasMenuItems =
+      (Array.isArray(booking.selectedMenuItems) && booking.selectedMenuItems.length > 0) ||
+      (booking.selectedMenus && typeof booking.selectedMenus === 'object' && Object.keys(booking.selectedMenus).length > 0) ||
+      (booking.selectedMenuGroups && typeof booking.selectedMenuGroups === 'object' && Object.keys(booking.selectedMenuGroups).length > 0) ||
+      (Array.isArray(booking.includedMenus) && booking.includedMenus.length > 0);
+
     if (isPicnic || hasMenuItems || booking.locationName) {
-      let menuItemsRows = '';
-      if (Array.isArray(booking.selectedMenuItems) && booking.selectedMenuItems.length > 0) {
-        menuItemsRows = booking.selectedMenuItems.map((item) => `<li style="margin-bottom: 5px; color: #0f172a; font-weight: 600;">${escapeHtml(item)}</li>`).join('');
-      } else if (booking.selectedMenus && typeof booking.selectedMenus === 'object') {
-        const lines = [];
-        Object.entries(booking.selectedMenus).forEach(([cat, items]) => {
+      const catBuckets = {
+        makanan: [],
+        snack: [],
+        dessert: [],
+        minuman: [],
+        lainnya: [],
+      };
+      const normalizeCat = (raw) => {
+        const lower = String(raw || '').toLowerCase().trim();
+        if (lower.startsWith('makanan') || lower.includes('main')) return 'makanan';
+        if (lower.startsWith('snack')) return 'snack';
+        if (lower.startsWith('dessert')) return 'dessert';
+        if (lower.startsWith('minuman') || lower.includes('drink')) return 'minuman';
+        return 'lainnya';
+      };
+
+      // 1. Primary: structured selectedMenus (preserves exact quantities per item and merges snack-1 + snack-2)
+      if (booking.selectedMenus && typeof booking.selectedMenus === 'object') {
+        Object.entries(booking.selectedMenus).forEach(([rawCat, items]) => {
+          const cat = normalizeCat(rawCat);
           if (Array.isArray(items)) {
-            const catSummary = items.map((i) => `${i.quantity || 1}x ${i.name || i}`).join(', ');
-            lines.push(`<strong>${escapeHtml(cat.toUpperCase())}:</strong> ${escapeHtml(catSummary)}`);
+            items.forEach((it) => {
+              if (typeof it === 'string' && it.trim()) {
+                catBuckets[cat].push(it.trim());
+              } else if (it && typeof it === 'object') {
+                const label = String(it.itemName || it.name || '').trim();
+                const qty = Math.round(Number(it.quantity) || 0);
+                if (label) {
+                  catBuckets[cat].push(qty > 0 ? `${qty}x ${label}` : label);
+                }
+              }
+            });
           }
         });
-        menuItemsRows = lines.map(line => `<li style="margin-bottom: 5px; color: #0f172a;">${line}</li>`).join('');
       }
+
+      // 2. Legacy selectedMenuGroups (single selection per group)
+      if (booking.selectedMenuGroups && typeof booking.selectedMenuGroups === 'object') {
+        const paxFallback = Math.max(1, Math.round(Number(booking.paxCount) || 1));
+        Object.entries(booking.selectedMenuGroups).forEach(([groupId, itemName]) => {
+          const cleanName = String(itemName || '').trim();
+          if (!cleanName) return;
+          const cat = normalizeCat(groupId);
+          if (catBuckets[cat].length === 0) {
+            catBuckets[cat].push(`${paxFallback}x ${cleanName}`);
+          }
+        });
+      }
+
+      // 3. Fixed included sections (BBQ, BBQ+Suki, Ngemie, Ultimate)
+      if (Array.isArray(booking.includedMenus) && booking.includedMenus.length > 0) {
+        booking.includedMenus.forEach((sec) => {
+          const titleLower = String(sec?.sectionTitle || '').toLowerCase();
+          const secItems = Array.isArray(sec?.items) ? sec.items.filter(Boolean) : [];
+          if (secItems.length === 0) return;
+          const joined = secItems.join(', ');
+          if (titleLower.includes('snack')) {
+            if (catBuckets.snack.length === 0) catBuckets.snack.push(joined);
+          } else if (titleLower.includes('dessert')) {
+            if (catBuckets.dessert.length === 0) catBuckets.dessert.push(joined);
+          } else {
+            if (catBuckets.makanan.length === 0) catBuckets.makanan.push(joined);
+          }
+        });
+      }
+
+      // 4. Fallback: flat selectedMenuItems if structured buckets are still empty
+      const hasAnyBucket = Object.values(catBuckets).some((arr) => arr.length > 0);
+      if (!hasAnyBucket && Array.isArray(booking.selectedMenuItems) && booking.selectedMenuItems.length > 0) {
+        booking.selectedMenuItems.forEach((raw) => {
+          const str = String(raw || '').trim();
+          if (!str) return;
+          const match = str.match(/^(makanan|snack|dessert|minuman)\s*:\s*(.+)$/i);
+          if (match) {
+            catBuckets[normalizeCat(match[1])].push(match[2].trim());
+          } else {
+            catBuckets.lainnya.push(str);
+          }
+        });
+      }
+
+      const orderedCategories = [
+        { key: 'makanan', label: 'Makanan' },
+        { key: 'snack', label: 'Snack' },
+        { key: 'dessert', label: 'Dessert' },
+        { key: 'minuman', label: 'Minuman' },
+        { key: 'lainnya', label: 'Menu Lainnya' },
+      ];
+
+      const menuItemsRows = orderedCategories
+        .filter(({ key }) => catBuckets[key].length > 0)
+        .map(({ key, label }) => {
+          const val = catBuckets[key].join(', ');
+          return `<li style="margin-bottom: 6px; color: #0f172a; line-height: 1.5;"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(val)}</li>`;
+        })
+        .join('');
 
       let addonsRows = '';
       if (Array.isArray(booking.addons) && booking.addons.length > 0) {
         addonsRows = booking.addons.map((a) => {
           let str = escapeHtml(a.name || a.id || '');
-          if (a.details) {
+          const bDetails = a.details || booking.birthdayDetails;
+          if (bDetails && (a.category === 'birthday' || String(a.id || '').includes('birthday') || a.details)) {
             const d = [];
-            if (a.details.balloonColor) d.push(`Balon: ${escapeHtml(a.details.balloonColor)}`);
-            if (a.details.letterText) d.push(`Huruf: ${escapeHtml(a.details.letterText)}`);
-            if (a.details.cakeText) d.push(`Kue: ${escapeHtml(a.details.cakeText)}`);
+            if (bDetails.balloonColor) d.push(`Balon: ${escapeHtml(bDetails.balloonColor)}`);
+            if (bDetails.letterText) d.push(`Huruf: ${escapeHtml(bDetails.letterText)}`);
+            if (bDetails.cakeText) d.push(`Kue: ${escapeHtml(bDetails.cakeText)}`);
             if (d.length > 0) str += ` (${d.join(', ')})`;
           }
           return `<li style="margin-bottom: 5px; color: #0f172a;">${str}</li>`;
         }).join('');
       }
 
+      const rawBreakfastTime = String(booking.breakfastTime || booking.pickupTime || '').trim();
+      const breakfastTimeFormatted = rawBreakfastTime
+        ? `${rawBreakfastTime.replace(':', '.')} WIB`
+        : '07.00 WIB';
+
       picnicMenuHtml = `
-        <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 18px 0 12px 0; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">Detail Pilihan Menu Makanan &amp; Minuman</h2>
+        <h2 style="font-size: 16px; font-weight: 700; color: #0f172a; margin: 18px 0 12px 0; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">Detail Pilihan Menu Makanan &amp; Minuman Piknik</h2>
         <table width="100%" cellpadding="8" cellspacing="0" style="font-size: 14px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; margin-bottom: 18px;">
+          ${booking.packageName ? `
+          <tr>
+            <td width="35%" style="color: #166534; font-weight: 600; vertical-align: top;">Paket Piknik</td>
+            <td width="65%" style="color: #0f172a; font-weight: 700;">${escapeHtml(booking.packageName)} (${escapeHtml(String(booking.paxCount || 1))} Pax)</td>
+          </tr>` : ''}
           ${booking.locationName ? `
           <tr>
             <td width="35%" style="color: #166534; font-weight: 600; vertical-align: top;">Spot Lokasi Piknik</td>
             <td width="65%" style="color: #0f172a; font-weight: 700;">${escapeHtml(booking.locationName)}</td>
           </tr>` : ''}
+          ${booking.decorationColor ? `
+          <tr>
+            <td width="35%" style="color: #166534; font-weight: 600; vertical-align: top;">Tema / Warna Dekorasi</td>
+            <td width="65%" style="color: #0f172a; font-weight: 700;">${escapeHtml(booking.decorationColor)}</td>
+          </tr>` : ''}
+          <tr>
+            <td width="35%" style="color: #166534; font-weight: 600; vertical-align: top;">Jam Breakfast</td>
+            <td width="65%" style="color: #0f172a; font-weight: 700;">${escapeHtml(breakfastTimeFormatted)}</td>
+          </tr>
           ${menuItemsRows ? `
           <tr>
-            <td style="color: #166534; font-weight: 600; vertical-align: top;">Menu Terpilih (Porsi Tamu)</td>
+            <td style="color: #166534; font-weight: 600; vertical-align: top;">Pilihan Menu &amp; Porsi</td>
             <td style="color: #0f172a;">
               <ul style="margin: 0; padding-left: 18px;">
                 ${menuItemsRows}

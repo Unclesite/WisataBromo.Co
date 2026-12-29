@@ -1,14 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   X, ArrowLeft, ArrowRight, Calendar, Sparkles, CheckCircle2, 
-  RefreshCw, MessageCircle, AlertCircle, Copy, Check 
+  RefreshCw, MessageCircle, AlertCircle, Copy, Check, Clock
 } from 'lucide-react';
 import { 
-  PicnicPackage, PicnicLocation, PicnicAddon, BirthdayDetails 
+  PicnicPackage, PicnicLocation, PicnicAddon, BirthdayDetails, SelectedMenuQuantities
 } from '../../types/picnic';
 import { PICNIC_LOCATIONS, PICNIC_ADDONS } from '../../data/picnicData';
 import { calculatePicnicPricing, formatRupiah } from '../../utils/picnicPricingEngine';
-import { MenuSelectionGroup } from './MenuSelectionGroup';
+import { buildPicnicMenuPayload, PICNIC_BREAKFAST_TIMES } from '../../utils/picnicMenuHelpers';
+import { QuantityMenuSelector } from './QuantityMenuSelector';
 import { FixedPackageContents } from './FixedPackageContents';
 import { LocationSelector } from './LocationSelector';
 import { DecorationColorSelector } from './DecorationColorSelector';
@@ -32,23 +33,22 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   onClose,
   onOpenJeepBooking
 }) => {
-  if (!isOpen || !packageItem) return null;
-
-  // Step state: 1 = Menu Config (or contents), 2 = Date, Pax, Location & Addons, 3 = Customer Info & Payment, 4 = Success
+  // Step state: 1 = Pax & Menu Quantities, 2 = Date, Breakfast Time, Decor, Location & Addons, 3 = Customer Info, 4 = Success
   const [currentStep, setCurrentStep] = useState<number>(1);
 
-  // Form State
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const defaultDateStr = tomorrow.toISOString().split('T')[0];
 
   const [tripDate, setTripDate] = useState<string>(defaultDateStr);
-  const [paxCount, setPaxCount] = useState<number>(packageItem.minPax || 4);
+  const [breakfastTime, setBreakfastTime] = useState<string>('07:00');
+  const [paxCount, setPaxCount] = useState<number>(packageItem?.minPax || 4);
   const [selectedLocation, setSelectedLocation] = useState<PicnicLocation>(
     PICNIC_LOCATIONS.find((l) => l.active) || PICNIC_LOCATIONS[0]
   );
   const [selectedDecorationColor, setSelectedDecorationColor] = useState<string>('Coklat Putih');
-  const [selectedMenuGroups, setSelectedMenuGroups] = useState<Record<string, string>>({});
+  // Quantities: groupId -> { itemName: qty }
+  const [menuQuantities, setMenuQuantities] = useState<SelectedMenuQuantities>({});
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [birthdayDetails, setBirthdayDetails] = useState<BirthdayDetails>({});
 
@@ -68,13 +68,53 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   const [showWaWarning, setShowWaWarning] = useState<boolean>(false);
   const [appliedVoucher, setAppliedVoucher] = useState<AppliedVoucherState | null>(null);
 
+  // Reset selections cleanly whenever packageItem changes
+  useEffect(() => {
+    if (packageItem) {
+      setCurrentStep(1);
+      setPaxCount(packageItem.minPax || 4);
+      setMenuQuantities({});
+      setErrorMessage(null);
+      setConfirmedBookingCode(null);
+      setWaVerifiedClicked(false);
+      setShowWaWarning(false);
+    }
+  }, [packageItem?.id]);
+
   // Selected addons objects
   const selectedAddons = useMemo(() => {
     return PICNIC_ADDONS.filter((a) => selectedAddonIds.includes(a.id));
   }, [selectedAddonIds]);
 
+  // Centralized merged menu payload (handles snack-1 + snack-2 and fixed package sections)
+  const builtMenuPayload = useMemo(() => {
+    if (!packageItem) {
+      return {
+        structuredSelectedMenus: {},
+        flatSelectedMenuItems: [] as string[],
+        categorizedLines: [] as string[],
+        includedMenus: [] as Array<{ sectionTitle: string; items: string[] }>,
+        categoryTextMap: { makanan: '', snack: '', dessert: '', minuman: '' },
+      };
+    }
+    return buildPicnicMenuPayload(packageItem, menuQuantities);
+  }, [packageItem, menuQuantities]);
+
   // Pricing calculation
   const pricing = useMemo(() => {
+    if (!packageItem) {
+      return {
+        packagePrice: 0,
+        paxCount: 4,
+        packageSubtotal: 0,
+        surcharge: 0,
+        locationFee: 0,
+        addonsSubtotal: 0,
+        discount: 0,
+        grandTotal: 0,
+        downPayment: 0,
+      };
+    }
     const raw = calculatePicnicPricing({
       packageItem,
       paxCount,
@@ -92,21 +132,47 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
     };
   }, [packageItem, paxCount, selectedLocation, selectedAddons, appliedVoucher]);
 
-  // Check if all selectable menu groups have been picked
-  const isMenuSelectionComplete = useMemo(() => {
-    if (packageItem.type === 'fixed') return true;
-    if (!packageItem.selectionGroups || packageItem.selectionGroups.length === 0) return true;
-    return packageItem.selectionGroups.every(
-      (group) => !!selectedMenuGroups[group.id || '']
-    );
-  }, [packageItem, selectedMenuGroups]);
+  // Validate ALL selectionGroups (including minuman on fixed packages like BBQ, BBQ+Suki, Ngemie, Ultimate!)
+  const menuValidation = useMemo(() => {
+    const groups = packageItem?.selectionGroups || [];
+    const errors: string[] = [];
+
+    groups.forEach((g) => {
+      const gQuantities = menuQuantities[g.id || ''] || {};
+      const totalInGroup = Object.values(gQuantities).reduce(
+        (sum: number, q: number) => sum + (Number(q) || 0),
+        0
+      );
+      if (totalInGroup < paxCount) {
+        errors.push(`Pilihan "${g.title}" kurang ${paxCount - totalInGroup} porsi (${totalInGroup}/${paxCount})`);
+      } else if (totalInGroup > paxCount) {
+        errors.push(`Pilihan "${g.title}" kelebihan ${totalInGroup - paxCount} porsi (${totalInGroup}/${paxCount})`);
+      }
+    });
+
+    return {
+      isValid: errors.length === 0,
+      errors,
+    };
+  }, [packageItem, menuQuantities, paxCount]);
+
+  if (!isOpen || !packageItem) return null;
 
   // Handlers
-  const handleSelectMenuItem = (groupId: string, item: string) => {
-    setSelectedMenuGroups((prev) => ({
-      ...prev,
-      [groupId]: item
-    }));
+  const handleMenuQuantityChange = (groupId: string, itemName: string, newQty: number) => {
+    setMenuQuantities((prev: SelectedMenuQuantities) => {
+      const groupPrev = prev[groupId] || {};
+      const updatedGroup = { ...groupPrev, [itemName]: newQty };
+      if (newQty <= 0) {
+        delete updatedGroup[itemName];
+      }
+      return { ...prev, [groupId]: updatedGroup };
+    });
+  };
+
+  const handlePaxChange = (newPax: number) => {
+    const safePax = Math.max(2, Math.min(50, Math.round(newPax) || 2));
+    setPaxCount(safePax);
   };
 
   const handleToggleAddon = (addon: PicnicAddon) => {
@@ -116,7 +182,6 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
         return prev.filter((id) => id !== addon.id);
       } else {
         if (addon.category === 'birthday') {
-          // Keep non-birthday addons (such as tent) and switch to the new birthday tier
           const nonBirthdayIds = prev.filter(id => {
             const item = PICNIC_ADDONS.find(a => a.id === id);
             return item && item.category !== 'birthday';
@@ -148,6 +213,10 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
     e.preventDefault();
     setErrorMessage(null);
 
+    if (!menuValidation.isValid) {
+      setErrorMessage(menuValidation.errors[0] || 'Mohon lengkapi jumlah porsi menu makanan & minuman.');
+      return;
+    }
     if (!fullName.trim()) {
       setErrorMessage('Nama lengkap wajib diisi');
       return;
@@ -168,7 +237,11 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
     setIsSubmitting(true);
 
     const bookingCode = generateBookingCode();
-    const selectedMenuItemsList = Object.values(selectedMenuGroups);
+    const {
+      structuredSelectedMenus,
+      flatSelectedMenuItems,
+      includedMenus,
+    } = builtMenuPayload;
 
     const addonsPayload = selectedAddons.map((a) => {
       const item: Record<string, any> = {
@@ -198,6 +271,8 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
       bookingCode,
       bookingType: 'PICNIC',
       tripDate,
+      breakfastTime,
+      pickupTime: breakfastTime,
       fullName: fullName.trim(),
       whatsappNumber: whatsappNumber.trim(),
       email: email.trim(),
@@ -211,8 +286,9 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
       locationId: selectedLocation.id,
       locationName: selectedLocation.name,
       decorationColor: selectedDecorationColor,
-      selectedMenuGroups,
-      selectedMenuItems: selectedMenuItemsList,
+      selectedMenus: structuredSelectedMenus,
+      selectedMenuItems: flatSelectedMenuItems,
+      includedMenus,
       addons: addonsPayload,
       packageSubtotal: pricing.packageSubtotal,
       surcharge: pricing.surcharge,
@@ -239,7 +315,7 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
 
     try {
       const [result] = await Promise.all([
-        saveBookingToFirestore(bookingPayloadData as any),
+        saveBookingToFirestore(bookingPayloadData as any, { skipEmail: true }),
         triggerBookingEmailNotification(bookingPayloadData as any)
       ]);
 
@@ -266,14 +342,18 @@ export const PicnicBookingModal: React.FC<PicnicBookingModalProps> = ({
   };
 
   const constructWhatsAppMessage = () => {
+    const menuBlock = builtMenuPayload.categorizedLines.length > 0
+      ? `\nPilihan Menu:\n${builtMenuPayload.categorizedLines.map((l) => `• ${l}`).join('\n')}`
+      : '';
     const text = `Halo Admin WisataBromo.co, saya ingin verifikasi ganda pesanan Picnic Experience:
 Kode Booking: ${confirmedBookingCode}
 No. Kwitansi DP: KWT-${confirmedBookingCode}
 Paket: ${packageItem.name}
 Tanggal: ${tripDate}
+Jam Breakfast: ${breakfastTime.replace(':', '.')} WIB
 Jumlah: ${paxCount} pax
 Lokasi: ${selectedLocation.name}
-Warna Dekorasi: ${selectedDecorationColor}
+Warna Dekorasi: ${selectedDecorationColor}${menuBlock}
 ${appliedVoucher && pricing.discount > 0 ? `Voucher Diskon (${appliedVoucher.code}): -${formatRupiah(pricing.discount)}\n` : ''}Total: ${formatRupiah(pricing.grandTotal)}
 DP 30%: ${formatRupiah(pricing.downPayment)}
 Atas Nama: ${fullName} (${whatsappNumber})
@@ -304,7 +384,7 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                   PICNIC EXPERIENCE
                 </span>
                 <span className="text-xs text-slate-300">
-                  Langkah {currentStep} dari 3
+                  Langkah {Math.min(currentStep, 3)} dari 3
                 </span>
               </div>
               <h3 className="text-base sm:text-lg font-black text-white">
@@ -326,40 +406,56 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
         {/* Modal Scrollable Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
           
-          {/* STEP 1: MENU CONFIGURATION OR INCLUDED LIST */}
+          {/* STEP 1: PAX & MENU CONFIGURATION (WITH EXACT PORTION QUANTITIES) */}
           {currentStep === 1 && (
             <div className="space-y-5 animate-fadeIn">
               <div className="bg-[#EAF6FF]/70 p-4 rounded-2xl border border-[#DCEAF5]">
                 <h4 className="text-sm font-black text-[#0B1220] mb-1">
-                  {packageItem.type === 'selectable' 
-                    ? '1. Konfigurasi Pilihan Menu Hidangan'
-                    : '1. Daftar Lengkap Hidangan Termasuk'}
+                  1. Jumlah Peserta &amp; Pilihan Menu Hidangan
                 </h4>
                 <p className="text-xs text-[#526273] leading-relaxed">
-                  {packageItem.type === 'selectable'
-                    ? 'Pilih 1 varian menu dari setiap kategori wajib di bawah ini. Pilihan ini akan disajikan hangat untuk seluruh rombongan Anda.'
-                    : 'Paket ini hadir dengan sajian lengkap tanpa perlu memilih. Semua item siap disajikan higienis & lezat di kaldera Bromo.'}
+                  Tentukan jumlah peserta terlebih dahulu, lalu atur porsi makanan &amp; minuman menggunakan tombol [-] [Qty] [+] hingga total porsi tiap kategori tepat sejumlah pax.
                 </p>
               </div>
 
-              {packageItem.type === 'selectable' && Array.isArray(packageItem.selectionGroups) ? (
-                <div className="space-y-4">
-                  {packageItem.selectionGroups.map((group, idx) => (
-                    <MenuSelectionGroup
-                      key={group.id}
-                      group={group}
-                      selectedValue={selectedMenuGroups[group.id || '']}
-                      onSelect={handleSelectMenuItem}
-                      groupIndex={idx + 1}
-                    />
-                  ))}
-                </div>
-              ) : (
+              {/* Pax Selector placed first so quantities always match paxCount */}
+              <PaxSelector
+                paxCount={paxCount}
+                minPax={packageItem.minPax || 4}
+                onChangePax={handlePaxChange}
+              />
+
+              {/* Fixed Included Menu Items (for BBQ, BBQ+Suki, Ngemie, Ultimate) */}
+              {Array.isArray(packageItem.includedSections) && packageItem.includedSections.length > 0 && (
                 <FixedPackageContents
                   includedSections={packageItem.includedSections}
                   freeItems={packageItem.freeItems}
                   packageName={packageItem.name}
                 />
+              )}
+
+              {/* Quantity Menu Selectors (for ALL packages that have selectionGroups, including minuman on fixed packages!) */}
+              {Array.isArray(packageItem.selectionGroups) && packageItem.selectionGroups.length > 0 && (
+                <div className="space-y-4">
+                  {packageItem.selectionGroups.map((group) => (
+                    <QuantityMenuSelector
+                      key={group.id}
+                      group={group}
+                      paxCount={paxCount}
+                      currentQuantities={menuQuantities[group.id || ''] || {}}
+                      onChangeQuantity={(itemName, newQty) =>
+                        handleMenuQuantityChange(group.id || '', itemName, newQty)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+
+              {!menuValidation.isValid && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{menuValidation.errors[0]}</span>
+                </div>
               )}
 
               {/* Complimentary Banner */}
@@ -374,31 +470,44 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
             </div>
           )}
 
-          {/* STEP 2: DATE, PAX, LOCATION & ADD-ONS */}
+          {/* STEP 2: DATE, BREAKFAST TIME, DECOR, LOCATION & ADD-ONS */}
           {currentStep === 2 && (
             <div className="space-y-6 animate-fadeIn">
-              {/* Date Input */}
-              <div className="p-4 bg-white rounded-2xl border border-[#DCEAF5] space-y-2">
-                <label className="text-sm font-black text-[#0B1220] flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-[#0996F5]" />
-                  <span>Pilih Tanggal Acara Piknik</span>
-                </label>
-                <input
-                  type="date"
-                  value={tripDate}
-                  min={defaultDateStr}
-                  onChange={(e) => setTripDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#0996F5] text-xs sm:text-sm font-bold text-[#0B1220] bg-white cursor-pointer"
-                  required
-                />
-              </div>
+              {/* Date & Jam Breakfast Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 bg-white rounded-2xl border border-[#DCEAF5] space-y-2">
+                  <label className="text-sm font-black text-[#0B1220] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#0996F5]" />
+                    <span>Pilih Tanggal Acara Piknik</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={tripDate}
+                    min={defaultDateStr}
+                    onChange={(e) => setTripDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#0996F5] text-xs sm:text-sm font-bold text-[#0B1220] bg-white cursor-pointer"
+                    required
+                  />
+                </div>
 
-              {/* Pax Selector with automatic Surcharge calculation */}
-              <PaxSelector
-                paxCount={paxCount}
-                minPax={packageItem.minPax}
-                onChangePax={setPaxCount}
-              />
+                <div className="p-4 bg-white rounded-2xl border border-[#DCEAF5] space-y-2">
+                  <label className="text-sm font-black text-[#0B1220] flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#0996F5]" />
+                    <span>Jam Breakfast / Penyajian</span>
+                  </label>
+                  <select
+                    value={breakfastTime}
+                    onChange={(e) => setBreakfastTime(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#0996F5] text-xs sm:text-sm font-bold text-[#0B1220] bg-white cursor-pointer"
+                  >
+                    {PICNIC_BREAKFAST_TIMES.map((timeOpt) => (
+                      <option key={timeOpt} value={timeOpt}>
+                        Jam {timeOpt.replace(':', '.')} WIB {timeOpt === '07:00' ? '(Rekomendasi)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
               {/* Pilihan Warna Dekorasi */}
               <div className="p-4 bg-white rounded-2xl border border-[#DCEAF5] space-y-3">
@@ -442,8 +551,10 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 packageItem={packageItem}
                 paxCount={paxCount}
                 tripDate={tripDate}
+                breakfastTime={breakfastTime}
                 location={selectedLocation}
                 decorationColor={selectedDecorationColor}
+                selectedMenuLines={builtMenuPayload.categorizedLines}
                 selectedAddons={selectedAddons}
                 birthdayDetails={birthdayDetails}
                 pricing={pricing}
@@ -460,7 +571,7 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                   3. Informasi Tamu Pemesan &amp; Pembayaran DP
                 </h4>
                 <p className="text-xs text-[#526273]">
-                  Invoice resmi dan rincian koordinasi piknik akan otomatis dikirimkan ke email &amp; WhatsApp Anda.
+                  Invoice resmi beserta rincian lengkap pilihan makanan, minuman &amp; koordinasi piknik akan otomatis dikirimkan ke email &amp; WhatsApp Anda.
                 </p>
               </div>
 
@@ -536,7 +647,7 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="Contoh: Alergi makanan laut, request warna taplak rustic, atau jam penyajian sarapan jam 07.30..."
+                    placeholder="Contoh: Alergi makanan laut, request sambal dipisah..."
                     value={specialNotes}
                     onChange={(e) => setSpecialNotes(e.target.value)}
                     className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-[#0996F5] bg-white resize-none"
@@ -556,8 +667,10 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 packageItem={packageItem}
                 paxCount={paxCount}
                 tripDate={tripDate}
+                breakfastTime={breakfastTime}
                 location={selectedLocation}
                 decorationColor={selectedDecorationColor}
+                selectedMenuLines={builtMenuPayload.categorizedLines}
                 selectedAddons={selectedAddons}
                 birthdayDetails={birthdayDetails}
                 pricing={pricing}
@@ -609,7 +722,7 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <span className="text-slate-500">Tanggal Trip:</span>
-                    <div className="font-bold text-[#0B1220]">{tripDate}</div>
+                    <div className="font-bold text-[#0B1220]">{tripDate} ({breakfastTime.replace(':', '.')} WIB)</div>
                   </div>
                   <div>
                     <span className="text-slate-500">Jumlah Peserta:</span>
@@ -623,7 +736,17 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
                     <span className="text-slate-500">Warna Dekorasi:</span>
                     <div className="font-bold text-[#0996F5]">{selectedDecorationColor}</div>
                   </div>
-                  <div className="col-span-2">
+                  {builtMenuPayload.categorizedLines.length > 0 && (
+                    <div className="col-span-2 pt-1 border-t border-slate-200">
+                      <span className="text-slate-500">Pilihan Menu:</span>
+                      <div className="mt-0.5 space-y-0.5 text-[11px] font-semibold text-[#0B1220]">
+                        {builtMenuPayload.categorizedLines.map((line, i) => (
+                          <div key={i}>• {line}</div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="col-span-2 pt-1 border-t border-slate-200">
                     <span className="text-slate-500">Nominal DP (30%):</span>
                     <div className="font-bold text-[#0996F5] font-mono">{formatRupiah(pricing.downPayment)}</div>
                   </div>
@@ -705,7 +828,7 @@ Mohon petunjuk transfer DP dan koordinasi persiapan acara. Terima kasih!`;
               {currentStep === 1 && (
                 <button
                   type="button"
-                  disabled={!isMenuSelectionComplete}
+                  disabled={!menuValidation.isValid}
                   onClick={() => setCurrentStep(2)}
                   className="py-2.5 px-5 text-xs font-black text-white bg-[#0996F5] hover:bg-[#071A2B] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-all shadow-md shadow-[#0996F5]/20 flex items-center gap-2 cursor-pointer min-h-[42px]"
                 >

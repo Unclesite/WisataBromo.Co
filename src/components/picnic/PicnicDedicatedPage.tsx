@@ -3,16 +3,17 @@ import {
   ArrowLeft, Sparkles, Utensils, CheckCircle2, AlertCircle, 
   MapPin, Calendar, User, Phone, Mail, FileText, Upload, 
   Copy, Check, MessageCircle, RefreshCw, ShieldCheck, Heart, Coffee, 
-  ChevronRight, AlertTriangle, CreditCard, ChevronDown, Download
+  ChevronRight, AlertTriangle, CreditCard, ChevronDown, Download, Clock
 } from 'lucide-react';
 import { 
   PicnicPackage, PicnicLocation, PicnicAddon, BirthdayDetails, 
-  SelectedMenuQuantities, SelectedMenuItemQuantity 
+  SelectedMenuQuantities 
 } from '../../types/picnic';
 import { PICNIC_PACKAGES, PICNIC_LOCATIONS, PICNIC_ADDONS } from '../../data/picnicData';
 import { OFFICIAL_PAYMENT_ACCOUNTS, PAYMENT_METHODS } from '../../data/paymentConfig';
 import { calculatePicnicPricing, formatRupiah } from '../../utils/picnicPricingEngine';
 import { generatePicnicInvoicePDF } from '../../utils/picnicPdfInvoiceGenerator';
+import { buildPicnicMenuPayload, PICNIC_BREAKFAST_TIMES } from '../../utils/picnicMenuHelpers';
 import { QuantityMenuSelector } from './QuantityMenuSelector';
 import { FixedPackageContents } from './FixedPackageContents';
 import { LocationSelector } from './LocationSelector';
@@ -111,6 +112,7 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [email, setEmail] = useState('');
   const [tripDate, setTripDate] = useState('');
+  const [breakfastTime, setBreakfastTime] = useState('07:00');
   const [specialNotes, setSpecialNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('bca');
 
@@ -136,12 +138,11 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
     document.title = 'Bromo Picnic Experience (8 Pilihan Menu) - WisataBromo.co';
   }, []);
 
-  // When package changes, update minPax if current pax is below minPax
+  // When package changes, reset menu quantities cleanly (preserve 2-50 pax so surcharge option stays intact)
   const handleSelectPackage = (pkg: PicnicPackage) => {
     setSelectedPackage(pkg);
-    const newMin = pkg.minPax || 4;
-    if (paxCount < newMin) {
-      setPaxCount(newMin);
+    if (paxCount < 2) {
+      setPaxCount(pkg.minPax || 4);
     }
     // Reset menu quantities for new package
     setMenuQuantities({});
@@ -154,10 +155,9 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
     }
   };
 
-  // Handle Pax change
+  // Handle Pax change (allows 2-3 pax with automatic operational surcharge per pricing engine)
   const handlePaxChange = (newPax: number) => {
-    const min = selectedPackage.minPax || 4;
-    const safePax = Math.max(min, newPax);
+    const safePax = Math.max(2, Math.min(50, Math.round(newPax) || 2));
     setPaxCount(safePax);
   };
 
@@ -214,6 +214,12 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
       downPayment
     };
   }, [selectedPackage, paxCount, selectedLocation, selectedAddons, appliedVoucher]);
+
+  // Centralized merged menu payload (safely merges Paket 1 snack-1 + snack-2 and includes fixed menus)
+  const builtMenuPayload = useMemo(
+    () => buildPicnicMenuPayload(selectedPackage, menuQuantities),
+    [selectedPackage, menuQuantities]
+  );
 
   // Validation: Check that every selectionGroup has total items equal to paxCount
   const menuValidation = useMemo(() => {
@@ -307,21 +313,11 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
     setIsSubmitting(true);
     const bookingCode = generateBookingCode();
 
-    const structuredSelectedMenus: Record<string, SelectedMenuItemQuantity[]> = {};
-    const flatSelectedItemsList: string[] = [];
-
-    (selectedPackage.selectionGroups || []).forEach(g => {
-      const gQuantities = menuQuantities[g.id || ''] || {};
-      const list: SelectedMenuItemQuantity[] = [];
-      Object.entries(gQuantities).forEach(([name, qty]) => {
-        const qtyNum = Number(qty) || 0;
-        if (qtyNum > 0) {
-          list.push({ itemName: name, name, quantity: qtyNum });
-          flatSelectedItemsList.push(`${qtyNum}x ${name}`);
-        }
-      });
-      structuredSelectedMenus[(g.category || g.id || '') as string] = list;
-    });
+    const {
+      structuredSelectedMenus,
+      flatSelectedMenuItems,
+      includedMenus,
+    } = builtMenuPayload;
 
     const addonsPayload = selectedAddons.map(a => {
       const item: Record<string, any> = {
@@ -352,6 +348,8 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
         bookingCode,
         bookingType: 'PICNIC' as const,
         tripDate,
+        breakfastTime,
+        pickupTime: breakfastTime,
         fullName: fullName.trim(),
         whatsappNumber: whatsappNumber.trim(),
         email: email.trim(),
@@ -366,7 +364,8 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
         locationName: selectedLocation.name,
         decorationColor: selectedDecorationColor,
         selectedMenus: structuredSelectedMenus,
-        selectedMenuItems: flatSelectedItemsList,
+        selectedMenuItems: flatSelectedMenuItems,
+        includedMenus,
         addons: addonsPayload,
         packageSubtotal: pricing.packageSubtotal,
         surcharge: pricing.surcharge,
@@ -392,7 +391,7 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
       }
 
       const [result] = await Promise.all([
-        saveBookingToFirestore(bookingPayload as any),
+        saveBookingToFirestore(bookingPayload as any, { skipEmail: true }),
         triggerBookingEmailNotification(bookingPayload as any)
       ]);
 
@@ -417,46 +416,57 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
 
     setIsUploadingProof(true);
     try {
-      const structuredSelectedMenus: Record<string, SelectedMenuItemQuantity[]> = {};
-      const flatSelectedItemsList: string[] = [];
+      const {
+        structuredSelectedMenus,
+        flatSelectedMenuItems,
+        includedMenus,
+      } = builtMenuPayload;
 
-      (selectedPackage.selectionGroups || []).forEach(g => {
-        const gQuantities = menuQuantities[g.id || ''] || {};
-        const list: SelectedMenuItemQuantity[] = [];
-        Object.entries(gQuantities).forEach(([name, qty]) => {
-          const qtyNum = Number(qty) || 0;
-          if (qtyNum > 0) {
-            list.push({ itemName: name, name, quantity: qtyNum });
-            flatSelectedItemsList.push(`${qtyNum}x ${name}`);
-          }
-        });
-        structuredSelectedMenus[(g.category || g.id || '') as string] = list;
+      const addonsPayload = selectedAddons.map(a => {
+        const item: Record<string, any> = {
+          id: a.id,
+          name: a.name,
+          price: a.price,
+        };
+        if (a.category === 'birthday') {
+          const cleanBday: Record<string, string> = {};
+          if (birthdayDetails.balloonColor) cleanBday.balloonColor = birthdayDetails.balloonColor;
+          if (birthdayDetails.letterText) cleanBday.letterText = birthdayDetails.letterText;
+          if (birthdayDetails.cakeText) cleanBday.cakeText = birthdayDetails.cakeText;
+          item.details = cleanBday;
+        }
+        return item;
       });
 
-      const addonsPayload = selectedAddons.map(a => ({
-        id: a.id,
-        name: a.name,
-        price: a.price,
-        details: a.category === 'birthday' ? birthdayDetails : undefined
-      }));
+      const isBirthdaySelected = selectedAddons.some(a => a.category === 'birthday');
 
       await updateBookingInFirestore(createdBookingCode, {
         status: 'DP_SUBMITTED',
         paymentProofName,
         paymentProofDataUrl,
+        locationId: selectedLocation.id,
+        locationName: selectedLocation.name,
         decorationColor: selectedDecorationColor,
-        selectedMenuItems: flatSelectedItemsList,
-        addons: addonsPayload
+        breakfastTime,
+        pickupTime: breakfastTime,
+        selectedMenus: structuredSelectedMenus,
+        selectedMenuItems: flatSelectedMenuItems,
+        includedMenus,
+        addons: addonsPayload,
+        ...(isBirthdaySelected ? { birthdayDetails } : {}),
       });
 
       await triggerBookingEmailNotification({
         bookingCode: createdBookingCode,
         bookingType: 'PICNIC',
         tripDate,
+        breakfastTime,
+        pickupTime: breakfastTime,
         fullName: fullName.trim(),
         whatsappNumber: whatsappNumber.trim(),
         email: email.trim(),
         packageTitle: `Picnic Experience: ${selectedPackage.name}`,
+        packageId: selectedPackage.id,
         packageName: selectedPackage.name,
         paxCount,
         wnaCount: 0,
@@ -464,8 +474,10 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
         locationName: selectedLocation.name,
         decorationColor: selectedDecorationColor,
         selectedMenus: structuredSelectedMenus,
-        selectedMenuItems: flatSelectedItemsList,
+        selectedMenuItems: flatSelectedMenuItems,
+        includedMenus,
         addons: addonsPayload,
+        ...(isBirthdaySelected ? { birthdayDetails } : {}),
         paymentMethod,
         paymentProofName,
         paymentProofDataUrl,
@@ -488,6 +500,9 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
 
   // WhatsApp CS URL
   const waConfirmLink = useMemo(() => {
+    const menuSummaryText = builtMenuPayload.categorizedLines.length > 0
+      ? `\n- Pilihan Menu:\n${builtMenuPayload.categorizedLines.map(l => `  • ${l}`).join('\n')}`
+      : '';
     const text = `Halo Admin WisataBromo.co, saya ingin konfirmasi pesanan Picnic Experience:
 - Kode Reservasi: *${createdBookingCode}*
 - Nama: *${fullName}*
@@ -495,28 +510,16 @@ export const PicnicDedicatedPage: React.FC<PicnicDedicatedPageProps> = ({
 - Lokasi: *${selectedLocation.name}*
 - Warna Dekorasi: *${selectedDecorationColor}*
 - Tanggal: *${tripDate}*
+- Jam Breakfast: *${breakfastTime.replace(':', '.')} WIB*${menuSummaryText}
 ${appliedVoucher && pricing.discount > 0 ? `- Diskon Voucher (${appliedVoucher.code}): *-${formatRupiah(pricing.discount)}*\n` : ''}- Total Biaya: *${formatRupiah(pricing.grandTotal)}*
 - Nominal DP 30%: *${formatRupiah(pricing.downPayment)}*
 
 Mohon verifikasi reservasi saya. Terima kasih!`;
     return `https://wa.me/6281222290318?text=${encodeURIComponent(text)}`;
-  }, [createdBookingCode, fullName, selectedPackage, paxCount, selectedLocation, selectedDecorationColor, tripDate, pricing]);
+  }, [createdBookingCode, fullName, selectedPackage, paxCount, selectedLocation, selectedDecorationColor, tripDate, breakfastTime, builtMenuPayload, appliedVoucher, pricing]);
 
   // Download Official PDF Invoice
   const handleDownloadPicnicInvoice = () => {
-    const structuredSelectedMenus: Record<string, SelectedMenuItemQuantity[]> = {};
-    (selectedPackage.selectionGroups || []).forEach(g => {
-      const gQuantities = menuQuantities[g.id || ''] || {};
-      const list: SelectedMenuItemQuantity[] = [];
-      Object.entries(gQuantities).forEach(([name, qty]) => {
-        const qtyNum = Number(qty) || 0;
-        if (qtyNum > 0) {
-          list.push({ itemName: name, name, quantity: qtyNum });
-        }
-      });
-      structuredSelectedMenus[(g.category || g.id || '') as string] = list;
-    });
-
     generatePicnicInvoicePDF({
       bookingCode: createdBookingCode,
       tripDate,
@@ -527,7 +530,8 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
       paxCount,
       location: selectedLocation,
       decorationColor: selectedDecorationColor,
-      selectedMenus: structuredSelectedMenus,
+      breakfastTime,
+      selectedMenus: builtMenuPayload.structuredSelectedMenus as any,
       selectedAddons,
       birthdayDetails: selectedAddons.some(a => a.category === 'birthday') ? birthdayDetails : undefined,
       packageSubtotal: pricing.packageSubtotal,
@@ -1263,21 +1267,43 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {t('picnicPage.paymentMethodLabel', 'Metode Pembayaran Rekening')}
-                    </label>
-                    <select
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                      className="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#0996F5] focus:outline-hidden"
-                    >
-                      {PAYMENT_METHODS.map((pm) => (
-                        <option key={pm.id} value={pm.id}>
-                          {pm.name}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        {t('picnicPage.breakfastTimeLabel', 'Jam Breakfast / Penyajian')} <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                        <select
+                          value={breakfastTime}
+                          onChange={(e) => setBreakfastTime(e.target.value)}
+                          className="w-full pl-9 pr-3 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#0996F5] focus:outline-hidden font-semibold"
+                        >
+                          {PICNIC_BREAKFAST_TIMES.map((timeOpt) => (
+                            <option key={timeOpt} value={timeOpt}>
+                              Jam {timeOpt.replace(':', '.')} WIB {timeOpt === '07:00' ? '(Rekomendasi)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        {t('picnicPage.paymentMethodLabel', 'Metode Pembayaran Rekening')}
+                      </label>
+                      <select
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value)}
+                        className="w-full py-2.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#0996F5] focus:outline-hidden"
+                      >
+                        {PAYMENT_METHODS.map((pm) => (
+                          <option key={pm.id} value={pm.id}>
+                            {pm.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   <div>
@@ -1361,15 +1387,16 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                   <div className="text-xs font-bold text-[#0B1220] mb-1">
                     {t('picnicPage.menuConfigLabel', 'Konfigurasi Menu:')}
                   </div>
-                  {Object.entries(menuQuantities).length > 0 ? (
+                  {builtMenuPayload.categorizedLines.length > 0 ? (
                     <div className="space-y-1 text-[11px] text-slate-600">
-                      {Object.entries(menuQuantities).map(([groupId, items]) => {
-                        const entries = Object.entries((items as Record<string, number>) || {}).filter(([_, q]) => Number(q) > 0);
-                        if (entries.length === 0) return null;
+                      {builtMenuPayload.categorizedLines.map((line, idx) => {
+                        const colonIdx = line.indexOf(':');
+                        const label = colonIdx >= 0 ? line.slice(0, colonIdx) : '';
+                        const val = colonIdx >= 0 ? line.slice(colonIdx + 1).trim() : line;
                         return (
-                          <div key={groupId} className="pt-0.5">
-                            <span className="font-semibold text-slate-700 capitalize">{groupId}: </span>
-                            {entries.map(([name, q]) => `${q}x ${name}`).join(', ')}
+                          <div key={idx} className="pt-0.5 leading-snug">
+                            {label && <span className="font-semibold text-slate-800">{label}: </span>}
+                            <span>{val}</span>
                           </div>
                         );
                       })}
@@ -1379,6 +1406,17 @@ Mohon verifikasi reservasi saya. Terima kasih!`;
                       {t('picnicPage.noMenuSelected', 'Belum ada menu yang dipilih')}
                     </div>
                   )}
+                </div>
+
+                {/* Jam Breakfast */}
+                <div className="mb-4 pb-3 border-b border-slate-100 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-bold text-[#0B1220]">Jam Breakfast: </span>
+                    <span className="text-slate-600 font-semibold">{breakfastTime.replace(':', '.')} WIB</span>
+                  </div>
+                  <span className="text-[10px] text-sky-700 font-bold bg-sky-50 px-1.5 py-0.5 rounded">
+                    On-Time
+                  </span>
                 </div>
 
                 {/* Location */}

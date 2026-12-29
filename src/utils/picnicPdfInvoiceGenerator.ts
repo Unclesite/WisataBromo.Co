@@ -12,6 +12,7 @@ export interface PicnicInvoiceData {
   paxCount: number;
   location: PicnicLocation;
   decorationColor?: string;
+  breakfastTime?: string;
   selectedMenus: Record<string, SelectedMenuItemQuantity[]>;
   selectedAddons: PicnicAddon[];
   birthdayDetails?: BirthdayDetails;
@@ -127,7 +128,7 @@ export const generatePicnicInvoicePDF = (data: PicnicInvoiceData) => {
   doc.text(`Jumlah Tamu: ${data.paxCount} Pax (${formatRupiah(data.packageItem.pricePerPax)}/pax)`, 113, y + 18);
   doc.text(`Lokasi Gelaran: ${data.location.name}`, 113, y + 23, { maxWidth: 78 });
   doc.text(`Warna Dekorasi: ${data.decorationColor || 'Coklat Putih'}`, 113, y + 28, { maxWidth: 78 });
-  doc.text(`Butler Table Service: Termasuk (Standar VIP)`, 113, y + 34);
+  doc.text(`Jam Breakfast: ${(data.breakfastTime || '07:00').replace(':', '.')} WIB · Butler VIP`, 113, y + 34, { maxWidth: 78 });
 
   // 4. Dedicated Box for Detailed Food & Drink Menu (Daftar Makanan & Minuman)
   y += 44;
