@@ -10,7 +10,11 @@ import {
   Calendar,
   Sparkles
 } from 'lucide-react';
-import { StoredBookingRecord } from '../../services/firestoreBookingService';
+import {
+  StoredBookingRecord,
+  sortBookingsNewestFirst,
+} from '../../services/firestoreBookingService';
+import { resolveEffectiveBookingTimestampMs } from '../../services/deletePasswordService';
 
 interface AdminDashboardTabProps {
   bookings: StoredBookingRecord[];
@@ -23,7 +27,23 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
   onSelectBooking,
   onNavigateToBookings
 }) => {
-  const safeBookings = Array.isArray(bookings) ? bookings : [];
+  const safeBookings = sortBookingsNewestFirst(
+    (Array.isArray(bookings) ? bookings : []).filter((b) => b && !b.deletedByAdmin)
+  );
+
+  const formatBookingDateTime = (item: StoredBookingRecord) => {
+    const ms = resolveEffectiveBookingTimestampMs(item);
+    if (!ms) return item.createdAt || '-';
+    const d = new Date(ms);
+    const datePart = d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${datePart}, ${hh}:${mm}`;
+  };
 
   const formatRupiah = (num: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -204,8 +224,13 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {recentBookings.map((item) => (
                   <tr key={item.bookingCode} className="hover:bg-slate-50/60 transition">
-                    <td className="py-3.5 px-4 font-mono font-bold text-xs text-blue-900">
-                      {item.bookingCode}
+                    <td className="py-3.5 px-4">
+                      <div className="font-mono font-bold text-xs text-blue-900">
+                        {item.bookingCode}
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 mt-0.5 whitespace-nowrap">
+                        Booking: {formatBookingDateTime(item)}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900">{item.fullName}</div>

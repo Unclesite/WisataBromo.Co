@@ -255,3 +255,131 @@ export function clearPendingBillDelete(codeOrReceipt: string): void {
     writeStringArrayStorage(PENDING_BILL_DELETES_KEY, next);
   }
 }
+
+/**
+ * Merges cloud-synced deleted booking keys (e.g. from website_content/deleted_bookings_registry)
+ * into local tombstones so deletions stay permanent across all devices and browsers.
+ */
+export function mergeCloudDeletedKeys(keys: string[]): void {
+  const normalized = keys.map((k) => normalizeBookingSyncKey(k)).filter(Boolean);
+  if (normalized.length === 0) return;
+  const existing = readStringArrayStorage(DELETED_BOOKING_TOMBSTONES_KEY);
+  writeStringArrayStorage(DELETED_BOOKING_TOMBSTONES_KEY, [...normalized, ...existing]);
+}
+
+/**
+ * Parses ISO strings, Firestore Timestamps, Date objects, or numeric epoch ms into epoch milliseconds.
+ */
+export function parseFlexibleTimestampMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return value < 1e12 ? value * 1000 : value;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'object') {
+    const obj = value as { toMillis?: () => number; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : obj._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return secs * 1000;
+    }
+  }
+  if (typeof value === 'string') {
+    const raw = value.trim();
+    if (!raw) return 0;
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    // Handle YYYY-MM-DD HH:mm:ss without T
+    if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(raw)) {
+      const normalized = Date.parse(raw.replace(/\s+/, 'T'));
+      if (Number.isFinite(normalized) && normalized > 0) return normalized;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Extracts embedded booking date (YYYY-MM-DD) from structured booking codes like:
+ * - KWT-WB-20261229-3438  -> 2026-12-29
+ * - WB-20261230-1122      -> 2026-12-30
+ * - KWT-WB-PICNIC-261221-1638 -> 2026-12-21
+ * - KWT-20261229-001      -> 2026-12-29
+ */
+export function extractEmbeddedDateIsoFromCode(codeOrReceipt?: string | null): string {
+  const raw = String(codeOrReceipt || '').trim().toUpperCase();
+  if (!raw) return '';
+
+  // Match 8-digit YYYYMMDD segment (2024..2035)
+  const m8 = raw.match(/(?:^|[-_])(202[4-9]|203[0-5])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[-_]|$)/);
+  if (m8) {
+    return `${m8[1]}-${m8[2]}-${m8[3]}`;
+  }
+
+  // Match 6-digit YYMMDD segment (e.g. PICNIC-261221-1638 -> 2026-12-21)
+  const m6 = raw.match(/(?:^|[-_])(2[4-9]|3[0-5])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[-_]|$)/);
+  if (m6) {
+    return `20${m6[1]}-${m6[2]}-${m6[3]}`;
+  }
+
+  return '';
+}
+
+function toLocalIsoDateString(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Resolves the accurate original booking timestamp (ms) so Admin Portal & Admin Kwitansi
+ * always sort newest-booking-first in identical order, even if an older web booking was
+ * auto-synced on a later date.
+ */
+export function resolveEffectiveBookingTimestampMs(
+  record: {
+    createdAtMs?: number;
+    updatedAtMs?: number;
+    createdAt?: unknown;
+    receiptNumber?: string;
+    bookingCode?: string;
+  },
+  linkedWebCreatedAtMs?: number
+): number {
+  if (linkedWebCreatedAtMs && Number.isFinite(linkedWebCreatedAtMs) && linkedWebCreatedAtMs > 0) {
+    return linkedWebCreatedAtMs;
+  }
+
+  const baseMs =
+    (record.createdAtMs && Number.isFinite(record.createdAtMs) ? record.createdAtMs : 0) ||
+    parseFlexibleTimestampMs(record.createdAt) ||
+    (record.updatedAtMs && Number.isFinite(record.updatedAtMs) ? record.updatedAtMs : 0);
+
+  const embeddedIso = extractEmbeddedDateIsoFromCode(
+    record.receiptNumber || record.bookingCode || ''
+  );
+
+  if (embeddedIso) {
+    const baseIso = baseMs ? toLocalIsoDateString(baseMs) : '';
+    // If record was backfilled/re-synced on a LATER date than its booking code date,
+    // clamp to the embedded booking date so old bookings never jump above today's new orders!
+    if (!baseIso || baseIso > embeddedIso) {
+      const clamped = Date.parse(`${embeddedIso}T12:00:00+07:00`);
+      if (Number.isFinite(clamped) && clamped > 0) {
+        return clamped;
+      }
+    }
+  }
+
+  return baseMs;
+}
+

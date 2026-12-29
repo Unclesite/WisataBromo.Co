@@ -41,6 +41,7 @@ import {
   auth as webBookingAuth,
   deleteBookingFromFirestore,
   isWebBookingAdminUser,
+  recordCloudDeletedBookingKeys,
   updateBookingInFirestore,
   type StoredBookingRecord,
 } from './firestoreBookingService';
@@ -51,6 +52,8 @@ import {
   isBookingDeletedTombstone,
   markBookingDeletedTombstone,
   normalizeBookingSyncKey,
+  parseFlexibleTimestampMs,
+  resolveEffectiveBookingTimestampMs,
 } from './deletePasswordService';
 
 export type BillPaymentScheme = 'dp_onsite' | 'full_to_us';
@@ -185,6 +188,7 @@ export interface SaveKwitansiToBillInput {
   existingReconciliationId?: string | null;
   existingPublicInvoiceCode?: string | null;
   existingVendorFileNames?: string[];
+  originalCreatedAtIso?: string;
 }
 
 export interface SaveKwitansiToBillResult {
@@ -225,9 +229,12 @@ export function formatLocalIsoDate(ms: number): string {
 }
 
 export function getBookingTimestampMs(
-  record: Pick<BillReconciliationRecord, 'createdAtMs' | 'updatedAtMs'>
+  record: Pick<
+    BillReconciliationRecord,
+    'createdAtMs' | 'updatedAtMs' | 'receiptNumber' | 'publicInvoiceCode'
+  >
 ): number {
-  return record.createdAtMs || record.updatedAtMs || 0;
+  return resolveEffectiveBookingTimestampMs(record);
 }
 
 function toTimestampMs(val: unknown): number {
@@ -1035,6 +1042,14 @@ export async function saveKwitansiToBill(
 
   const publicInvoiceRef = doc(billDb, 'public_invoices', publicInvoiceCode);
 
+  const parsedOriginalMs = parseFlexibleTimestampMs(input.originalCreatedAtIso);
+  const nowCheckMs = Date.now();
+  const hasValidOriginalCreatedAt =
+    parsedOriginalMs > Date.UTC(2020, 0, 1) && parsedOriginalMs <= nowCheckMs + 5 * 60 * 1000;
+  const createdAtWriteValue = hasValidOriginalCreatedAt
+    ? Timestamp.fromMillis(parsedOriginalMs)
+    : serverTimestamp();
+
   const reconciliationPayload = {
     ownerId: user.uid,
     title: combinedTitle,
@@ -1077,7 +1092,7 @@ export async function saveKwitansiToBill(
       ? input.existingVendorFileNames.map((s) => clampStr(String(s), 120)).filter(Boolean).slice(0, 20)
       : ([] as string[]),
     notes: clampStr(formData.notes, 500),
-    createdAt: serverTimestamp(),
+    createdAt: createdAtWriteValue,
     updatedAt: serverTimestamp(),
   };
 
@@ -1106,7 +1121,7 @@ export async function saveKwitansiToBill(
     refundAmount: 0,
     rescheduleFromDate: safeRescheduleFromDate,
     itemsSummary,
-    createdAt: serverTimestamp(),
+    createdAt: createdAtWriteValue,
     updatedAt: serverTimestamp(),
   };
 
@@ -1134,7 +1149,7 @@ export async function saveKwitansiToBill(
     }
 
     // Retry atomically using the original create-compatible payload:
-    // empty paidOffAt (matching initial schema) and strict HH:MM tripTime
+    // empty paidOffAt (matching initial schema), serverTimestamp createdAt, and strict HH:MM tripTime
     const fallbackPaidOffAt = '';
     const fallbackTripTime = normalizeTripTimeHHMM(safeTripTime, fallbackHHMM);
     const retryBatch = writeBatch(billDb);
@@ -1142,11 +1157,13 @@ export async function saveKwitansiToBill(
       ...reconciliationPayload,
       paidOffAt: fallbackPaidOffAt,
       tripTime: fallbackTripTime,
+      createdAt: serverTimestamp(),
     });
     retryBatch.set(publicInvoiceRef, {
       ...publicInvoicePayload,
       paidOffAt: fallbackPaidOffAt,
       tripTime: fallbackTripTime,
+      createdAt: serverTimestamp(),
     });
 
     try {
@@ -1222,7 +1239,7 @@ export async function saveKwitansiToBill(
     customerFileNames: [],
     vendorFileNames: reconciliationPayload.vendorFileNames,
     notes: clampStr(formData.notes, 500),
-    createdAtMs: nowMs,
+    createdAtMs: hasValidOriginalCreatedAt ? parsedOriginalMs : nowMs,
     updatedAtMs: nowMs,
   };
 
@@ -1315,7 +1332,54 @@ export async function syncWebBookingToBill(
     paxCount: paxCount + wnaCount,
     tripTimeOverride: booking.pickupTime || undefined,
     paymentSchemeOverride: isPaidOff ? 'full_to_us' : 'dp_onsite',
+    originalCreatedAtIso: booking.createdAt,
   });
+}
+
+/**
+ * Best-effort heal for older auto-synced reconciliations whose createdAt was stamped
+ * with the sync date instead of the original customer booking timestamp from Admin Portal.
+ */
+export async function healReconciliationCreatedAt(
+  reconciliationId: string,
+  originalCreatedAtMs: number
+): Promise<void> {
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) return;
+  if (!reconciliationId || !Number.isFinite(originalCreatedAtMs) || originalCreatedAtMs <= Date.UTC(2020, 0, 1)) {
+    return;
+  }
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', reconciliationId), {
+      createdAt: Timestamp.fromMillis(Math.round(originalCreatedAtMs)),
+    });
+  } catch {
+    // Non-fatal: UI still sorts by the resolved web booking timestamp
+  }
+}
+
+/**
+ * Direct WhatsApp chat URL for Admin to immediately check / contact the Customer.
+ * Strictly for customer contact (never vendor).
+ */
+export function buildCustomerDirectWaUrl(
+  rawPhone: string,
+  record: Pick<BillReconciliationRecord, 'customerName' | 'receiptNumber' | 'tripDate' | 'title'>
+): string {
+  const digits = normalizeWhatsAppPhone(rawPhone);
+  if (!digits) return '';
+  const name = (record.customerName || 'Kak').trim();
+  const code = (record.receiptNumber || '').trim();
+  const tripLabel = formatPaidOffDateLabel(record.tripDate) || record.tripDate || '';
+  const greeting = [
+    `Halo Kak ${name}, kami dari Admin WisataBromo.co`,
+    code ? `terkait pesanan ${code}` : 'terkait pesanan wisata Bromo Anda',
+    tripLabel ? `(jadwal ${tripLabel})` : '',
+    '.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
 }
 
 export async function markBookingPaidOff(
@@ -1559,35 +1623,48 @@ export async function deleteBookingFromBill(
     handleBillFirestoreError(error, BillOperationType.DELETE, path);
   }
 
-  // Sweep any duplicate reconciliations with the exact same normalized receiptNumber owned by this admin
+  // Sweep any duplicate reconciliations owned by this admin matching receiptNumber OR exact customer+date+total
   const targetSyncKey = normalizeBookingSyncKey(record.receiptNumber);
-  if (targetSyncKey) {
-    try {
-      const q = query(
-        collection(billDb, 'reconciliations'),
-        where('ownerId', '==', user.uid),
-        limit(300)
-      );
-      const snap = await getDocs(q);
-      for (const d of snap.docs) {
-        if (d.id === record.id) continue;
-        const data = d.data() as Record<string, unknown>;
-        const recNo = typeof data.receiptNumber === 'string' ? data.receiptNumber : '';
-        if (recNo && normalizeBookingSyncKey(recNo) === targetSyncKey) {
-          const pubCode =
-            typeof data.publicInvoiceCode === 'string' ? data.publicInvoiceCode : undefined;
-          await deleteReconciliationAndPublicInvoiceDoc(d.id, pubCode).catch(() => {
-            // Best-effort duplicate cleanup
-          });
-        }
+  const matchName = (record.customerName || '').trim().toLowerCase();
+  const matchDate = (record.tripDate || '').trim();
+  const matchTotal = Math.round(Number(record.totalCustomer) || 0);
+  try {
+    const q = query(
+      collection(billDb, 'reconciliations'),
+      where('ownerId', '==', user.uid),
+      limit(400)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      if (d.id === record.id) continue;
+      const data = d.data() as Record<string, unknown>;
+      const recNo = typeof data.receiptNumber === 'string' ? data.receiptNumber : '';
+      const recName = typeof data.customerName === 'string' ? data.customerName.trim().toLowerCase() : '';
+      const recDate = typeof data.tripDate === 'string' ? data.tripDate.trim() : '';
+      const recTotal = typeof data.totalCustomer === 'number' ? Math.round(data.totalCustomer) : -1;
+
+      const matchedByKey = Boolean(targetSyncKey && recNo && normalizeBookingSyncKey(recNo) === targetSyncKey);
+      const matchedByDuplicateProfile =
+        !matchedByKey &&
+        Boolean(matchName && matchDate && matchTotal > 0) &&
+        recName === matchName &&
+        recDate === matchDate &&
+        recTotal === matchTotal;
+
+      if (matchedByKey || matchedByDuplicateProfile) {
+        const pubCode =
+          typeof data.publicInvoiceCode === 'string' ? data.publicInvoiceCode : undefined;
+        await deleteReconciliationAndPublicInvoiceDoc(d.id, pubCode).catch(() => {
+          // Best-effort duplicate cleanup
+        });
       }
-    } catch {
-      // Ignore secondary sweep error
     }
+  } catch {
+    // Ignore secondary sweep error
   }
 
   // CRITICAL 2-WAY SYNC: Delete matching record from Admin Portal Website Firebase (/bookings)
-  // so auto-sync NEVER resurrects the deleted record on page refresh!
+  // AND persist into Cloud Deleted Registry so auto-sync NEVER resurrects it on any device!
   const candidateCodes = Array.from(
     new Set(
       [
@@ -1600,6 +1677,7 @@ export async function deleteBookingFromBill(
 
   // Immediately register tombstone before awaiting so even a concurrent snapshot skips resurrection
   markBookingDeletedTombstone(candidateCodes);
+  void recordCloudDeletedBookingKeys(candidateCodes);
 
   const webRes = await deleteBookingFromFirestore(candidateCodes, {
     customerName: record.customerName,
@@ -2327,13 +2405,17 @@ export function subscribeBillReconciliations(
         };
       });
 
-      list.sort((a, b) => {
-        const aTime = a.createdAtMs || a.updatedAtMs;
-        const bTime = b.createdAtMs || b.updatedAtMs;
+      const visibleList = list.filter(
+        (rec) => !rec.receiptNumber || !isBookingDeletedTombstone(rec.receiptNumber)
+      );
+
+      visibleList.sort((a, b) => {
+        const aTime = resolveEffectiveBookingTimestampMs(a);
+        const bTime = resolveEffectiveBookingTimestampMs(b);
         if (bTime !== aTime) return bTime - aTime;
         return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
       });
-      onData(list);
+      onData(visibleList);
     },
     (error) => {
       const code = extractFirestoreCode(error);

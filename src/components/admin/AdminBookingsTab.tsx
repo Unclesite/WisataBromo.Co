@@ -30,6 +30,7 @@ import {
 import {
   StoredBookingRecord,
   deleteBookingFromFirestore,
+  sortBookingsNewestFirst,
   updateBookingInFirestore,
 } from '../../services/firestoreBookingService';
 import {
@@ -38,6 +39,7 @@ import {
 } from '../../services/billSyncService';
 import {
   markBookingDeletedTombstone,
+  resolveEffectiveBookingTimestampMs,
   verifyDeleteBookingPassword,
 } from '../../services/deletePasswordService';
 import { TOUR_PACKAGES } from '../../data/packagesData';
@@ -48,13 +50,29 @@ import { calculateBromoSchedule } from '../../utils/scheduleHelper';
 interface AdminBookingsTabProps {
   bookings: StoredBookingRecord[];
   onRefresh: () => void;
+  onBookingDeleted?: (bookingCode: string) => void;
   selectedBookingProp?: StoredBookingRecord | null;
   onClearSelectedProp?: () => void;
+}
+
+function formatAdminBookingDateTime(item: StoredBookingRecord): string {
+  const ms = resolveEffectiveBookingTimestampMs(item);
+  if (!ms) return item.createdAt || '-';
+  const d = new Date(ms);
+  const datePart = d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${datePart}, ${hh}:${mm}`;
 }
 
 export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
   bookings,
   onRefresh,
+  onBookingDeleted,
   selectedBookingProp,
   onClearSelectedProp
 }) => {
@@ -142,6 +160,7 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
 
       setDeleteTarget(null);
       setDeletePassword('');
+      onBookingDeleted?.(code);
       onRefresh();
 
       setUpdateFeedback(
@@ -166,20 +185,22 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
   };
 
   const safeBookings = Array.isArray(bookings) ? bookings : [];
-  const filteredBookings = safeBookings.filter((item) => {
-    if (!item) return false;
-    const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
-    const term = searchTerm.toLowerCase();
-    const matchesSearch =
-      !term ||
-      (item.bookingCode && item.bookingCode.toLowerCase().includes(term)) ||
-      (item.fullName && item.fullName.toLowerCase().includes(term)) ||
-      (item.whatsappNumber && item.whatsappNumber.includes(term)) ||
-      (item.email && item.email.toLowerCase().includes(term)) ||
-      (item.packageTitle && item.packageTitle.toLowerCase().includes(term));
+  const filteredBookings = sortBookingsNewestFirst(
+    safeBookings.filter((item) => {
+      if (!item || item.deletedByAdmin) return false;
+      const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
+      const term = searchTerm.toLowerCase();
+      const matchesSearch =
+        !term ||
+        (item.bookingCode && item.bookingCode.toLowerCase().includes(term)) ||
+        (item.fullName && item.fullName.toLowerCase().includes(term)) ||
+        (item.whatsappNumber && item.whatsappNumber.includes(term)) ||
+        (item.email && item.email.toLowerCase().includes(term)) ||
+        (item.packageTitle && item.packageTitle.toLowerCase().includes(term));
 
-    return matchesStatus && matchesSearch;
-  });
+      return matchesStatus && matchesSearch;
+    })
+  );
 
   const handleUpdateStatus = async (newStatus: 'WAITING_DP' | 'DP_SUBMITTED' | 'VERIFIED' | 'CANCELLED') => {
     if (!activeDetail) return;
@@ -422,8 +443,13 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
                     className={`hover:bg-slate-50/70 transition cursor-pointer ${activeDetail?.bookingCode === item.bookingCode ? 'bg-blue-50/40' : ''}`}
                     onClick={() => setActiveDetail(item)}
                   >
-                    <td className="py-3.5 px-4 font-mono font-bold text-xs text-blue-900">
-                      {item.bookingCode}
+                    <td className="py-3.5 px-4">
+                      <div className="font-mono font-bold text-xs text-blue-900">
+                        {item.bookingCode}
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 mt-0.5 whitespace-nowrap">
+                        Booking: {formatAdminBookingDateTime(item)}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">
                       {item.fullName}
@@ -835,8 +861,8 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
 
             {/* Modal Footer */}
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] text-slate-400">
-                Waktu Booking: {activeDetail.createdAt || '-'}
+              <span className="text-[11px] text-slate-500 font-medium">
+                Waktu Booking: {formatAdminBookingDateTime(activeDetail)}
               </span>
               <div className="flex items-center gap-2">
                 <button

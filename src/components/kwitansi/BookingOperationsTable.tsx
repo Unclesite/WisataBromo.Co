@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpDown,
@@ -35,6 +35,7 @@ import {
   PACKAGE_CATEGORY_OPTIONS,
   type PackageCategoryFilterKey,
   buildCanonicalPublicInvoiceUrl,
+  buildCustomerDirectWaUrl,
   buildCustomerWhatsAppUrl,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
@@ -43,12 +44,15 @@ import {
   extractStartCityLabel,
   extractTripSessionType,
   formatPaidOffDateLabel,
+  getBookingTimestampMs,
   getKnownVendorNames,
   getTodayIsoDate,
   getVendorBriefingSentAt,
   isMissingVendorInfo,
   isVendorBriefingSent,
   markVendorBriefingSent,
+  normalizeWhatsAppPhone,
+  resolveCustomerPhone,
 } from '../../services/billSyncService';
 import { findVendorContact } from '../../data/vendorDirectory';
 import {
@@ -96,8 +100,17 @@ function formatLocalIsoDate(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
-function getBookingTimestampMs(r: BillReconciliationRecord): number {
-  return r.createdAtMs || r.updatedAtMs || 0;
+function formatLocalBookingDateTime(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  const datePart = d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${datePart}, ${hh}:${mm}`;
 }
 
 interface BookingOperationsTableProps {
@@ -110,6 +123,7 @@ interface BookingOperationsTableProps {
   onRequestOwnerUnlock: (reason?: string, onUnlocked?: () => void) => void;
   onLoadRecord: (record: BillReconciliationRecord) => void;
   onOpenModal: (type: Exclude<BookingActionModalType, null>, record: BillReconciliationRecord) => void;
+  onRecordDeleted?: (recordId: string, receiptNumber?: string) => void;
   onFeedback: (msg: string) => void;
 }
 
@@ -123,6 +137,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   onRequestOwnerUnlock,
   onLoadRecord,
   onOpenModal,
+  onRecordDeleted,
   onFeedback,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -141,6 +156,14 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   const [localVendorSentOverrides, setLocalVendorSentOverrides] = useState<
     Record<string, string | null>
   >({});
+
+  // Immediately clear any revealed vendor phone numbers when Owner mode is locked
+  useEffect(() => {
+    if (!isOwnerUnlocked) {
+      setRevealedPhoneIds({});
+      setEditingVendorId(null);
+    }
+  }, [isOwnerUnlocked]);
 
   // Google Calendar sync state
   const [syncingCalId, setSyncingCalId] = useState<string | null>(null);
@@ -190,14 +213,17 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
         return;
       }
 
+      const targetId = deleteTarget.id;
+      const targetReceipt = deleteTarget.receiptNumber;
       const deleteResult = await deleteBookingFromBill(deleteTarget);
       const label = deleteTarget.receiptNumber || deleteTarget.customerName || 'Transaksi';
+      onRecordDeleted?.(targetId, targetReceipt);
       setDeleteTarget(null);
       setDeletePassword('');
       onFeedback(
         deleteResult.deletedFromAdminPortal
           ? `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi & Admin Portal.`
-          : `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi (antrean sinkron hapus Admin Portal aktif).`
+          : `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi (sinkron hapus Admin Portal aktif).`
       );
     } catch (err) {
       setDeleteError(
@@ -604,8 +630,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isOwnerUnlocked
-                ? 'Mode Owner aktif — harga setor, edit vendor, dan WA vendor terbuka (nomor WA tetap disembunyikan sampai diklik).'
-                : 'Admin hanya melihat nama vendor. Harga setor, nomor WA, edit vendor, dan tombol WA vendor terkunci (khusus sandi Owner).'}
+                ? 'Mode Owner aktif — harga setor, edit vendor, dan nomor/WA vendor terbuka (nomor vendor disembunyikan sampai diklik).'
+                : 'Admin dapat melihat & chat WA Customer langsung. Harga setor, nomor WA vendor, edit vendor, dan WA vendor khusus Owner.'}
             </p>
           </div>
 
@@ -1037,7 +1063,14 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             const missingVendor = isMissingVendorInfo(rec);
             const vendorSentAt = getVendorBriefingSentAt(rec, localVendorSentOverrides);
             const isVendorSent = !isCancelled && Boolean(vendorSentAt);
-            const bookingIsoDate = formatLocalIsoDate(getBookingTimestampMs(rec));
+            const bookingMs = getBookingTimestampMs(rec);
+            const bookingIsoDate = formatLocalIsoDate(bookingMs);
+            const bookingDateTimeLabel = formatLocalBookingDateTime(bookingMs);
+            const resolvedCustomerWa = resolveCustomerPhone(rec);
+            const customerWaDigits = normalizeWhatsAppPhone(resolvedCustomerWa);
+            const directCustomerWaUrl = customerWaDigits
+              ? buildCustomerDirectWaUrl(resolvedCustomerWa, rec)
+              : '';
             const isSelected = activeReconciliationId === rec.id;
             const isEditingVendor = editingVendorId === rec.id;
             const isSyncingCal = syncingCalId === rec.id;
@@ -1050,7 +1083,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               : '';
             const waLunasUrl = rec.publicInvoiceCode
               ? buildCustomerWhatsAppUrl({
-                  customerPhone: rec.customerPhone,
+                  customerPhone: resolvedCustomerWa || rec.customerPhone,
                   customerName: rec.customerName,
                   receiptNumber: rec.receiptNumber || rec.publicInvoiceCode,
                   tripTitle: rec.title,
@@ -1177,7 +1210,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         <span className="text-slate-500">
                           Booking:{' '}
                           <span className="font-medium text-slate-700">
-                            {formatPaidOffDateLabel(bookingIsoDate) || bookingIsoDate}
+                            {bookingDateTimeLabel || formatPaidOffDateLabel(bookingIsoDate) || bookingIsoDate}
                           </span>
                         </span>
                       )}
@@ -1187,6 +1220,25 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         </span>
                       )}
                       <span>{rec.paxCount || 1} Pax</span>
+
+                      {/* Customer WhatsApp (Visible & Direct Clickable for BOTH Admin & Owner) */}
+                      {directCustomerWaUrl ? (
+                        <a
+                          href={directCustomerWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 font-mono text-[10.5px] font-bold text-emerald-800 transition-colors"
+                          title={`Chat langsung WA Customer ${rec.customerName || ''} (${resolvedCustomerWa})`}
+                        >
+                          <Phone className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                          <span>WA Cust: {resolvedCustomerWa}</span>
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">
+                          WA Cust: <span className="italic">Belum ada</span>
+                        </span>
+                      )}
+
                       <span className="inline-flex items-center flex-wrap gap-1.5">
                         <span>
                           Vendor:{' '}
@@ -1194,56 +1246,42 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                             {rec.vendorName || 'Belum diisi'}
                           </strong>
                         </span>
-                        {(() => {
-                          const vc = findVendorContact(rec.vendorName);
-                          if (!vc) return null;
-                          const isPhoneShown = isOwnerUnlocked && Boolean(revealedPhoneIds[rec.id]);
-                          if (isPhoneShown) {
+                        {/* STRICTLY OWNER ONLY: No. Vendor never rendered for non-owner Admin */}
+                        {isOwnerUnlocked &&
+                          (() => {
+                            const vc = findVendorContact(rec.vendorName);
+                            if (!vc) return null;
+                            const isPhoneShown = Boolean(revealedPhoneIds[rec.id]);
+                            if (isPhoneShown) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: false }))
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 font-mono text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                  title="Klik untuk sembunyikan nomor WA vendor"
+                                >
+                                  <Phone className="w-2.5 h-2.5" />
+                                  <span>{vc.phoneDisplay}</span>
+                                  <EyeOff className="w-2.5 h-2.5 ml-0.5 text-emerald-600" />
+                                </button>
+                              );
+                            }
                             return (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: false }))
+                                  setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: true }))
                                 }
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 font-mono text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                                title="Klik untuk sembunyikan nomor WA vendor"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-[10.5px] font-semibold text-slate-500 hover:text-amber-900 cursor-pointer transition-colors"
+                                title="Tampilkan nomor WA vendor (khusus Owner)"
                               >
-                                <Phone className="w-2.5 h-2.5" />
-                                <span>{vc.phoneDisplay}</span>
-                                <EyeOff className="w-2.5 h-2.5 ml-0.5 text-emerald-600" />
+                                <Eye className="w-2.5 h-2.5" />
+                                <span>No. Vendor</span>
                               </button>
                             );
-                          }
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!isOwnerUnlocked) {
-                                  onRequestOwnerUnlock(
-                                    'Masukkan sandi Owner untuk melihat nomor WA vendor.',
-                                    () =>
-                                      setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: true }))
-                                  );
-                                  return;
-                                }
-                                setRevealedPhoneIds((prev) => ({ ...prev, [rec.id]: true }));
-                              }}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-[10.5px] font-semibold text-slate-500 hover:text-amber-900 cursor-pointer transition-colors"
-                              title={
-                                isOwnerUnlocked
-                                  ? 'Tampilkan nomor WA vendor'
-                                  : 'Nomor WA vendor disembunyikan (buka dengan sandi Owner)'
-                              }
-                            >
-                              {isOwnerUnlocked ? (
-                                <Eye className="w-2.5 h-2.5" />
-                              ) : (
-                                <Lock className="w-2.5 h-2.5 text-amber-600" />
-                              )}
-                              <span>No. Vendor</span>
-                            </button>
-                          );
-                        })()}
+                          })()}
                       </span>
                       <span>
                         Tagihan:{' '}
@@ -1375,6 +1413,20 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                           <span>WA Vendor</span>
                         </button>
                       )
+                    )}
+
+                    {/* Direct WA Customer Button (Visible & Clickable for Admin & Owner) */}
+                    {directCustomerWaUrl && (
+                      <a
+                        href={directCustomerWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 whitespace-nowrap transition-colors"
+                        title={`Direct chat WhatsApp Customer (${resolvedCustomerWa})`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>WA Cust</span>
+                      </a>
                     )}
 
                     {!isCancelled && !rec.customerPaidOff && (

@@ -354,9 +354,10 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
   };
 
   const openWaModal = (mode: 'customer' | 'vendor', rec: BillReconciliationRecord) => {
+    const safeMode = mode === 'vendor' && !isOwnerUnlocked ? 'customer' : mode;
     setCopiedModalText(false);
-    setWaPreviewModal({ mode, record: rec });
-    if (mode === 'customer') {
+    setWaPreviewModal({ mode: safeMode, record: rec });
+    if (safeMode === 'customer') {
       setManualPhoneInput(resolveCustomerPhone(rec) || '');
       setSelectedVendorName('');
     } else {
@@ -1792,7 +1793,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
                     </div>
                   )}
 
-                  {mode === 'vendor' ? (
+                  {mode === 'vendor' && isOwnerUnlocked ? (
                     <div className="space-y-2.5">
                       <label className="block text-xs font-semibold text-slate-700">
                         Pilih Vendor Tujuan (11 Mitra Resmi)

@@ -14,7 +14,8 @@ import {
   where,
   orderBy,
   limit,
-  onSnapshot
+  onSnapshot,
+  arrayUnion
 } from 'firebase/firestore';
 import firebaseConfig from './firebaseConfig';
 import { triggerBookingEmailNotification } from './emailNotificationService';
@@ -22,7 +23,9 @@ import {
   clearPendingWebDelete,
   getCandidateBookingCodes,
   getPendingWebDeletes,
+  mergeCloudDeletedKeys,
   normalizeBookingSyncKey,
+  resolveEffectiveBookingTimestampMs,
 } from './deletePasswordService';
 
 export const ADMIN_TARGET_EMAIL = 'wisatabromo.co@gmail.com';
@@ -156,7 +159,95 @@ export interface StoredBookingRecord extends BookingPayload {
   driveLink?: string;
   calendarEventId?: string;
   syncedToGoogle?: boolean;
+  syncedToKwitansi?: boolean;
+  deletedByAdmin?: boolean;
 }
+
+const DELETED_REGISTRY_DOC_ID = 'deleted_bookings_registry';
+
+export function sortBookingsNewestFirst(records: StoredBookingRecord[]): StoredBookingRecord[] {
+  return [...records].sort((a, b) => {
+    const aMs = resolveEffectiveBookingTimestampMs({
+      createdAt: a.createdAt,
+      bookingCode: a.bookingCode,
+    });
+    const bMs = resolveEffectiveBookingTimestampMs({
+      createdAt: b.createdAt,
+      bookingCode: b.bookingCode,
+    });
+    if (bMs !== aMs) return bMs - aMs;
+    return String(b.bookingCode || '').localeCompare(String(a.bookingCode || ''));
+  });
+}
+
+/**
+ * Reads the cloud-synced deleted booking registry (`website_content/deleted_bookings_registry`,
+ * public-read allowed by Firestore rules) and merges keys into local tombstones so deletions
+ * propagate permanently across every phone & browser.
+ */
+export const loadCloudDeletedBookingKeys = async (): Promise<string[]> => {
+  try {
+    const ref = doc(db, 'website_content', DELETED_REGISTRY_DOC_ID);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return [];
+    const rawKeys = snap.data()?.deletedKeys;
+    if (!Array.isArray(rawKeys)) return [];
+    const cleanKeys = rawKeys
+      .map((k) => normalizeBookingSyncKey(typeof k === 'string' ? k : ''))
+      .filter(Boolean);
+    if (cleanKeys.length > 0) {
+      mergeCloudDeletedKeys(cleanKeys);
+    }
+    return cleanKeys;
+  } catch (err) {
+    console.warn('loadCloudDeletedBookingKeys notice:', err);
+    return [];
+  }
+};
+
+/**
+ * Persists deleted booking keys into `website_content/deleted_bookings_registry`
+ * so no device can ever resurrect a deleted booking.
+ */
+export const recordCloudDeletedBookingKeys = async (codes: string[]): Promise<boolean> => {
+  const normalized = Array.from(
+    new Set(codes.map((c) => normalizeBookingSyncKey(c)).filter(Boolean))
+  );
+  if (normalized.length === 0) return false;
+  if (!isWebBookingAdminUser(auth.currentUser)) return false;
+
+  try {
+    const ref = doc(db, 'website_content', DELETED_REGISTRY_DOC_ID);
+    await setDoc(
+      ref,
+      {
+        deletedKeys: arrayUnion(...normalized),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('recordCloudDeletedBookingKeys notice:', err);
+    return false;
+  }
+};
+
+/**
+ * Marks a web booking as already synced to Admin Kwitansi once so auto-sync
+ * never re-creates it later if deleted in Kwitansi from another device.
+ */
+export const markWebBookingSyncedToKwitansi = async (bookingCode: string): Promise<void> => {
+  const cleanCode = (bookingCode || '').trim();
+  if (!cleanCode || !isWebBookingAdminUser(auth.currentUser)) return;
+  try {
+    await updateDoc(doc(db, 'bookings', cleanCode), {
+      syncedToKwitansi: true,
+    });
+  } catch {
+    // Non-fatal: ignore if doc was already deleted or rules reject extra field
+  }
+};
 
 const LOCAL_BOOKINGS_CACHE_KEY = 'wisatabromo_bookings_db';
 const MAX_CACHED_BOOKINGS = 100;
@@ -453,21 +544,28 @@ export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord
   }
   try {
     const colRef = collection(db, 'bookings');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+    const q = query(colRef, limit(500));
     const snapshot = await getDocs(q);
 
     const bookings: StoredBookingRecord[] = [];
     snapshot.forEach(docSnap => {
-      bookings.push(docSnap.data() as StoredBookingRecord);
+      const data = docSnap.data() as StoredBookingRecord;
+      if (data?.deletedByAdmin) return;
+      bookings.push({
+        ...data,
+        bookingCode: data?.bookingCode || docSnap.id,
+      });
     });
 
-    // Always refresh local cache (including empty array when last booking is deleted)
-    cacheBookingsSafely(bookings);
+    const sorted = sortBookingsNewestFirst(bookings);
 
-    return bookings;
+    // Always refresh local cache (including empty array when last booking is deleted)
+    cacheBookingsSafely(sorted);
+
+    return sorted;
   } catch (err: any) {
     console.warn('Error fetching all bookings from Firestore:', err?.code || err?.message);
-    return getStoredBookingsFromDb();
+    return sortBookingsNewestFirst(getStoredBookingsFromDb());
   }
 };
 
@@ -524,6 +622,37 @@ export const deleteBookingFromFirestore = async (
   const deletedCodes: string[] = [];
   let lastError: string | undefined;
 
+  // Record in cloud deleted registry immediately so no other phone/browser resurrects it
+  void recordCloudDeletedBookingKeys([...rawList, ...candidateIds]);
+
+  const hardDeleteOrTombstoneDoc = async (docId: string, docCode?: string) => {
+    const docRef = doc(db, 'bookings', docId);
+    try {
+      await deleteDoc(docRef);
+      deletedCodes.push(docId);
+      removeBookingFromLocalDb([docId, docCode || docId]);
+      clearPendingWebDelete(docId);
+      if (docCode) clearPendingWebDelete(docCode);
+    } catch (err: any) {
+      lastError = err?.message || String(err);
+      console.warn(`deleteBookingFromFirestore deleteDoc failed (${docId}):`, lastError);
+      // Fallback: if delete rule is temporarily restricted, soft-delete in cloud so it stays gone
+      try {
+        await updateDoc(docRef, {
+          status: 'CANCELLED',
+          deletedByAdmin: true,
+        });
+        deletedCodes.push(docId);
+        removeBookingFromLocalDb([docId, docCode || docId]);
+        clearPendingWebDelete(docId);
+        if (docCode) clearPendingWebDelete(docCode);
+        lastError = undefined;
+      } catch (updateErr: any) {
+        console.warn(`deleteBookingFromFirestore fallback tombstone failed (${docId}):`, updateErr?.message);
+      }
+    }
+  };
+
   // 1. Delete any directly matching document IDs
   for (const id of candidateIds) {
     if (!/^[a-zA-Z0-9_-]+$/.test(id)) continue;
@@ -531,20 +660,19 @@ export const deleteBookingFromFirestore = async (
       const docRef = doc(db, 'bookings', id);
       const snap = await getDoc(docRef);
       if (snap.exists()) {
-        await deleteDoc(docRef);
-        deletedCodes.push(id);
-        clearPendingWebDelete(id);
+        const snapData = snap.data() as StoredBookingRecord;
+        await hardDeleteOrTombstoneDoc(id, snapData?.bookingCode);
       }
     } catch (err: any) {
       lastError = err?.message || String(err);
-      console.warn(`deleteBookingFromFirestore direct delete notice (${id}):`, lastError);
+      console.warn(`deleteBookingFromFirestore direct lookup notice (${id}):`, lastError);
     }
   }
 
-  // 2. Scan recent bookings for normalized key match (e.g. different casing/prefix) or exact customer+date+total fallback
+  // 2. Full scan (no orderBy so zero docs are skipped) for normalized key match or customer+date fallback
   try {
     const colRef = collection(db, 'bookings');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+    const q = query(colRef, limit(500));
     const snapshot = await getDocs(q);
     const matchName = (fallbackMatch?.customerName || '').trim().toLowerCase();
     const matchDate = (fallbackMatch?.tripDate || '').trim();
@@ -573,15 +701,9 @@ export const deleteBookingFromFirestore = async (
         (matchTotal === null || Math.round(Number(data?.grandTotal) || 0) === matchTotal);
 
       if (matchedByKey || matchedByFallback) {
-        try {
-          await deleteDoc(doc(db, 'bookings', docId));
-          deletedCodes.push(docId);
-          removeBookingFromLocalDb([docId, docCode]);
-          clearPendingWebDelete(docId);
-          clearPendingWebDelete(docCode);
-        } catch (err: any) {
-          lastError = err?.message || String(err);
-          console.warn(`deleteBookingFromFirestore scan delete notice (${docId}):`, lastError);
+        await hardDeleteOrTombstoneDoc(docId, docCode);
+        if (docCode) {
+          void recordCloudDeletedBookingKeys([docId, docCode]);
         }
       }
     }
@@ -655,19 +777,25 @@ export const listenToBookingsRealtime = (
 
     try {
       const colRef = collection(db, 'bookings');
-      const q = query(colRef, orderBy('createdAt', 'desc'), limit(250));
+      const q = query(colRef, limit(500));
 
       snapshotUnsub = onSnapshot(
         q,
         (snapshot) => {
           const bookings: StoredBookingRecord[] = [];
           snapshot.forEach(docSnap => {
-            bookings.push(docSnap.data() as StoredBookingRecord);
+            const data = docSnap.data() as StoredBookingRecord;
+            if (data?.deletedByAdmin) return;
+            bookings.push({
+              ...data,
+              bookingCode: data?.bookingCode || docSnap.id,
+            });
           });
 
+          const sorted = sortBookingsNewestFirst(bookings);
           // Sync to local cache safely (without heavy base64 proof blobs)
-          cacheBookingsSafely(bookings);
-          callback(bookings);
+          cacheBookingsSafely(sorted);
+          callback(sorted);
         },
         (error) => {
           if (error?.code === 'permission-denied') {

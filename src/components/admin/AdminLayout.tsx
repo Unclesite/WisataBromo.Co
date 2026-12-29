@@ -26,12 +26,17 @@ import {
   flushPendingWebDeletes,
   isWebBookingAdminUser,
   listenToBookingsRealtime,
+  loadCloudDeletedBookingKeys,
+  sortBookingsNewestFirst,
   StoredBookingRecord,
   getAllBookingsFromFirestore,
 } from '../../services/firestoreBookingService';
 import { billAuth, isAuthorizedBillAdmin } from '../../services/billFirebase';
 import { flushPendingBillDeletes } from '../../services/billSyncService';
-import { isBookingDeletedTombstone } from '../../services/deletePasswordService';
+import {
+  isBookingDeletedTombstone,
+  normalizeBookingSyncKey,
+} from '../../services/deletePasswordService';
 import { AdminDashboardTab } from './AdminDashboardTab';
 import { AdminBookingsTab } from './AdminBookingsTab';
 import { AdminEmailTab } from './AdminEmailTab';
@@ -70,15 +75,22 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       setIsFirebaseAuthReady(true);
       if (connected) {
         setConnectError(null);
-        void flushPendingWebDeletes().then(() =>
-          getAllBookingsFromFirestore().then((data) => {
-            setBookings(
-              (Array.isArray(data) ? data : []).filter(
-                (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
-              )
-            );
-          })
-        );
+        void loadCloudDeletedBookingKeys()
+          .catch(() => [])
+          .then(() => flushPendingWebDeletes())
+          .then(() =>
+            getAllBookingsFromFirestore().then((data) => {
+              setBookings(
+                sortBookingsNewestFirst(
+                  (Array.isArray(data) ? data : []).filter(
+                    (b) =>
+                      !b.deletedByAdmin &&
+                      (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
+                  )
+                )
+              );
+            })
+          );
       }
     });
     return () => unsubAuth();
@@ -94,20 +106,28 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     return () => unsubBillAuth();
   }, []);
 
-  // Attach realtime listener for bookings
+  // Attach realtime listener for bookings (syncing cross-device cloud deletions first)
   useEffect(() => {
-    // Initial fetch (waits for authStateReady inside getAllBookingsFromFirestore)
-    getAllBookingsFromFirestore().then((data) => {
-      setBookings(
-        (Array.isArray(data) ? data : []).filter(
-          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
-        )
-      );
-    });
+    let active = true;
+    void loadCloudDeletedBookingKeys()
+      .catch(() => [])
+      .then(() => getAllBookingsFromFirestore())
+      .then((data) => {
+        if (!active) return;
+        setBookings(
+          sortBookingsNewestFirst(
+            (Array.isArray(data) ? data : []).filter(
+              (b) =>
+                !b.deletedByAdmin &&
+                (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
+            )
+          )
+        );
+      });
 
     const unsubscribe = listenToBookingsRealtime((updatedList) => {
       const deadOnes = updatedList.filter(
-        (b) => b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
+        (b) => !b.deletedByAdmin && b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
       );
       if (deadOnes.length > 0) {
         for (const dead of deadOnes) {
@@ -119,13 +139,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         }
       }
       setBookings(
-        updatedList.filter(
-          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+        sortBookingsNewestFirst(
+          updatedList.filter(
+            (b) =>
+              !b.deletedByAdmin &&
+              (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
+          )
         )
       );
     });
 
     return () => {
+      active = false;
       unsubscribe();
     };
   }, []);
@@ -440,15 +465,30 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <AdminBookingsTab
               bookings={bookings}
               onRefresh={() => {
-                void flushPendingWebDeletes().finally(() => {
-                  getAllBookingsFromFirestore().then((data) =>
-                    setBookings(
-                      (Array.isArray(data) ? data : []).filter(
-                        (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+                void loadCloudDeletedBookingKeys()
+                  .catch(() => [])
+                  .then(() => flushPendingWebDeletes())
+                  .finally(() => {
+                    getAllBookingsFromFirestore().then((data) =>
+                      setBookings(
+                        sortBookingsNewestFirst(
+                          (Array.isArray(data) ? data : []).filter(
+                            (b) =>
+                              !b.deletedByAdmin &&
+                              (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
+                          )
+                        )
                       )
-                    )
-                  );
-                });
+                    );
+                  });
+              }}
+              onBookingDeleted={(deletedCode) => {
+                const norm = normalizeBookingSyncKey(deletedCode);
+                setBookings((prev) =>
+                  prev.filter(
+                    (b) => !norm || normalizeBookingSyncKey(b.bookingCode) !== norm
+                  )
+                );
               }}
               selectedBookingProp={selectedBookingForDetail}
               onClearSelectedProp={() => setSelectedBookingForDetail(null)}

@@ -81,6 +81,7 @@ import {
   buildPublicInvoiceUrl,
   flushPendingBillDeletes,
   formatPaidOffDateLabel,
+  healReconciliationCreatedAt,
   normalizeWhatsAppPhone,
   resolveCustomerPhone,
   saveKwitansiToBill,
@@ -101,13 +102,17 @@ import {
   flushPendingWebDeletes,
   isWebBookingAdminUser,
   listenToBookingsRealtime,
+  loadCloudDeletedBookingKeys,
+  markWebBookingSyncedToKwitansi,
   syncKwitansiToAdminBooking,
   type StoredBookingRecord,
 } from '../services/firestoreBookingService';
 import {
   isBookingDeletedTombstone,
   normalizeBookingSyncKey,
+  parseFlexibleTimestampMs,
   removeBookingDeletedTombstone,
+  resolveEffectiveBookingTimestampMs,
 } from '../services/deletePasswordService';
 import {
   WEB_FIREBASE_AUTH_SETTINGS_URL,
@@ -629,7 +634,10 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [receiptNaturalHeight, setReceiptNaturalHeight] = useState(0);
   const [hasLoadedBillRecords, setHasLoadedBillRecords] = useState(false);
   const [webSyncInFlightCount, setWebSyncInFlightCount] = useState(0);
+  const [cloudTombstoneVersion, setCloudTombstoneVersion] = useState(0);
   const syncedWebBookingCodesRef = useRef<Set<string>>(new Set());
+  const markedSyncedWebCodesRef = useRef<Set<string>>(new Set());
+  const healedRecIdsRef = useRef<Set<string>>(new Set());
   const syncedRecordsRef = useRef<BillReconciliationRecord[]>([]);
   const expensesRef = useRef<BillExpenseRecord[]>([]);
   const workspaceTokenRef = useRef<string | null>(null);
@@ -756,6 +764,20 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
     };
   }, [isKwitansiUnlocked, isOwnerUnlocked, billAuthReady, billAdminUid]);
 
+  // Load cross-device cloud deleted booking registry on unlock so deletions from another device apply immediately
+  useEffect(() => {
+    if (!isKwitansiUnlocked) return;
+    let cancelled = false;
+    void loadCloudDeletedBookingKeys().then((keys) => {
+      if (!cancelled && keys.length > 0) {
+        setCloudTombstoneVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isKwitansiUnlocked]);
+
   // Flush any deletions queued from Admin Portal while Admin Kwitansi was not yet signed in
   useEffect(() => {
     if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
@@ -766,7 +788,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
   // Real-time auto-sync bridge: listen to submitted package-card bookings (DP_SUBMITTED / VERIFIED)
   // and sync new ones straight to Dashboard (/reconciliations + /public_invoices), Calendar & Sheets.
-  // Respects deletion tombstones & pending delete queues so deleted records NEVER reappear on refresh.
+  // Respects cloud & local deletion tombstones + syncedToKwitansi flag so deleted records NEVER reappear on refresh.
   useEffect(() => {
     if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
       return;
@@ -777,6 +799,12 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       async (webBookings: StoredBookingRecord[]) => {
         if (cancelled) return;
 
+        // Pull cross-device cloud deletion tombstones before deciding what to sync
+        const cloudKeys = await loadCloudDeletedBookingKeys().catch(() => []);
+        if (cloudKeys.length > 0 && !cancelled) {
+          setCloudTombstoneVersion((v) => v + 1);
+        }
+
         // First flush any pending deletes toward Website Admin Portal Firestore
         await flushPendingWebDeletes().catch(() => {
           // ignore silent flush notice
@@ -784,20 +812,26 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
         // Purge any tombstoned booking still lingering in Website Firestore instead of resurrecting it
         const tombstonedWebBookings = webBookings.filter(
-          (b) => b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
+          (b) =>
+            Boolean(b.deletedByAdmin) ||
+            (Boolean(b.bookingCode) && isBookingDeletedTombstone(b.bookingCode))
         );
         if (tombstonedWebBookings.length > 0) {
           for (const dead of tombstonedWebBookings) {
-            void deleteBookingFromFirestore(dead.bookingCode, {
-              customerName: dead.fullName,
-              tripDate: dead.tripDate,
-              grandTotal: dead.grandTotal,
-            });
+            if (!dead.deletedByAdmin && dead.bookingCode) {
+              void deleteBookingFromFirestore(dead.bookingCode, {
+                customerName: dead.fullName,
+                tripDate: dead.tripDate,
+                grandTotal: dead.grandTotal,
+              });
+            }
           }
         }
 
         const activeWebBookings = webBookings.filter(
-          (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+          (b) =>
+            !b.deletedByAdmin &&
+            (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
         );
         setWebBookingsList(activeWebBookings);
 
@@ -818,12 +852,25 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         const pending = eligible.filter((b) => {
           const code = b.bookingCode.trim();
           const normKey = normalizeBookingSyncKey(code);
-          if (!normKey || isBookingDeletedTombstone(code)) return false;
-          if (syncedWebBookingCodesRef.current.has(normKey)) return false;
+          if (!normKey || isBookingDeletedTombstone(code) || b.deletedByAdmin) return false;
+
+          // If this booking already exists in Kwitansi, stamp syncedToKwitansi once so deleting it later NEVER resurrects it!
           if (existingKeys.has(normKey)) {
+            syncedWebBookingCodesRef.current.add(normKey);
+            if (!b.syncedToKwitansi && !markedSyncedWebCodesRef.current.has(normKey)) {
+              markedSyncedWebCodesRef.current.add(normKey);
+              void markWebBookingSyncedToKwitansi(code);
+            }
+            return false;
+          }
+
+          // Already imported once before (so missing from reconciliations means it was deleted intentionally!)
+          if (b.syncedToKwitansi) {
             syncedWebBookingCodesRef.current.add(normKey);
             return false;
           }
+
+          if (syncedWebBookingCodesRef.current.has(normKey)) return false;
           return true;
         });
 
@@ -844,6 +891,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           try {
             const saved = await syncWebBookingToBill(booking);
             newlySyncedRecords.push(saved.record);
+            const normKey = normalizeBookingSyncKey(booking.bookingCode.trim());
+            if (normKey) markedSyncedWebCodesRef.current.add(normKey);
+            void markWebBookingSyncedToKwitansi(booking.bookingCode);
 
             const token = workspaceTokenRef.current;
             if (token && saved.record.tripDate) {
@@ -1055,46 +1105,99 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   }, [isKwitansiUnlocked, activeTab]);
 
   const enrichedSyncedRecords = useMemo(() => {
-    if (webBookingsList.length === 0) return syncedRecords;
-
-    const byCode = new Map<string, string>();
-    const byNameDate = new Map<string, string>();
+    const byCode = new Map<string, { phone: string; createdAtMs: number }>();
+    const byNameDate = new Map<string, { phone: string; createdAtMs: number }>();
     const byName = new Map<string, string>();
 
     for (const b of webBookingsList) {
       const phone = (b.whatsappNumber || '').trim();
-      if (!phone || normalizeWhatsAppPhone(phone).length < 8) continue;
-      const code = (b.bookingCode || '').trim().toUpperCase();
-      if (code) {
-        byCode.set(code, phone);
-        byCode.set(code.startsWith('KWT-') ? code : `KWT-${code}`, phone);
+      const validPhone = phone && normalizeWhatsAppPhone(phone).length >= 8 ? phone : '';
+      const webCreatedMs = parseFlexibleTimestampMs(b.createdAt);
+      const normCode = normalizeBookingSyncKey(b.bookingCode);
+      if (normCode) {
+        byCode.set(normCode, { phone: validPhone, createdAtMs: webCreatedMs });
       }
       const cleanName = (b.fullName || '').trim().toLowerCase();
       const cleanDate = (b.tripDate || '').trim().split('T')[0];
       if (cleanName && cleanDate) {
-        byNameDate.set(`${cleanName}|${cleanDate}`, phone);
+        const key = `${cleanName}|${cleanDate}`;
+        const existingEntry = byNameDate.get(key);
+        if (!existingEntry || webCreatedMs > existingEntry.createdAtMs) {
+          byNameDate.set(key, {
+            phone: validPhone || existingEntry?.phone || '',
+            createdAtMs: webCreatedMs || existingEntry?.createdAtMs || 0,
+          });
+        }
       }
-      if (cleanName && !byName.has(cleanName)) {
-        byName.set(cleanName, phone);
+      if (cleanName && validPhone && !byName.has(cleanName)) {
+        byName.set(cleanName, validPhone);
       }
     }
 
-    return syncedRecords.map((rec) => {
-      const existing = resolveCustomerPhone(rec);
-      if (existing && normalizeWhatsAppPhone(existing).length >= 8) {
-        return existing === rec.customerPhone ? rec : { ...rec, customerPhone: existing };
-      }
-      const receiptKey = (rec.receiptNumber || '').trim().toUpperCase();
+    // Reference cloudTombstoneVersion so cross-device cloud deletions re-evaluate immediately
+    void cloudTombstoneVersion;
+
+    const alive = syncedRecords.filter(
+      (rec) =>
+        !isBookingDeletedTombstone(rec.receiptNumber) &&
+        !isBookingDeletedTombstone(rec.publicInvoiceCode)
+    );
+
+    const enriched = alive.map((rec) => {
+      const existingPhone = resolveCustomerPhone(rec);
+      const hasValidPhone = Boolean(existingPhone && normalizeWhatsAppPhone(existingPhone).length >= 8);
+      const normReceipt = normalizeBookingSyncKey(rec.receiptNumber);
       const nameKey = (rec.customerName || '').trim().toLowerCase();
       const dateKey = (rec.tripDate || '').trim().split('T')[0];
-      const matchedPhone =
-        (receiptKey ? byCode.get(receiptKey) : '') ||
-        (nameKey && dateKey ? byNameDate.get(`${nameKey}|${dateKey}`) : '') ||
-        (nameKey ? byName.get(nameKey) : '') ||
-        '';
-      return matchedPhone ? { ...rec, customerPhone: matchedPhone } : rec;
+
+      const matchedByCode = normReceipt ? byCode.get(normReceipt) : undefined;
+      const matchedByNameDate = nameKey && dateKey ? byNameDate.get(`${nameKey}|${dateKey}`) : undefined;
+
+      const finalPhone = hasValidPhone
+        ? existingPhone
+        : matchedByCode?.phone ||
+          matchedByNameDate?.phone ||
+          (nameKey ? byName.get(nameKey) : '') ||
+          rec.customerPhone ||
+          '';
+
+      const linkedWebCreatedAtMs = matchedByCode?.createdAtMs || matchedByNameDate?.createdAtMs || 0;
+      const effectiveCreatedAtMs = resolveEffectiveBookingTimestampMs(rec, linkedWebCreatedAtMs);
+
+      if (finalPhone === rec.customerPhone && effectiveCreatedAtMs === rec.createdAtMs) {
+        return rec;
+      }
+      return {
+        ...rec,
+        customerPhone: finalPhone,
+        createdAtMs: effectiveCreatedAtMs,
+      };
     });
-  }, [syncedRecords, webBookingsList]);
+
+    return enriched.sort((a, b) => {
+      const diff = (b.createdAtMs || 0) - (a.createdAtMs || 0);
+      if (diff !== 0) return diff;
+      return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
+    });
+  }, [syncedRecords, webBookingsList, cloudTombstoneVersion]);
+
+  // Silently heal any Firestore reconciliations doc whose createdAt was wrongly stamped on re-sync
+  useEffect(() => {
+    if (!billAdminUid || isBillEmailUnverified || syncedRecords.length === 0) return;
+    const rawById = new Map(syncedRecords.map((r) => [r.id, r]));
+    for (const enriched of enrichedSyncedRecords) {
+      if (healedRecIdsRef.current.has(enriched.id)) continue;
+      const raw = rawById.get(enriched.id);
+      if (!raw) continue;
+      if (
+        enriched.createdAtMs > 0 &&
+        Math.abs((raw.createdAtMs || 0) - enriched.createdAtMs) > 60 * 60 * 1000
+      ) {
+        healedRecIdsRef.current.add(enriched.id);
+        void healReconciliationCreatedAt(enriched.id, enriched.createdAtMs);
+      }
+    }
+  }, [billAdminUid, isBillEmailUnverified, syncedRecords, enrichedSyncedRecords]);
 
   const unsettledVendorCount = useMemo(
     () => enrichedSyncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
@@ -4966,6 +5069,25 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             onLoadRecord={handleLoadSyncedRecord}
             onOpenModal={(type, record) => setActionModal({ type, record })}
             onRequestOwnerUnlock={handleRequestOwnerUnlock}
+            onRecordDeleted={(deletedId, deletedReceipt) => {
+              const normDeleted = normalizeBookingSyncKey(deletedReceipt);
+              if (normDeleted) {
+                syncedWebBookingCodesRef.current.add(normDeleted);
+              }
+              setSyncedRecords((prev) =>
+                prev.filter(
+                  (r) =>
+                    r.id !== deletedId &&
+                    (!normDeleted || normalizeBookingSyncKey(r.receiptNumber) !== normDeleted)
+                )
+              );
+              setWebBookingsList((prev) =>
+                prev.filter(
+                  (b) => !normDeleted || normalizeBookingSyncKey(b.bookingCode) !== normDeleted
+                )
+              );
+              setCloudTombstoneVersion((v) => v + 1);
+            }}
             onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
           />
         )}
@@ -5161,6 +5283,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ) : activeTab === 'vendor' ? (
           <VendorSettlementTab
             records={enrichedSyncedRecords}
+            isOwnerUnlocked={isOwnerUnlocked}
             onFeedback={(msg) => setExportFeedback({ type: 'success', text: msg })}
           />
         ) : activeTab === 'reminder' ? (
