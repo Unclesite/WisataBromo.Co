@@ -200,6 +200,7 @@ export interface SaveKwitansiToBillInput {
   existingPublicInvoiceCode?: string | null;
   existingVendorFileNames?: string[];
   originalCreatedAtIso?: string;
+  hasDocumentationOverride?: boolean;
 }
 
 export interface SaveKwitansiToBillResult {
@@ -1278,9 +1279,27 @@ export async function saveKwitansiToBill(
     : receiptDateIso && receiptDateIso < todayIso
     ? `${BOOKED_AT_MARKER_PREFIX}${receiptDateIso}`
     : '';
+  const docRequiredForKwitansi = detectDocumentationRequirementFromKwitansi({
+    formData,
+    packageTitle: safePackageTitle,
+    packageId: input.packageId,
+    tripDate: safeTripDate,
+    tripTime: safeTripTime,
+    totalCustomer,
+    paxCount: safePaxCount,
+    hasDocumentationOverride: input.hasDocumentationOverride,
+  });
+  const docReqMarker = `${DOC_REQUIRED_MARKER_PREFIX}${docRequiredForKwitansi ? 'yes' : 'no'}`;
+
   const mergedVendorFileNames = [
-    ...baseVendorFiles.filter((s) => !s.startsWith(BOOKED_AT_MARKER_PREFIX)),
+    ...baseVendorFiles.filter(
+      (s) =>
+        !s.startsWith(BOOKED_AT_MARKER_PREFIX) &&
+        !s.startsWith(DOC_REQUIRED_MARKER_PREFIX) &&
+        (docRequiredForKwitansi || !s.startsWith(DOC_STATUS_MARKER_PREFIX))
+    ),
     ...(resolvedBookedAtMarker ? [clampStr(resolvedBookedAtMarker, 120)] : []),
+    docReqMarker,
   ].slice(0, 20);
 
   const reconciliationPayload = {
@@ -1595,6 +1614,11 @@ export async function syncWebBookingToBill(
       : booking.pickupTime || undefined,
     paymentSchemeOverride: isPaidOff ? 'full_to_us' : 'dp_onsite',
     originalCreatedAtIso: booking.createdAt,
+    hasDocumentationOverride: Boolean(
+      booking.includeDocumentation ||
+        booking.includeDrone ||
+        (Number(booking.photographerCount) || 0) > 0
+    ),
   });
 }
 
@@ -2333,6 +2357,410 @@ export async function markVendorBriefingSent(
   }
 
   return sentStamp;
+}
+
+export const DOC_REQUIRED_MARKER_PREFIX = 'doc_req:';
+export const DOC_STATUS_MARKER_PREFIX = 'doc_status:';
+const DOC_STATUS_STORAGE_KEY = 'wisatabromo_doc_status_v1';
+
+function readLocalDocStatusMap(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DOC_STATUS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalDocStatusMap(map: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DOC_STATUS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getIsoWeekday(isoDate: string): number {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return -1;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? -1 : d.getDay();
+}
+
+/**
+ * Checks whether a trip is Open Trip Bromo Start Surabaya via Pasuruan / Tosari
+ * (excluded from Admin Kwitansi documentation tracking).
+ */
+export function isOpenTripSurabayaViaPasuruan(input: {
+  packageId?: string;
+  title?: string;
+  notes?: string;
+  tripOrigin?: string;
+  tripDate?: string;
+  tripTime?: string;
+  totalCustomer?: number;
+  paxCount?: number;
+  itemsText?: string;
+}): boolean {
+  const titleLower = (input.title || '').toLowerCase();
+  const fullText = `${input.title || ''} ${input.notes || ''} ${input.tripOrigin || ''} ${input.itemsText || ''}`.toLowerCase();
+
+  const isOpenTrip =
+    input.packageId === 'open-trip-surabaya' ||
+    titleLower.includes('open trip') ||
+    titleLower.includes('sharing trip') ||
+    titleLower.includes('sharing');
+  const isSurabaya =
+    input.packageId === 'open-trip-surabaya' ||
+    titleLower.includes('surabaya') ||
+    titleLower.includes('sidoarjo') ||
+    /\bsby\b/.test(titleLower);
+
+  if (!isOpenTrip || !isSurabaya) return false;
+
+  // Explicit via Malang route is NOT via Pasuruan
+  if (fullText.includes('via malang') || fullText.includes('harian via malang')) {
+    return false;
+  }
+
+  // Explicit via Pasuruan / Tosari / Wonokitri
+  if (
+    fullText.includes('pasuruan') ||
+    fullText.includes('tosari') ||
+    fullText.includes('wonokitri') ||
+    fullText.includes('weekend via tosari')
+  ) {
+    return true;
+  }
+
+  // Open Trip Surabaya via Tosari/Pasuruan departs Saturday 22:00 (Sunday sunrise) at Rp 400k-450k/pax,
+  // whereas via Malang departs 23:00 at Rp 750k-800k/pax.
+  const tripTimeClean = (input.tripTime || '').trim();
+  if (/^22[:.]/.test(tripTimeClean)) {
+    return true;
+  }
+
+  const pax = Math.max(1, Number(input.paxCount) || 1);
+  const total = Math.max(0, Number(input.totalCustomer) || 0);
+  const perPax = total > 0 ? total / pax : 0;
+  if (perPax > 0 && perPax <= 550000) {
+    return true;
+  }
+
+  const isoDate = normalizeIsoDateOrEmpty(input.tripDate);
+  const weekday = isoDate ? getIsoWeekday(isoDate) : -1;
+  if (weekday === 6 || weekday === 0) {
+    return true;
+  }
+
+  return false;
+}
+
+function isExcludedStandaloneDocCategory(input: {
+  packageId?: string;
+  title?: string;
+  receiptNumber?: string;
+}): boolean {
+  if (input.packageId === 'sewa-trail-sukapura' || input.packageId === 'bromo-picnic-savana') {
+    return true;
+  }
+  const cat = extractPackageCategoryKey(input.title);
+  if (cat === 'trail' || cat === 'picnic') {
+    return true;
+  }
+  const titleLower = (input.title || '').toLowerCase();
+  const receiptUpper = (input.receiptNumber || '').toUpperCase();
+  if (
+    titleLower.includes('sewa trail') ||
+    titleLower.includes('sewa motor trail') ||
+    titleLower.includes('motor trail')
+  ) {
+    return true;
+  }
+  if (
+    (receiptUpper.includes('PICNIC') || titleLower.includes('picnic') || titleLower.includes('piknik')) &&
+    !titleLower.includes('open trip') &&
+    !titleLower.includes('private') &&
+    !titleLower.includes('long jeep')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function hasPositiveDocumentationKeyword(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (lower.includes('dokumentasi: ya')) return true;
+  if (
+    /\+\s*dokumentasi|\bplus\s+dokumentasi\b|\binclude\s+doc\b|\binclude\s+dokumentasi\b|\+\s*doc\b|\bplus\s+doc\b/.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\bfotografer\b|\bphotographer\b|\bdslr\b|\bmirrorless\b|\bfoto\s*&\s*video\b|\bfoto\s+video\b|\badd-on\s+drone\b|\bdrone\b/.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function detectDocumentationRequirementFromKwitansi(params: {
+  formData: KwitansiData;
+  packageTitle: string;
+  packageId?: string;
+  tripDate: string;
+  tripTime: string;
+  totalCustomer: number;
+  paxCount: number;
+  hasDocumentationOverride?: boolean;
+}): boolean {
+  const itemsText = (params.formData.items || [])
+    .map((it) => it.description || '')
+    .join(' · ');
+
+  // 1. Mandatory exclusions: Sewa Trail, Piknik, Open Trip Surabaya via Pasuruan/Tosari
+  if (
+    isExcludedStandaloneDocCategory({
+      packageId: params.packageId,
+      title: params.packageTitle,
+      receiptNumber: params.formData.receiptNumber,
+    })
+  ) {
+    return false;
+  }
+  if (
+    isOpenTripSurabayaViaPasuruan({
+      packageId: params.packageId,
+      title: params.packageTitle,
+      notes: params.formData.notes,
+      tripOrigin: params.formData.pickupLocation,
+      tripDate: params.tripDate,
+      tripTime: params.tripTime,
+      totalCustomer: params.totalCustomer,
+      paxCount: params.paxCount,
+      itemsText,
+    })
+  ) {
+    return false;
+  }
+
+  // 2. Explicit override (e.g., from Website booking payload)
+  if (typeof params.hasDocumentationOverride === 'boolean') {
+    return params.hasDocumentationOverride;
+  }
+
+  // 3. Dedicated photographer / drone add-on rows in kwitansi items
+  const hasDocAddonRow = (params.formData.items || []).some(
+    (it) => it.source === 'photographer' || it.source === 'drone'
+  );
+  if (hasDocAddonRow) return true;
+
+  // 4. Packages that inherently include documentation (Private Surabaya VIP & Open Trip Surabaya via Malang)
+  if (params.packageId === 'private-jeep-surabaya' || params.packageId === 'open-trip-surabaya') {
+    return true;
+  }
+
+  const combinedText = `${params.packageTitle} ${itemsText} ${params.formData.notes || ''}`;
+  if (/dokumentasi:\s*tidak/i.test(combinedText) && !/\b(drone|fotografer|photographer)\b/i.test(combinedText)) {
+    return false;
+  }
+  if (/tanpa\s+dokumentasi|tanpa\s+doc\b/i.test(combinedText) && !/\b(drone|fotografer|photographer)\b/i.test(combinedText)) {
+    return false;
+  }
+
+  return hasPositiveDocumentationKeyword(combinedText);
+}
+
+/**
+ * Determines if a reconciliation record qualifies for Dokumentasi Belum / Selesai tracking.
+ * Excluded: Cancelled trips, Sewa Trail, standalone Piknik, and Open Trip Bromo Start Surabaya via Pasuruan / Tosari.
+ */
+export function requiresDocumentationTracking(
+  record: Pick<
+    BillReconciliationRecord,
+    | 'bookingStatus'
+    | 'title'
+    | 'receiptNumber'
+    | 'notes'
+    | 'tripOrigin'
+    | 'tripDate'
+    | 'tripTime'
+    | 'totalCustomer'
+    | 'paxCount'
+    | 'vendorFileNames'
+  >
+): boolean {
+  if (record.bookingStatus === 'cancelled') return false;
+
+  // Always enforce exclusions first
+  if (
+    isExcludedStandaloneDocCategory({
+      title: record.title,
+      receiptNumber: record.receiptNumber,
+    })
+  ) {
+    return false;
+  }
+  if (
+    isOpenTripSurabayaViaPasuruan({
+      title: record.title,
+      notes: record.notes,
+      tripOrigin: record.tripOrigin,
+      tripDate: record.tripDate,
+      tripTime: record.tripTime,
+      totalCustomer: record.totalCustomer,
+      paxCount: record.paxCount,
+    })
+  ) {
+    return false;
+  }
+
+  const files = Array.isArray(record.vendorFileNames) ? record.vendorFileNames : [];
+  for (const entry of files) {
+    if (typeof entry !== 'string') continue;
+    if (entry === `${DOC_REQUIRED_MARKER_PREFIX}yes`) return true;
+    if (entry === `${DOC_REQUIRED_MARKER_PREFIX}no`) return false;
+    if (entry.startsWith(DOC_STATUS_MARKER_PREFIX)) return true;
+  }
+
+  const titleLower = (record.title || '').toLowerCase();
+  const notesLower = (record.notes || '').toLowerCase();
+  const combined = `${titleLower} ${notesLower}`;
+
+  // Explicit negative flag from website booking or manual notes (unless drone/fotografer add-on exists)
+  if (
+    (notesLower.includes('dokumentasi: tidak') ||
+      combined.includes('tanpa dokumentasi') ||
+      /\btanpa\s+doc\b/.test(combined)) &&
+    !/\b(drone|fotografer|photographer)\b/.test(combined)
+  ) {
+    return false;
+  }
+
+  if (hasPositiveDocumentationKeyword(combined)) {
+    return true;
+  }
+
+  // Private Trip Start Surabaya Raya & Open Trip Start Surabaya via Malang include documentation by default
+  if (
+    (titleLower.includes('private') && titleLower.includes('surabaya')) ||
+    (titleLower.includes('open trip') && titleLower.includes('surabaya') && combined.includes('via malang'))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Dokumentasi Belum / Dokumentasi Selesai badge & controls ONLY appear once
+ * the trip has reached its scheduled trip date (Hari H or later).
+ */
+export function isDocumentationDueVisible(
+  record: Pick<
+    BillReconciliationRecord,
+    | 'bookingStatus'
+    | 'title'
+    | 'receiptNumber'
+    | 'notes'
+    | 'tripOrigin'
+    | 'tripDate'
+    | 'tripTime'
+    | 'totalCustomer'
+    | 'paxCount'
+    | 'vendorFileNames'
+  >,
+  todayIso: string = getTodayIsoDate()
+): boolean {
+  if (!requiresDocumentationTracking(record)) return false;
+  const tripIso = normalizeIsoDateOrEmpty(record.tripDate);
+  if (!tripIso || !todayIso) return false;
+  return todayIso >= tripIso;
+}
+
+export function getDocumentationDoneAt(
+  record: Pick<BillReconciliationRecord, 'id' | 'vendorFileNames'>,
+  localOverrides?: Record<string, string | null>
+): string {
+  if (localOverrides && Object.prototype.hasOwnProperty.call(localOverrides, record.id)) {
+    return localOverrides[record.id] || '';
+  }
+  const files = Array.isArray(record.vendorFileNames) ? record.vendorFileNames : [];
+  for (const entry of files) {
+    if (typeof entry === 'string' && entry.startsWith(`${DOC_STATUS_MARKER_PREFIX}done:`)) {
+      return entry.slice(`${DOC_STATUS_MARKER_PREFIX}done:`.length).trim() || 'done';
+    }
+    if (entry === `${DOC_STATUS_MARKER_PREFIX}done`) {
+      return 'done';
+    }
+  }
+  const localMap = readLocalDocStatusMap();
+  return localMap[record.id] || '';
+}
+
+export function isDocumentationCompleted(
+  record: Pick<BillReconciliationRecord, 'id' | 'vendorFileNames'>,
+  localOverrides?: Record<string, string | null>
+): boolean {
+  return Boolean(getDocumentationDoneAt(record, localOverrides));
+}
+
+/**
+ * Persists "Dokumentasi Selesai" / "Dokumentasi Belum" status into
+ * reconciliations/{id}.vendorFileNames (accessible to both Admin & Owner)
+ * with immediate localStorage mirror.
+ */
+export async function markDocumentationCompleted(
+  record: BillReconciliationRecord,
+  completed: boolean
+): Promise<string> {
+  const doneStamp = completed ? getTodayIsoDate() : '';
+
+  const localMap = readLocalDocStatusMap();
+  if (completed) {
+    localMap[record.id] = doneStamp;
+  } else {
+    delete localMap[record.id];
+  }
+  writeLocalDocStatusMap(localMap);
+
+  const user = billAuth.currentUser;
+  if (!user || !isAuthorizedBillAdmin(user)) {
+    return doneStamp;
+  }
+
+  const baseFiles = (Array.isArray(record.vendorFileNames) ? record.vendorFileNames : []).filter(
+    (entry) => typeof entry === 'string' && !entry.startsWith(DOC_STATUS_MARKER_PREFIX)
+  );
+  const nextFiles = completed
+    ? [...baseFiles, `${DOC_STATUS_MARKER_PREFIX}done:${doneStamp}`]
+    : baseFiles;
+
+  try {
+    await updateDoc(doc(billDb, 'reconciliations', record.id), {
+      vendorFileNames: nextFiles.slice(0, 20),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Could not sync documentation status marker to Firestore:', error);
+  }
+
+  return doneStamp;
 }
 
 export function isMissingVendorInfo(record: BillReconciliationRecord): boolean {

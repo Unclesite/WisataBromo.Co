@@ -5,6 +5,7 @@ import {
   Calendar,
   CalendarClock,
   CalendarPlus,
+  Camera,
   Check,
   CheckCircle2,
   Compass,
@@ -46,11 +47,15 @@ import {
   formatPaidOffDateLabel,
   getBookingDateInfo,
   getBookingTimestampMs,
+  getDocumentationDoneAt,
   getKnownVendorNames,
   getTodayIsoDate,
   getVendorBriefingSentAt,
+  isDocumentationCompleted,
+  isDocumentationDueVisible,
   isMissingVendorInfo,
   isVendorBriefingSent,
+  markDocumentationCompleted,
   markVendorBriefingSent,
   normalizeWhatsAppPhone,
   resolveCustomerPhone,
@@ -82,6 +87,8 @@ type OperationsStatusFilter =
   | 'all'
   | 'vendor_unsent'
   | 'vendor_sent'
+  | 'doc_pending'
+  | 'doc_done'
   | 'missing_vendor'
   | 'dp'
   | 'paid'
@@ -159,6 +166,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [revealedPhoneIds, setRevealedPhoneIds] = useState<Record<string, boolean>>({});
   const [localVendorSentOverrides, setLocalVendorSentOverrides] = useState<
+    Record<string, string | null>
+  >({});
+  const [localDocStatusOverrides, setLocalDocStatusOverrides] = useState<
     Record<string, string | null>
   >({});
 
@@ -350,6 +360,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     let missingVendor = 0;
     let vendorSent = 0;
     let vendorUnsent = 0;
+    let docPending = 0;
+    let docDone = 0;
     let dp = 0;
     let paid = 0;
     let rescheduled = 0;
@@ -363,6 +375,10 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
         if (isMissingVendorInfo(r)) missingVendor += 1;
         if (isVendorBriefingSent(r, localVendorSentOverrides)) vendorSent += 1;
         else vendorUnsent += 1;
+        if (isDocumentationDueVisible(r, todayIso)) {
+          if (isDocumentationCompleted(r, localDocStatusOverrides)) docDone += 1;
+          else docPending += 1;
+        }
         if (r.customerPaidOff) paid += 1;
         else dp += 1;
         if (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate)) rescheduled += 1;
@@ -372,6 +388,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       all: records.length,
       vendorSent,
       vendorUnsent,
+      docPending,
+      docDone,
       missingVendor,
       dp,
       paid,
@@ -379,7 +397,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       cancelled,
       activeWithDate,
     };
-  }, [records, localVendorSentOverrides]);
+  }, [records, localVendorSentOverrides, localDocStatusOverrides, todayIso]);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -418,6 +436,21 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     );
   };
 
+  const handleToggleDocumentationStatus = async (
+    rec: BillReconciliationRecord,
+    completed: boolean
+  ) => {
+    const stamp = completed ? getTodayIsoDate() : null;
+    setLocalDocStatusOverrides((prev) => ({ ...prev, [rec.id]: stamp }));
+    await markDocumentationCompleted(rec, completed);
+    const label = rec.customerName || rec.receiptNumber || 'Transaksi';
+    onFeedback(
+      completed
+        ? `Dokumentasi "${label}" ditandai: Dokumentasi Selesai.`
+        : `Dokumentasi "${label}" dikembalikan ke: Dokumentasi Belum.`
+    );
+  };
+
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const targetVendor = vendorFilter.trim().toLowerCase();
@@ -427,12 +460,16 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       const isRescheduled =
         !isCancelled && (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate));
       const isSentToVendor = !isCancelled && isVendorBriefingSent(r, localVendorSentOverrides);
+      const isDocVisible = !isCancelled && isDocumentationDueVisible(r, todayIso);
+      const isDocDone = isDocVisible && isDocumentationCompleted(r, localDocStatusOverrides);
       const tripIso = normalizeIsoDate(r.tripDate);
       const endIso = normalizeIsoDate(r.tripEndDate);
       const bookingIso = formatLocalIsoDate(getBookingTimestampMs(r));
 
       if (statusFilter === 'vendor_sent' && !isSentToVendor) return false;
       if (statusFilter === 'vendor_unsent' && (isCancelled || isSentToVendor)) return false;
+      if (statusFilter === 'doc_pending' && (!isDocVisible || isDocDone)) return false;
+      if (statusFilter === 'doc_done' && (!isDocVisible || !isDocDone)) return false;
       if (isOwnerUnlocked && statusFilter === 'missing_vendor' && !isMissingVendorInfo(r)) return false;
       if (statusFilter === 'dp' && (isCancelled || r.customerPaidOff)) return false;
       if (statusFilter === 'paid' && (isCancelled || !r.customerPaidOff)) return false;
@@ -538,6 +575,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     sortBy,
     isOwnerUnlocked,
     localVendorSentOverrides,
+    localDocStatusOverrides,
     todayIso,
     tomorrowIso,
     next7Iso,
@@ -643,8 +681,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isOwnerUnlocked
-                ? 'Mode Owner aktif — harga setor, edit vendor, dan nomor/WA vendor terbuka (nomor vendor disembunyikan sampai diklik).'
-                : 'Admin dapat melihat & chat WA Customer langsung. Harga setor, nomor WA vendor, edit vendor, dan WA vendor khusus Owner.'}
+                ? 'Mode Owner aktif — harga setor, edit vendor, nomor/WA vendor, serta status dokumentasi Hari H terbuka.'
+                : 'Admin dapat melihat & chat WA Customer serta mengubah status Dokumentasi (Hari H). Harga setor, nomor WA vendor, edit vendor, dan WA vendor khusus Owner.'}
             </p>
           </div>
 
@@ -976,6 +1014,16 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                   label: `Sudah Kirim Vendor (${counts.vendorSent})`,
                   tone: 'emerald' as const,
                 },
+                {
+                  id: 'doc_pending',
+                  label: `Dokumentasi Belum (${counts.docPending})`,
+                  highlight: counts.docPending > 0,
+                },
+                {
+                  id: 'doc_done',
+                  label: `Dokumentasi Selesai (${counts.docDone})`,
+                  tone: 'emerald' as const,
+                },
                 ...(isOwnerUnlocked
                   ? [
                       {
@@ -1076,6 +1124,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             const missingVendor = isMissingVendorInfo(rec);
             const vendorSentAt = getVendorBriefingSentAt(rec, localVendorSentOverrides);
             const isVendorSent = !isCancelled && Boolean(vendorSentAt);
+            const showDocStatus = !isCancelled && isDocumentationDueVisible(rec, todayIso);
+            const docDoneAt = showDocStatus
+              ? getDocumentationDoneAt(rec, localDocStatusOverrides)
+              : '';
+            const isDocDone = showDocStatus && Boolean(docDoneAt);
             const bookingDateInfo = getBookingDateInfo(rec);
             const bookingMs = bookingDateInfo.ms;
             const bookingIsoDate = formatLocalIsoDate(bookingMs);
@@ -1175,6 +1228,34 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-semibold">
                             <span>Belum Kirim ke Vendor</span>
                           </span>
+                        ))}
+
+                      {/* Status Dokumentasi (Muncul mulai Hari H / Tanggal Trip — Admin & Owner dapat lihat & ubah) */}
+                      {showDocStatus &&
+                        (isDocDone ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleDocumentationStatus(rec, false)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-[10.5px] font-bold cursor-pointer transition-colors"
+                            title={`Dokumentasi selesai${
+                              docDoneAt && docDoneAt !== 'done'
+                                ? ` (${formatPaidOffDateLabel(docDoneAt) || docDoneAt})`
+                                : ''
+                            }. Klik untuk ubah ke Dokumentasi Belum.`}
+                          >
+                            <Camera className="w-2.5 h-2.5 text-emerald-600" />
+                            <span>Dokumentasi Selesai</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleDocumentationStatus(rec, true)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-800 hover:bg-violet-100 text-[10.5px] font-bold cursor-pointer transition-colors"
+                            title="Trip sudah masuk Hari H & memakai paket dokumentasi. Klik untuk ganti ke Dokumentasi Selesai."
+                          >
+                            <Camera className="w-2.5 h-2.5 text-violet-600" />
+                            <span>Dokumentasi Belum</span>
+                          </button>
                         ))}
 
                       {isRescheduled && (
@@ -1442,6 +1523,31 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
                         <span>WA Cust</span>
                       </a>
+                    )}
+
+                    {/* Quick Documentation Status Toggle (Hari H+ only, accessible for Admin & Owner) */}
+                    {showDocStatus && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleDocumentationStatus(rec, !isDocDone)}
+                        className={`inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                          isDocDone
+                            ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                            : 'border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800'
+                        }`}
+                        title={
+                          isDocDone
+                            ? 'Dokumentasi sudah selesai — klik untuk kembalikan ke Dokumentasi Belum'
+                            : 'Klik untuk menandai Dokumentasi Selesai'
+                        }
+                      >
+                        {isDocDone ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 text-violet-600" />
+                        )}
+                        <span>{isDocDone ? 'Dokumentasi Selesai' : 'Tandai Doc Selesai'}</span>
+                      </button>
                     )}
 
                     {!isCancelled && !rec.customerPaidOff && (
