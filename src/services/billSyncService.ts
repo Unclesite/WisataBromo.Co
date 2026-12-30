@@ -29,7 +29,7 @@ import {
   computeKwitansiTotals,
   formatRupiah,
 } from '../utils/kwitansiExport';
-import { calculateBromoTripSchedule } from '../utils/highSeasonCalendar';
+import { calculateBromoTripSchedule, checkIsHighSeason } from '../utils/highSeasonCalendar';
 import {
   OFFICIAL_VENDORS,
   type OfficialVendorContact,
@@ -123,6 +123,7 @@ export interface BillReconciliationRecord {
   customerFileNames: string[];
   vendorFileNames: string[];
   notes: string;
+  itemsSummary?: string[];
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -698,49 +699,97 @@ export const PACKAGE_CATEGORY_OPTIONS: Array<{
  * Extracts a clean canonical start-city label from tripOrigin or package title
  * so Operational Table, H-1 Reminder & Vendor Settlement filters group departures consistently.
  */
-export function extractStartCityLabel(origin?: string | null, title?: string | null): string {
-  const combined = `${origin || ''} ${title || ''}`.toLowerCase();
+function matchStartCityFromText(text: string, isTitleFallback = false): string {
+  const lower = (text || '').toLowerCase();
+  if (!lower.trim()) return '';
+
   if (
-    combined.includes('surabaya') ||
-    combined.includes('sidoarjo') ||
-    combined.includes('juanda') ||
-    /\bsby\b/.test(combined)
+    lower.includes('surabaya') ||
+    lower.includes('sidoarjo') ||
+    lower.includes('juanda') ||
+    lower.includes('bungurasih') ||
+    lower.includes('pasar turi') ||
+    lower.includes('gubeng') ||
+    /\bsby\b/.test(lower)
   ) {
     return 'Surabaya';
   }
-  if (combined.includes('batu')) return 'Kota Batu';
   if (
-    combined.includes('gubugklakah') ||
-    combined.includes('gubukklakah') ||
-    combined.includes('tumpang')
+    lower.includes('gubugklakah') ||
+    lower.includes('gubukklakah') ||
+    lower.includes('tumpang')
   ) {
     return 'Gubugklakah';
   }
   if (
-    combined.includes('tosari') ||
-    combined.includes('wonokitri') ||
-    combined.includes('pasuruan')
+    lower.includes('tosari') ||
+    lower.includes('wonokitri') ||
+    lower.includes('pasuruan')
   ) {
     return 'Tosari';
   }
   if (
-    combined.includes('sukapura') ||
-    combined.includes('probolinggo') ||
-    combined.includes('cemoro lawang') ||
-    combined.includes('cemara lawang') ||
-    combined.includes('ngadisari')
+    lower.includes('sukapura') ||
+    lower.includes('probolinggo') ||
+    lower.includes('cemoro lawang') ||
+    lower.includes('cemara lawang') ||
+    lower.includes('ngadisari')
   ) {
     return 'Sukapura';
   }
-  if (combined.includes('malang') || /\bmlg\b/.test(combined)) return 'Kota Malang';
+
+  // Handle combined title "Start Malang / Batu" safely: default to Kota Malang unless Batu is explicitly in origin
+  const hasCombinedMalangBatu =
+    isTitleFallback && /malang\s*[/&-]\s*batu|batu\s*[/&-]\s*malang/.test(lower);
+  if (hasCombinedMalangBatu) {
+    return 'Kota Malang';
+  }
+
   if (
-    combined.includes('picnic') ||
-    combined.includes('piknik') ||
-    combined.includes('savana') ||
-    combined.includes('widodaren')
+    lower.includes('kota batu') ||
+    lower.includes('start batu') ||
+    lower.includes('songgoriti') ||
+    lower.includes('selecta') ||
+    lower.includes('jatim park') ||
+    lower.includes('junrejo') ||
+    lower.includes('bumiaji') ||
+    lower.includes('oro-oro ombo') ||
+    lower.includes('pujon') ||
+    /\bbatu\b/.test(lower)
+  ) {
+    return 'Kota Batu';
+  }
+  if (
+    lower.includes('malang') ||
+    lower.includes('kotabaru') ||
+    lower.includes('arjosari') ||
+    lower.includes('klojen') ||
+    lower.includes('lowokwaru') ||
+    lower.includes('blimbing') ||
+    lower.includes('sukun') ||
+    /\bmlg\b/.test(lower)
+  ) {
+    return 'Kota Malang';
+  }
+  if (
+    lower.includes('picnic') ||
+    lower.includes('piknik') ||
+    lower.includes('savana') ||
+    lower.includes('widodaren')
   ) {
     return 'Savana Bromo';
   }
+  return '';
+}
+
+export function extractStartCityLabel(origin?: string | null, title?: string | null): string {
+  // Always inspect explicit pickup/origin first so "Open Trip Start Malang / Batu" doesn't mislabel Malang as Batu
+  const fromOrigin = matchStartCityFromText(origin || '', false);
+  if (fromOrigin) return fromOrigin;
+
+  const fromTitle = matchStartCityFromText(title || '', true);
+  if (fromTitle) return fromTitle;
+
   const cleaned = (origin || '').trim();
   return cleaned ? cleaned.slice(0, 40) : 'Lainnya';
 }
@@ -1126,16 +1175,65 @@ export function normalizeTripTimeHHMM(raw: string, fallback = '23:00'): string {
   return safeFallback;
 }
 
+const FLEXIBLE_MONTH_MAP: Record<string, string> = {
+  jan: '01',
+  januari: '01',
+  january: '01',
+  feb: '02',
+  februari: '02',
+  february: '02',
+  mar: '03',
+  maret: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  mei: '05',
+  may: '05',
+  jun: '06',
+  juni: '06',
+  june: '06',
+  jul: '07',
+  juli: '07',
+  july: '07',
+  agu: '08',
+  agt: '08',
+  agustus: '08',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  okt: '10',
+  oktober: '10',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  des: '12',
+  desember: '12',
+  dec: '12',
+  december: '12',
+};
+
 export function normalizeIsoDateOrEmpty(raw?: string): string {
-  const clean = (raw || '').trim().slice(0, 40);
+  const clean = (raw || '').trim().slice(0, 48);
   if (!clean) return '';
-  const isoPrefix = clean.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (isoPrefix) return isoPrefix[1];
+  const isoPrefix = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoPrefix) {
+    return `${isoPrefix[1]}-${isoPrefix[2].padStart(2, '0')}-${isoPrefix[3].padStart(2, '0')}`;
+  }
   const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
     const dd = dmy[1].padStart(2, '0');
     const mm = dmy[2].padStart(2, '0');
     return `${dmy[3]}-${mm}-${dd}`;
+  }
+  const named = clean.toLowerCase().match(/\b(\d{1,2})\s+([a-z]{3,10})\s+(\d{4})\b/);
+  if (named) {
+    const mm = FLEXIBLE_MONTH_MAP[named[2]];
+    if (mm) {
+      return `${named[3]}-${mm}-${named[1].padStart(2, '0')}`;
+    }
   }
   return '';
 }
@@ -2603,9 +2701,12 @@ export function requiresDocumentationTracking(
     | 'totalCustomer'
     | 'paxCount'
     | 'vendorFileNames'
-  >
+  > &
+    Partial<Pick<BillReconciliationRecord, 'discountAmount' | 'itemsSummary'>>
 ): boolean {
   if (record.bookingStatus === 'cancelled') return false;
+
+  const itemsText = Array.isArray(record.itemsSummary) ? record.itemsSummary.join(' · ') : '';
 
   // Always enforce exclusions first
   if (
@@ -2625,6 +2726,7 @@ export function requiresDocumentationTracking(
       tripTime: record.tripTime,
       totalCustomer: record.totalCustomer,
       paxCount: record.paxCount,
+      itemsText,
     })
   ) {
     return false;
@@ -2640,7 +2742,7 @@ export function requiresDocumentationTracking(
 
   const titleLower = (record.title || '').toLowerCase();
   const notesLower = (record.notes || '').toLowerCase();
-  const combined = `${titleLower} ${notesLower}`;
+  const combined = `${titleLower} ${notesLower} ${itemsText.toLowerCase()}`;
 
   // Explicit negative flag from website booking or manual notes (unless drone/fotografer add-on exists)
   if (
@@ -2664,12 +2766,48 @@ export function requiresDocumentationTracking(
     return true;
   }
 
+  // Historical Open Trip Start Malang / Batu price-tier inference (for legacy records without doc_req or notes tags):
+  // Reguler: Malang 275k (tanpa doc) / 325k (+doc), Batu 325k (tanpa doc) / 375k (+doc)
+  // High Season: Malang 325k (tanpa doc) / 375k (+doc), Batu 375k (tanpa doc) / 425k (+doc)
+  const isOpenTripMalangBatu =
+    (titleLower.includes('open trip') || titleLower.includes('sharing')) &&
+    (titleLower.includes('malang') || titleLower.includes('batu')) &&
+    !titleLower.includes('surabaya');
+
+  if (isOpenTripMalangBatu) {
+    const pax = Math.max(1, Number(record.paxCount) || 1);
+    const grossTotal =
+      Math.max(0, Number(record.totalCustomer) || 0) +
+      Math.max(0, Number(record.discountAmount) || 0);
+    const wnaMatch = notesLower.match(/wna\s*:\s*(\d+)/);
+    const wnaCount = wnaMatch ? Math.max(0, parseInt(wnaMatch[1], 10) || 0) : 0;
+    const adjustedGross = Math.max(0, grossTotal - wnaCount * 255000);
+    const perPax = adjustedGross > 0 ? Math.round(adjustedGross / pax) : 0;
+
+    const tripIso = normalizeIsoDateOrEmpty(record.tripDate);
+    const isHighSeason = tripIso ? checkIsHighSeason(tripIso).isHighSeason : false;
+    const startCity = extractStartCityLabel(record.tripOrigin, record.title);
+
+    if (perPax > 0) {
+      if (startCity === 'Kota Batu') {
+        if ((isHighSeason && perPax >= 420000) || (!isHighSeason && perPax >= 370000)) {
+          return true;
+        }
+      } else {
+        // Default Kota Malang
+        if ((isHighSeason && perPax >= 370000) || (!isHighSeason && perPax >= 320000)) {
+          return true;
+        }
+      }
+    }
+  }
+
   return false;
 }
 
 /**
  * Dokumentasi Belum / Dokumentasi Selesai badge & controls ONLY appear once
- * the trip has reached its scheduled trip date (Hari H or later).
+ * the trip has reached its scheduled trip date (Hari H or later — including past dates).
  */
 export function isDocumentationDueVisible(
   record: Pick<
@@ -2684,13 +2822,62 @@ export function isDocumentationDueVisible(
     | 'totalCustomer'
     | 'paxCount'
     | 'vendorFileNames'
-  >,
+  > &
+    Partial<Pick<BillReconciliationRecord, 'discountAmount' | 'itemsSummary'>>,
   todayIso: string = getTodayIsoDate()
 ): boolean {
   if (!requiresDocumentationTracking(record)) return false;
   const tripIso = normalizeIsoDateOrEmpty(record.tripDate);
   if (!tripIso || !todayIso) return false;
   return todayIso >= tripIso;
+}
+
+export const DOC_LINK_MARKER_PREFIX = 'doc_link:';
+const DOC_LINK_STORAGE_KEY = 'wisatabromo_doc_link_v1';
+
+function readLocalDocLinkMap(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DOC_LINK_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalDocLinkMap(map: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DOC_LINK_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getDocumentationLink(
+  record: Pick<BillReconciliationRecord, 'id' | 'vendorFileNames'>,
+  localOverrides?: Record<string, string>
+): string {
+  if (localOverrides && Object.prototype.hasOwnProperty.call(localOverrides, record.id)) {
+    return (localOverrides[record.id] || '').trim();
+  }
+  const files = Array.isArray(record.vendorFileNames) ? record.vendorFileNames : [];
+  for (const entry of files) {
+    if (typeof entry === 'string' && entry.startsWith(DOC_LINK_MARKER_PREFIX)) {
+      return entry.slice(DOC_LINK_MARKER_PREFIX.length).trim();
+    }
+  }
+  const localMap = readLocalDocLinkMap();
+  return localMap[record.id] || '';
 }
 
 export function getDocumentationDoneAt(
@@ -2721,15 +2908,17 @@ export function isDocumentationCompleted(
 }
 
 /**
- * Persists "Dokumentasi Selesai" / "Dokumentasi Belum" status into
- * reconciliations/{id}.vendorFileNames (accessible to both Admin & Owner)
+ * Persists "Dokumentasi Selesai" / "Dokumentasi Belum" status (and optional Google Drive link)
+ * into reconciliations/{id}.vendorFileNames (accessible to both Admin & Owner)
  * with immediate localStorage mirror.
  */
 export async function markDocumentationCompleted(
   record: BillReconciliationRecord,
-  completed: boolean
+  completed: boolean,
+  docLink?: string
 ): Promise<string> {
   const doneStamp = completed ? getTodayIsoDate() : '';
+  const cleanLink = typeof docLink === 'string' ? docLink.trim() : undefined;
 
   const localMap = readLocalDocStatusMap();
   if (completed) {
@@ -2739,17 +2928,36 @@ export async function markDocumentationCompleted(
   }
   writeLocalDocStatusMap(localMap);
 
+  if (cleanLink !== undefined) {
+    const linkMap = readLocalDocLinkMap();
+    if (cleanLink) {
+      linkMap[record.id] = cleanLink;
+    } else {
+      delete linkMap[record.id];
+    }
+    writeLocalDocLinkMap(linkMap);
+  }
+
   const user = billAuth.currentUser;
   if (!user || !isAuthorizedBillAdmin(user)) {
     return doneStamp;
   }
 
   const baseFiles = (Array.isArray(record.vendorFileNames) ? record.vendorFileNames : []).filter(
-    (entry) => typeof entry === 'string' && !entry.startsWith(DOC_STATUS_MARKER_PREFIX)
+    (entry) => {
+      if (typeof entry !== 'string') return false;
+      if (entry.startsWith(DOC_STATUS_MARKER_PREFIX)) return false;
+      if (cleanLink !== undefined && entry.startsWith(DOC_LINK_MARKER_PREFIX)) return false;
+      return true;
+    }
   );
-  const nextFiles = completed
-    ? [...baseFiles, `${DOC_STATUS_MARKER_PREFIX}done:${doneStamp}`]
-    : baseFiles;
+  const nextFiles = [...baseFiles];
+  if (completed) {
+    nextFiles.push(`${DOC_STATUS_MARKER_PREFIX}done:${doneStamp}`);
+  }
+  if (cleanLink && `${DOC_LINK_MARKER_PREFIX}${cleanLink}`.length <= 118) {
+    nextFiles.push(`${DOC_LINK_MARKER_PREFIX}${cleanLink}`);
+  }
 
   try {
     await updateDoc(doc(billDb, 'reconciliations', record.id), {
@@ -2761,6 +2969,122 @@ export async function markDocumentationCompleted(
   }
 
   return doneStamp;
+}
+
+export function buildDocumentationDeliveryWaUrl(
+  record: Pick<BillReconciliationRecord, 'customerName' | 'customerPhone' | 'tripDate' | 'title' | 'notes'>,
+  docLink?: string
+): string {
+  const phone = resolveCustomerPhone(record);
+  const digits = normalizeWhatsAppPhone(phone);
+  if (!digits) return '';
+
+  const customer = (record.customerName || 'Kak').trim();
+  const tripLabel = formatPaidOffDateLabel(record.tripDate) || record.tripDate || '-';
+  const cleanLink = (docLink || '').trim();
+  const lines = [
+    `Halo Kak *${customer}*, terima kasih sudah berwisata bersama *WisataBromo.co*!`,
+    '',
+    `Hasil dokumentasi trip Bromo tanggal *${tripLabel}* sudah selesai diproses.`,
+  ];
+  if (cleanLink) {
+    lines.push('', `Link Google Drive / Dokumentasi:`, cleanLink);
+  } else {
+    lines.push('', `Silakan konfirmasi jika link dokumentasi sudah diterima dengan baik ya Kak.`);
+  }
+  lines.push(
+    '',
+    `Jika berkenan, boleh bantu bagikan pengalaman trip-nya di ulasan Google / Instagram @wisatabromo.co ya Kak. Terima kasih banyak!`
+  );
+  return buildApiWhatsAppUrl(digits, lines.join('\n'));
+}
+
+export function buildOperationalManifestText(
+  records: BillReconciliationRecord[],
+  options: {
+    todayIso: string;
+    isOwnerUnlocked: boolean;
+    localDocStatusOverrides?: Record<string, string | null>;
+    filterSummary?: string;
+  }
+): string {
+  const active = records.filter((r) => r.bookingStatus !== 'cancelled');
+  const totalPax = active.reduce((acc, r) => acc + Math.max(1, Number(r.paxCount) || 1), 0);
+  const header = [
+    `*REKAP OPERASIONAL WISATABROMO.CO*`,
+    `Tanggal Cetak: ${formatPaidOffDateLabel(options.todayIso) || options.todayIso}`,
+    options.filterSummary ? `Filter: ${options.filterSummary}` : '',
+    `Total: ${active.length} Trip Aktif (${totalPax} Pax)`,
+    '----------------------------------',
+  ].filter(Boolean);
+
+  const body = active.slice(0, 40).map((rec, idx) => {
+    const startCity = extractStartCityLabel(rec.tripOrigin, rec.title);
+    const tripLabel = formatPaidOffDateLabel(rec.tripDate) || rec.tripDate || '-';
+    const remaining = rec.customerPaidOff
+      ? 0
+      : Math.max(0, (Number(rec.totalCustomer) || 0) - (Number(rec.dpPaidAmount) || 0));
+    const payStatus = rec.customerPaidOff
+      ? 'LUNAS'
+      : `DP (Sisa ${formatRupiah(remaining)})`;
+    const docVisible = isDocumentationDueVisible(rec, options.todayIso);
+    const docLabel = docVisible
+      ? isDocumentationCompleted(rec, options.localDocStatusOverrides)
+        ? 'Doc: SELESAI'
+        : 'Doc: BELUM'
+      : '';
+    const vendorLabel = rec.vendorName ? `Vendor: ${rec.vendorName}` : 'Vendor: Belum diisi';
+    const waCust = resolveCustomerPhone(rec);
+
+    const parts = [
+      `${idx + 1}. *${rec.customerName || 'Customer'}* (${rec.paxCount || 1} Pax) — Start ${startCity}`,
+      `   Trip: ${tripLabel}${rec.tripTime ? ` (${rec.tripTime})` : ''} | ${payStatus}`,
+      `   ${vendorLabel}${docLabel ? ` | ${docLabel}` : ''}`,
+      waCust ? `   WA Cust: ${waCust}` : '',
+    ].filter(Boolean);
+    return parts.join('\n');
+  });
+
+  if (active.length > 40) {
+    body.push(`...dan ${active.length - 40} trip lainnya.`);
+  }
+
+  return [...header, ...body].join('\n');
+}
+
+/**
+ * Best-effort one-time fetch of public_invoices itemsSummary in analog-mason-183d0
+ * so historical manual Kwitansi records (whose "+ Dokumentasi" / "Add-on Fotografer" text
+ * was saved in public_invoices.itemsSummary) are accurately detected for Hari-H documentation tracking.
+ */
+export async function fetchBillPublicInvoicesItemsMap(
+  ownerUid: string
+): Promise<Record<string, string[]>> {
+  const cleanUid = (ownerUid || billAuth.currentUser?.uid || '').trim();
+  if (!cleanUid) return {};
+  try {
+    const q = query(
+      collection(billDb, 'public_invoices'),
+      where('ownerId', '==', cleanUid),
+      limit(250)
+    );
+    const snap = await getDocs(q);
+    const out: Record<string, string[]> = {};
+    snap.docs.forEach((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      const items = Array.isArray(d.itemsSummary)
+        ? d.itemsSummary.slice(0, 25).map((item) => String(item))
+        : [];
+      if (items.length === 0) return;
+      const recId = String(d.reconciliationId || '').trim();
+      const invCode = String(d.invoiceCode || docSnap.id || '').trim();
+      if (recId) out[recId] = items;
+      if (invCode) out[invCode] = items;
+    });
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 export function isMissingVendorInfo(record: BillReconciliationRecord): boolean {

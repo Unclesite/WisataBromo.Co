@@ -82,9 +82,11 @@ import {
   BillPublicInvoiceRecord,
   BillReconciliationRecord,
   BillVendorMode,
+  DOC_REQUIRED_MARKER_PREFIX,
   buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
   buildPublicInvoiceUrl,
+  fetchBillPublicInvoicesItemsMap,
   flushPendingBillDeletes,
   formatPaidOffDateLabel,
   getBookingDateInfo,
@@ -629,6 +631,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   const [autoSyncOnDownload, setAutoSyncOnDownload] = useState(true);
   const [showSyncedList, setShowSyncedList] = useState(false);
   const [syncedRecords, setSyncedRecords] = useState<BillReconciliationRecord[]>([]);
+  const [publicInvoicesItemsMap, setPublicInvoicesItemsMap] = useState<Record<string, string[]>>({});
   const [webBookingsList, setWebBookingsList] = useState<StoredBookingRecord[]>([]);
   const [webBookingAuthConnected, setWebBookingAuthConnected] = useState<boolean>(() =>
     isWebBookingAdminUser(webBookingAuth.currentUser)
@@ -810,11 +813,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   }, [isKwitansiUnlocked]);
 
   // Flush any deletions queued from Admin Portal while Admin Kwitansi was not yet signed in
+  // + load public_invoices itemsSummary once so historical manual Kwitansi doc add-ons are detected accurately
   useEffect(() => {
     if (!isKwitansiUnlocked || !billAdminUid || isBillEmailUnverified || !hasLoadedBillRecords) {
       return;
     }
     void flushPendingBillDeletes();
+    let cancelled = false;
+    void fetchBillPublicInvoicesItemsMap(billAdminUid).then((itemsMap) => {
+      if (!cancelled && Object.keys(itemsMap).length > 0) {
+        setPublicInvoicesItemsMap(itemsMap);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isKwitansiUnlocked, billAdminUid, isBillEmailUnverified, hasLoadedBillRecords]);
 
   // Real-time auto-sync bridge: listen to submitted package-card bookings (DP_SUBMITTED / VERIFIED)
@@ -1136,17 +1149,24 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   }, [isKwitansiUnlocked, activeTab]);
 
   const enrichedSyncedRecords = useMemo(() => {
-    const byCode = new Map<string, { phone: string; createdAtMs: number }>();
-    const byNameDate = new Map<string, { phone: string; createdAtMs: number }>();
+    type WebMeta = { phone: string; createdAtMs: number; hasDoc?: boolean };
+    const byCode = new Map<string, WebMeta>();
+    const byNameDate = new Map<string, WebMeta>();
     const byName = new Map<string, string>();
 
     for (const b of webBookingsList) {
       const phone = (b.whatsappNumber || '').trim();
       const validPhone = phone && normalizeWhatsAppPhone(phone).length >= 8 ? phone : '';
       const webCreatedMs = parseFlexibleTimestampMs(b.createdAt);
+      const hasDocFlag =
+        typeof b.includeDocumentation === 'boolean' ||
+        typeof b.includeDrone === 'boolean' ||
+        typeof b.photographerCount === 'number'
+          ? Boolean(b.includeDocumentation || b.includeDrone || (Number(b.photographerCount) || 0) > 0)
+          : undefined;
       const normCode = normalizeBookingSyncKey(b.bookingCode);
       if (normCode) {
-        byCode.set(normCode, { phone: validPhone, createdAtMs: webCreatedMs });
+        byCode.set(normCode, { phone: validPhone, createdAtMs: webCreatedMs, hasDoc: hasDocFlag });
       }
       const cleanName = (b.fullName || '').trim().toLowerCase();
       const cleanDate = (b.tripDate || '').trim().split('T')[0];
@@ -1157,6 +1177,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           byNameDate.set(key, {
             phone: validPhone || existingEntry?.phone || '',
             createdAtMs: webCreatedMs || existingEntry?.createdAtMs || 0,
+            hasDoc: hasDocFlag !== undefined ? hasDocFlag : existingEntry?.hasDoc,
           });
         }
       }
@@ -1196,20 +1217,37 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       const dateInfo = resolveEffectiveBookingDateInfo(rec, linkedWebCreatedAtMs);
       const effectiveCreatedAtMs = dateInfo.ms;
 
+      const matchedItemsSummary =
+        publicInvoicesItemsMap[rec.id] ||
+        (rec.publicInvoiceCode ? publicInvoicesItemsMap[rec.publicInvoiceCode] : undefined);
+      const linkedHasDoc =
+        matchedByCode?.hasDoc !== undefined ? matchedByCode.hasDoc : matchedByNameDate?.hasDoc;
+
       let nextVendorFiles = rec.vendorFileNames;
       if (dateInfo.isDateOnly && effectiveCreatedAtMs > 0) {
         const d = new Date(effectiveCreatedAtMs);
         const dateOnlyIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const existingFiles = Array.isArray(rec.vendorFileNames) ? rec.vendorFileNames : [];
+        const existingFiles = Array.isArray(nextVendorFiles) ? nextVendorFiles : [];
         if (!existingFiles.some((f) => typeof f === 'string' && f.startsWith(BOOKED_AT_MARKER_PREFIX))) {
           nextVendorFiles = [...existingFiles, `${BOOKED_AT_MARKER_PREFIX}${dateOnlyIso}`];
+        }
+      }
+
+      if (linkedHasDoc !== undefined) {
+        const existingFiles = Array.isArray(nextVendorFiles) ? nextVendorFiles : [];
+        if (!existingFiles.some((f) => typeof f === 'string' && f.startsWith(DOC_REQUIRED_MARKER_PREFIX))) {
+          nextVendorFiles = [
+            ...existingFiles,
+            `${DOC_REQUIRED_MARKER_PREFIX}${linkedHasDoc ? 'yes' : 'no'}`,
+          ];
         }
       }
 
       if (
         finalPhone === rec.customerPhone &&
         effectiveCreatedAtMs === rec.createdAtMs &&
-        nextVendorFiles === rec.vendorFileNames
+        nextVendorFiles === rec.vendorFileNames &&
+        matchedItemsSummary === rec.itemsSummary
       ) {
         return rec;
       }
@@ -1218,6 +1256,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         customerPhone: finalPhone,
         createdAtMs: effectiveCreatedAtMs,
         vendorFileNames: nextVendorFiles,
+        itemsSummary: matchedItemsSummary ?? rec.itemsSummary,
       };
     });
 
@@ -1226,7 +1265,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       if (diff !== 0) return diff;
       return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
     });
-  }, [syncedRecords, webBookingsList, cloudTombstoneVersion]);
+  }, [syncedRecords, webBookingsList, publicInvoicesItemsMap, cloudTombstoneVersion]);
 
   // Silently heal any Firestore reconciliations doc whose createdAt was wrongly stamped on re-sync
   // by saving the authentic original Admin Portal booking timestamp into `vendorFileNames` (`booked_at:...`)

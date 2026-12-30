@@ -8,12 +8,14 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ClipboardList,
   Compass,
   Copy,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
+  Link2,
   Loader2,
   Lock,
   MapPin,
@@ -38,6 +40,8 @@ import {
   buildCanonicalPublicInvoiceUrl,
   buildCustomerDirectWaUrl,
   buildCustomerWhatsAppUrl,
+  buildDocumentationDeliveryWaUrl,
+  buildOperationalManifestText,
   buildVendorBriefingWaUrl,
   computeVendorSettlementNumbers,
   deleteBookingFromBill,
@@ -48,6 +52,7 @@ import {
   getBookingDateInfo,
   getBookingTimestampMs,
   getDocumentationDoneAt,
+  getDocumentationLink,
   getKnownVendorNames,
   getTodayIsoDate,
   getVendorBriefingSentAt,
@@ -171,6 +176,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   const [localDocStatusOverrides, setLocalDocStatusOverrides] = useState<
     Record<string, string | null>
   >({});
+  const [localDocLinkOverrides, setLocalDocLinkOverrides] = useState<Record<string, string>>({});
+  const [docModalTarget, setDocModalTarget] = useState<BillReconciliationRecord | null>(null);
+  const [docModalDraftDone, setDocModalDraftDone] = useState(false);
+  const [docModalDraftLink, setDocModalDraftLink] = useState('');
+  const [isSavingDocModal, setIsSavingDocModal] = useState(false);
+  const [copiedManifest, setCopiedManifest] = useState(false);
 
   // Immediately clear any revealed vendor phone numbers when Owner mode is locked
   useEffect(() => {
@@ -337,7 +348,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
   const quickScheduleCounts = useMemo(() => {
     let tripToday = 0;
+    let tripTodayPax = 0;
     let tripTomorrow = 0;
+    let tripTomorrowPax = 0;
     let tripNext7 = 0;
     let tripThisMonth = 0;
     let bookedToday = 0;
@@ -348,12 +361,27 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       if (r.bookingStatus === 'cancelled') continue;
       const tripIso = normalizeIsoDate(r.tripDate);
       if (!tripIso) continue;
-      if (tripIso === todayIso) tripToday += 1;
-      if (tripIso === tomorrowIso) tripTomorrow += 1;
+      const pax = Math.max(1, Number(r.paxCount) || 1);
+      if (tripIso === todayIso) {
+        tripToday += 1;
+        tripTodayPax += pax;
+      }
+      if (tripIso === tomorrowIso) {
+        tripTomorrow += 1;
+        tripTomorrowPax += pax;
+      }
       if (tripIso >= todayIso && tripIso <= next7Iso) tripNext7 += 1;
       if (tripIso.startsWith(currentMonthPrefix)) tripThisMonth += 1;
     }
-    return { tripToday, tripTomorrow, tripNext7, tripThisMonth, bookedToday };
+    return {
+      tripToday,
+      tripTodayPax,
+      tripTomorrow,
+      tripTomorrowPax,
+      tripNext7,
+      tripThisMonth,
+      bookedToday,
+    };
   }, [records, todayIso, tomorrowIso, next7Iso, currentMonthPrefix]);
 
   const counts = useMemo(() => {
@@ -363,6 +391,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     let docPending = 0;
     let docDone = 0;
     let dp = 0;
+    let dpRemainingTotal = 0;
     let paid = 0;
     let rescheduled = 0;
     let cancelled = 0;
@@ -379,8 +408,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           if (isDocumentationCompleted(r, localDocStatusOverrides)) docDone += 1;
           else docPending += 1;
         }
-        if (r.customerPaidOff) paid += 1;
-        else dp += 1;
+        if (r.customerPaidOff) {
+          paid += 1;
+        } else {
+          dp += 1;
+          dpRemainingTotal += Math.max(0, (Number(r.totalCustomer) || 0) - (Number(r.dpPaidAmount) || 0));
+        }
         if (r.bookingStatus === 'rescheduled' || Boolean(r.rescheduleFromDate)) rescheduled += 1;
       }
     }
@@ -392,6 +425,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       docDone,
       missingVendor,
       dp,
+      dpRemainingTotal,
       paid,
       rescheduled,
       cancelled,
@@ -436,19 +470,62 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     );
   };
 
-  const handleToggleDocumentationStatus = async (
-    rec: BillReconciliationRecord,
-    completed: boolean
-  ) => {
-    const stamp = completed ? getTodayIsoDate() : null;
-    setLocalDocStatusOverrides((prev) => ({ ...prev, [rec.id]: stamp }));
-    await markDocumentationCompleted(rec, completed);
-    const label = rec.customerName || rec.receiptNumber || 'Transaksi';
-    onFeedback(
-      completed
-        ? `Dokumentasi "${label}" ditandai: Dokumentasi Selesai.`
-        : `Dokumentasi "${label}" dikembalikan ke: Dokumentasi Belum.`
-    );
+  const openDocStatusModal = (rec: BillReconciliationRecord) => {
+    const currentlyDone = isDocumentationCompleted(rec, localDocStatusOverrides);
+    const currentLink = getDocumentationLink(rec, localDocLinkOverrides);
+    setDocModalTarget(rec);
+    setDocModalDraftDone(currentlyDone);
+    setDocModalDraftLink(currentLink);
+  };
+
+  const closeDocStatusModal = () => {
+    if (isSavingDocModal) return;
+    setDocModalTarget(null);
+  };
+
+  const handleSaveDocStatusModal = async () => {
+    if (!docModalTarget) return;
+    setIsSavingDocModal(true);
+    try {
+      const target = docModalTarget;
+      const completed = docModalDraftDone;
+      const cleanLink = docModalDraftLink.trim();
+      const stamp = completed ? getTodayIsoDate() : null;
+      setLocalDocStatusOverrides((prev) => ({ ...prev, [target.id]: stamp }));
+      setLocalDocLinkOverrides((prev) => ({ ...prev, [target.id]: cleanLink }));
+      await markDocumentationCompleted(target, completed, cleanLink);
+      const label = target.customerName || target.receiptNumber || 'Transaksi';
+      setDocModalTarget(null);
+      onFeedback(
+        completed
+          ? `Dokumentasi "${label}" disimpan sebagai: Dokumentasi Selesai.`
+          : `Dokumentasi "${label}" disimpan sebagai: Dokumentasi Belum.`
+      );
+    } finally {
+      setIsSavingDocModal(false);
+    }
+  };
+
+  const handleCopyOperationalManifest = async () => {
+    const filterParts: string[] = [];
+    if (quickSchedule !== 'all') filterParts.push(quickSchedule.replace(/_/g, ' '));
+    if (tripDateFilter) filterParts.push(`Trip ${tripDateFilter}`);
+    if (startFilter !== 'all') filterParts.push(`Start ${startFilter}`);
+    if (statusFilter !== 'all') filterParts.push(`Status ${statusFilter}`);
+    const manifestText = buildOperationalManifestText(filteredRecords, {
+      todayIso,
+      isOwnerUnlocked,
+      localDocStatusOverrides,
+      filterSummary: filterParts.join(' · ') || 'Semua Transaksi',
+    });
+    try {
+      await navigator.clipboard.writeText(manifestText);
+      setCopiedManifest(true);
+      setTimeout(() => setCopiedManifest(false), 2400);
+      onFeedback(`Rekap WA (${filteredRecords.length} trip) tersalin! Siap paste ke grup operasional.`);
+    } catch {
+      onFeedback('Gagal menyalin otomatis. Coba izinkan akses clipboard di browser.');
+    }
   };
 
   const filteredRecords = useMemo(() => {
@@ -687,6 +764,21 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyOperationalManifest()}
+              disabled={filteredRecords.length === 0}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-50 text-xs font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors"
+              title="Salin ringkasan manifest trip sesuai filter saat ini untuk langsung ditempel ke grup WA tim"
+            >
+              {copiedManifest ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
+              )}
+              <span>{copiedManifest ? 'Rekap Tersalin' : 'Salin Rekap WA'}</span>
+            </button>
+
             {!workspaceAccessToken && (
               <button
                 type="button"
@@ -722,6 +814,175 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Live 4-Card Operational Summary Strip (Safe for both Admin & Owner) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setQuickSchedule((prev) => (prev === 'trip_today' ? 'all' : 'trip_today'));
+              setTripDateFilter('');
+              setBookingDateFilter('');
+              setStatusFilter('all');
+            }}
+            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+              quickSchedule === 'trip_today'
+                ? 'bg-[#071A2B] border-[#071A2B] text-white shadow-xs'
+                : 'bg-white border-slate-200 hover:border-sky-300 text-slate-900'
+            }`}
+          >
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                quickSchedule === 'trip_today' ? 'text-sky-300' : 'text-slate-500'
+              }`}
+            >
+              Berangkat Hari Ini
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="text-base font-extrabold">{quickScheduleCounts.tripToday} Trip</span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  quickSchedule === 'trip_today' ? 'text-slate-300' : 'text-slate-500'
+                }`}
+              >
+                {quickScheduleCounts.tripTodayPax} Pax
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickSchedule((prev) => (prev === 'trip_tomorrow' ? 'all' : 'trip_tomorrow'));
+              setTripDateFilter('');
+              setBookingDateFilter('');
+              setStatusFilter('all');
+            }}
+            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+              quickSchedule === 'trip_tomorrow'
+                ? 'bg-[#071A2B] border-[#071A2B] text-white shadow-xs'
+                : 'bg-white border-slate-200 hover:border-sky-300 text-slate-900'
+            }`}
+          >
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                quickSchedule === 'trip_tomorrow' ? 'text-sky-300' : 'text-slate-500'
+              }`}
+            >
+              Besok (H-1)
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="text-base font-extrabold">{quickScheduleCounts.tripTomorrow} Trip</span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  quickSchedule === 'trip_tomorrow' ? 'text-slate-300' : 'text-slate-500'
+                }`}
+              >
+                {quickScheduleCounts.tripTomorrowPax} Pax
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) => (prev === 'dp' ? 'all' : 'dp'));
+              setQuickSchedule('all');
+            }}
+            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+              statusFilter === 'dp'
+                ? 'bg-amber-600 border-amber-600 text-white shadow-xs'
+                : 'bg-white border-slate-200 hover:border-amber-300 text-slate-900'
+            }`}
+          >
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                statusFilter === 'dp' ? 'text-amber-100' : 'text-amber-700'
+              }`}
+            >
+              DP / Sisa Tagihan
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-1.5">
+              <span className="text-base font-extrabold">{counts.dp} Trip</span>
+              <span
+                className={`text-[10.5px] font-mono font-bold truncate ${
+                  statusFilter === 'dp' ? 'text-amber-50' : 'text-amber-700'
+                }`}
+              >
+                {formatRupiah(counts.dpRemainingTotal)}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter((prev) => (prev === 'doc_pending' ? 'all' : 'doc_pending'));
+              setQuickSchedule('all');
+              setTripDateFilter('');
+              setBookingDateFilter('');
+            }}
+            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+              statusFilter === 'doc_pending'
+                ? 'bg-violet-700 border-violet-700 text-white shadow-xs'
+                : counts.docPending > 0
+                ? 'bg-violet-50/80 border-violet-200 hover:border-violet-400 text-violet-950'
+                : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
+            }`}
+          >
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${
+                statusFilter === 'doc_pending'
+                  ? 'text-violet-100'
+                  : counts.docPending > 0
+                  ? 'text-violet-700'
+                  : 'text-slate-500'
+              }`}
+            >
+              <Camera className="w-3 h-3 shrink-0" />
+              <span className="truncate">Dokumentasi Belum</span>
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="text-base font-extrabold">{counts.docPending} Trip</span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  statusFilter === 'doc_pending'
+                    ? 'text-violet-100'
+                    : counts.docPending > 0
+                    ? 'text-violet-700'
+                    : 'text-emerald-600'
+                }`}
+              >
+                {counts.docDone} Selesai
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* Pending Documentation Queue Alert Strip (Hari H & Past Dates) */}
+        {counts.docPending > 0 && statusFilter !== 'doc_pending' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/80 px-3.5 py-2 text-xs text-violet-950">
+            <div className="flex items-center gap-2 min-w-0">
+              <Camera className="w-4 h-4 text-violet-600 shrink-0" />
+              <span className="font-medium">
+                Ada <strong>{counts.docPending} trip</strong> (Hari H / tanggal sebelumnya) dengan status{' '}
+                <strong>Dokumentasi Belum</strong> selesai.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('doc_pending');
+                setQuickSchedule('all');
+                setTripDateFilter('');
+                setBookingDateFilter('');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-violet-700 hover:bg-violet-800 text-[11px] font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Lihat Antrean ({counts.docPending})
+            </button>
+          </div>
+        )}
 
         {/* Quick Schedule Presets (1-tap operational filters) */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
@@ -1230,18 +1491,18 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                           </span>
                         ))}
 
-                      {/* Status Dokumentasi (Muncul mulai Hari H / Tanggal Trip — Admin & Owner dapat lihat & ubah) */}
+                      {/* Status Dokumentasi (Muncul mulai Hari H & tanggal terlewat — klik membuka konfirmasi aman 2 langkah tanpa password) */}
                       {showDocStatus &&
                         (isDocDone ? (
                           <button
                             type="button"
-                            onClick={() => void handleToggleDocumentationStatus(rec, false)}
+                            onClick={() => openDocStatusModal(rec)}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-[10.5px] font-bold cursor-pointer transition-colors"
                             title={`Dokumentasi selesai${
                               docDoneAt && docDoneAt !== 'done'
                                 ? ` (${formatPaidOffDateLabel(docDoneAt) || docDoneAt})`
                                 : ''
-                            }. Klik untuk ubah ke Dokumentasi Belum.`}
+                            }. Klik untuk melihat / ubah status dokumentasi.`}
                           >
                             <Camera className="w-2.5 h-2.5 text-emerald-600" />
                             <span>Dokumentasi Selesai</span>
@@ -1249,9 +1510,9 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => void handleToggleDocumentationStatus(rec, true)}
+                            onClick={() => openDocStatusModal(rec)}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-800 hover:bg-violet-100 text-[10.5px] font-bold cursor-pointer transition-colors"
-                            title="Trip sudah masuk Hari H & memakai paket dokumentasi. Klik untuk ganti ke Dokumentasi Selesai."
+                            title="Trip sudah masuk / melewati Hari H & memakai paket dokumentasi. Klik untuk ubah status dokumentasi."
                           >
                             <Camera className="w-2.5 h-2.5 text-violet-600" />
                             <span>Dokumentasi Belum</span>
@@ -1525,28 +1786,24 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       </a>
                     )}
 
-                    {/* Quick Documentation Status Toggle (Hari H+ only, accessible for Admin & Owner) */}
+                    {/* Accidental-Tap-Proof Documentation Status Switch (Hari H & past trips — Admin & Owner, 2-step confirmation without password) */}
                     {showDocStatus && (
                       <button
                         type="button"
-                        onClick={() => void handleToggleDocumentationStatus(rec, !isDocDone)}
+                        onClick={() => openDocStatusModal(rec)}
                         className={`inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                           isDocDone
                             ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
                             : 'border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800'
                         }`}
-                        title={
-                          isDocDone
-                            ? 'Dokumentasi sudah selesai — klik untuk kembalikan ke Dokumentasi Belum'
-                            : 'Klik untuk menandai Dokumentasi Selesai'
-                        }
+                        title="Buka saklar aman ubah status Dokumentasi Belum / Selesai (konfirmasi 2 langkah tanpa password)"
                       >
                         {isDocDone ? (
                           <Check className="w-3.5 h-3.5 text-emerald-600" />
                         ) : (
                           <Camera className="w-3.5 h-3.5 text-violet-600" />
                         )}
-                        <span>{isDocDone ? 'Dokumentasi Selesai' : 'Tandai Doc Selesai'}</span>
+                        <span>{isDocDone ? 'Doc: Selesai ▾' : 'Status Doc ▾'}</span>
                       </button>
                     )}
 
@@ -1853,6 +2110,186 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           </form>
         </div>
       )}
+      {/* Accidental-Tap-Proof Documentation Status Confirmation Modal (No Password — Admin & Owner) */}
+      {docModalTarget && (() => {
+        const waDocDeliveryUrl = buildDocumentationDeliveryWaUrl(docModalTarget, docModalDraftLink);
+        const currentSavedDone = isDocumentationCompleted(docModalTarget, localDocStatusOverrides);
+        const currentSavedLink = getDocumentationLink(docModalTarget, localDocLinkOverrides);
+        const hasChanges =
+          docModalDraftDone !== currentSavedDone || docModalDraftLink.trim() !== currentSavedLink;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeDocStatusModal();
+            }}
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center">
+                    <Camera className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Status Dokumentasi Trip</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Konfirmasi 2 langkah agar tidak terpencet tidak sengaja (tanpa sandi)
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeDocStatusModal}
+                  disabled={isSavingDocModal}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs text-slate-700">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-0.5">
+                  <div className="font-bold text-slate-900">
+                    {docModalTarget.customerName || 'Customer WisataBromo.co'}
+                  </div>
+                  <div className="text-[11px] text-slate-600">{docModalTarget.title || '-'}</div>
+                  <div className="text-[11px] font-mono text-slate-500">
+                    {docModalTarget.receiptNumber || docModalTarget.publicInvoiceCode} · Trip{' '}
+                    {formatPaidOffDateLabel(docModalTarget.tripDate) || docModalTarget.tripDate || '-'}
+                  </div>
+                </div>
+
+                {/* Deliberate 2-option Switch (Saklar Aman) */}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Pilih Status Dokumentasi
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setDocModalDraftDone(false)}
+                      disabled={isSavingDocModal}
+                      className={`flex flex-col items-start gap-1 rounded-xl border-2 p-3 text-left transition-all cursor-pointer ${
+                        !docModalDraftDone
+                          ? 'border-violet-600 bg-violet-50 text-violet-950 shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-extrabold">Dokumentasi Belum</span>
+                        <span
+                          className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                            !docModalDraftDone
+                              ? 'border-violet-600 bg-violet-600'
+                              : 'border-slate-300'
+                          }`}
+                        >
+                          {!docModalDraftDone && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] opacity-80">
+                        Foto/video masih proses atau belum dikirim
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDocModalDraftDone(true)}
+                      disabled={isSavingDocModal}
+                      className={`flex flex-col items-start gap-1 rounded-xl border-2 p-3 text-left transition-all cursor-pointer ${
+                        docModalDraftDone
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-extrabold">Dokumentasi Selesai</span>
+                        <span
+                          className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                            docModalDraftDone
+                              ? 'border-emerald-600 bg-emerald-600'
+                              : 'border-slate-300'
+                          }`}
+                        >
+                          {docModalDraftDone && <Check className="w-2.5 h-2.5 text-white" />}
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] opacity-80">
+                        Foto/video selesai &amp; siap / sudah dikirim
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Optional Google Drive / Gallery Link */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                    Link Google Drive / Galeri Foto (Opsional)
+                  </label>
+                  <div className="relative">
+                    <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="url"
+                      value={docModalDraftLink}
+                      onChange={(e) => setDocModalDraftLink(e.target.value)}
+                      placeholder="https://drive.google.com/drive/folders/..."
+                      disabled={isSavingDocModal}
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0996F5] focus:outline-none"
+                    />
+                  </div>
+                  {waDocDeliveryUrl && (
+                    <a
+                      href={waDocDeliveryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Kirim Hasil / Link Dokumentasi via WA Customer</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeDocStatusModal}
+                  disabled={isSavingDocModal}
+                  className="px-3.5 py-2 rounded-xl border border-neutral-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveDocStatusModal()}
+                  disabled={isSavingDocModal || !hasChanges}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl disabled:opacity-50 text-xs font-bold text-white cursor-pointer transition-colors ${
+                    docModalDraftDone
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-violet-700 hover:bg-violet-800'
+                  }`}
+                >
+                  {isSavingDocModal ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSavingDocModal
+                      ? 'Menyimpan...'
+                      : docModalDraftDone
+                      ? 'Simpan: Dokumentasi Selesai'
+                      : 'Simpan: Dokumentasi Belum'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 };
