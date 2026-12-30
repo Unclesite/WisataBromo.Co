@@ -14,7 +14,10 @@ import {
   StoredBookingRecord,
   sortBookingsNewestFirst,
 } from '../../services/firestoreBookingService';
-import { resolveEffectiveBookingTimestampMs } from '../../services/deletePasswordService';
+import {
+  formatResolvedBookingDateTime,
+  resolveEffectiveBookingDateInfo,
+} from '../../services/deletePasswordService';
 
 interface AdminDashboardTabProps {
   bookings: StoredBookingRecord[];
@@ -32,17 +35,15 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
   );
 
   const formatBookingDateTime = (item: StoredBookingRecord) => {
-    const ms = resolveEffectiveBookingTimestampMs(item);
-    if (!ms) return item.createdAt || '-';
-    const d = new Date(ms);
-    const datePart = d.toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
+    const info = resolveEffectiveBookingDateInfo({
+      createdAt: item.createdAt,
+      bookingCode: item.bookingCode,
+      tripDate: item.tripDate,
+      pickupTime: item.pickupTime,
+      packageTitle: item.packageTitle,
+      vendorFileNames: item.vendorFileNames,
     });
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${datePart}, ${hh}:${mm}`;
+    return formatResolvedBookingDateTime(info) || item.createdAt || '-';
   };
 
   const formatRupiah = (num: number) => {

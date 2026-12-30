@@ -17,7 +17,7 @@ import {
   updatePassword,
   User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, Firestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, initializeFirestore, Firestore } from 'firebase/firestore';
 
 export const BILL_FIREBASE_APP_NAME = 'wisatabromo-bill-sync';
 export const BILL_ADMIN_EMAIL = 'wisatabromo.co@gmail.com';
@@ -56,8 +56,25 @@ function getOrCreateBillAuth(app: FirebaseApp): Auth {
 
 export const billAuth: Auth = getOrCreateBillAuth(billApp);
 
-// CRITICAL: Explicitly point Firestore to the shared database ID
-export const billDb: Firestore = getFirestore(billApp, billFirebaseConfig.firestoreDatabaseId);
+// CRITICAL: Explicitly point Firestore to the shared database ID and force long-polling
+// so proxied/iframe/mobile environments never hang for 10s on persistent WebChannel streams.
+function getOrCreateBillDb(app: FirebaseApp): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      billFirebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    // Already initialized on this named app instance
+    return getFirestore(app, billFirebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const billDb: Firestore = getOrCreateBillDb(billApp);
 
 export enum BillOperationType {
   CREATE = 'create',
@@ -422,17 +439,13 @@ let connectionCheckStarted = false;
 
 export async function testBillFirestoreConnection(): Promise<void> {
   if (connectionCheckStarted) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   connectionCheckStarted = true;
   try {
     await getDocFromServer(doc(billDb, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration for analog-mason-183d0.');
+      console.warn('Bill Firestore (analog-mason-183d0) currently unreachable; operating in offline/cached mode.');
     }
   }
-}
-
-// Run startup connectivity probe in browser contexts
-if (typeof window !== 'undefined') {
-  void testBillFirestoreConnection();
 }

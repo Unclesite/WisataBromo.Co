@@ -44,6 +44,7 @@ import {
   extractStartCityLabel,
   extractTripSessionType,
   formatPaidOffDateLabel,
+  getBookingDateInfo,
   getBookingTimestampMs,
   getKnownVendorNames,
   getTodayIsoDate,
@@ -57,13 +58,17 @@ import {
 import { findVendorContact } from '../../data/vendorDirectory';
 import {
   addDaysToIsoDate,
+  deleteTripFromGoogleCalendar,
   isWorkspaceAuthError,
   normalizeIsoDate,
   syncAllActiveTripsToGoogleCalendar,
   syncTripToGoogleCalendar,
 } from '../../services/googleWorkspaceService';
 import { formatRupiah } from '../../utils/kwitansiExport';
-import { verifyDeleteBookingPassword } from '../../services/deletePasswordService';
+import {
+  formatResolvedBookingDateTime,
+  verifyDeleteBookingPassword,
+} from '../../services/deletePasswordService';
 import { BookingActionModalType } from './BookingActionModals';
 import { InlineVendorEditBox } from './InlineVendorEditBox';
 
@@ -215,15 +220,23 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
 
       const targetId = deleteTarget.id;
       const targetReceipt = deleteTarget.receiptNumber;
-      const deleteResult = await deleteBookingFromBill(deleteTarget);
-      const label = deleteTarget.receiptNumber || deleteTarget.customerName || 'Transaksi';
+      const targetSnapshot = deleteTarget;
+      const deleteResult = await deleteBookingFromBill(targetSnapshot);
+      const removedFromCalendar = workspaceAccessToken
+        ? await deleteTripFromGoogleCalendar(targetSnapshot, workspaceAccessToken)
+        : false;
+      const label = targetSnapshot.receiptNumber || targetSnapshot.customerName || 'Transaksi';
       onRecordDeleted?.(targetId, targetReceipt);
       setDeleteTarget(null);
       setDeletePassword('');
       onFeedback(
         deleteResult.deletedFromAdminPortal
-          ? `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi & Admin Portal.`
-          : `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi (sinkron hapus Admin Portal aktif).`
+          ? `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi, Admin Portal${
+              removedFromCalendar ? ', & Google Calendar' : ''
+            }.`
+          : `Transaksi "${label}" berhasil dihapus permanen dari Admin Kwitansi${
+              removedFromCalendar ? ' & Google Calendar' : ''
+            } (sinkron hapus Admin Portal aktif).`
       );
     } catch (err) {
       setDeleteError(
@@ -1063,9 +1076,11 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             const missingVendor = isMissingVendorInfo(rec);
             const vendorSentAt = getVendorBriefingSentAt(rec, localVendorSentOverrides);
             const isVendorSent = !isCancelled && Boolean(vendorSentAt);
-            const bookingMs = getBookingTimestampMs(rec);
+            const bookingDateInfo = getBookingDateInfo(rec);
+            const bookingMs = bookingDateInfo.ms;
             const bookingIsoDate = formatLocalIsoDate(bookingMs);
-            const bookingDateTimeLabel = formatLocalBookingDateTime(bookingMs);
+            const bookingDateTimeLabel =
+              formatResolvedBookingDateTime(bookingDateInfo) || formatLocalBookingDateTime(bookingMs);
             const resolvedCustomerWa = resolveCustomerPhone(rec);
             const customerWaDigits = normalizeWhatsAppPhone(resolvedCustomerWa);
             const directCustomerWaUrl = customerWaDigits

@@ -43,8 +43,9 @@ import {
   syncAdminBookingStatusToBill,
 } from '../../services/billSyncService';
 import {
+  formatResolvedBookingDateTime,
   markBookingDeletedTombstone,
-  resolveEffectiveBookingTimestampMs,
+  resolveEffectiveBookingDateInfo,
   verifyDeleteBookingPassword,
 } from '../../services/deletePasswordService';
 import { TOUR_PACKAGES } from '../../data/packagesData';
@@ -61,17 +62,15 @@ interface AdminBookingsTabProps {
 }
 
 function formatAdminBookingDateTime(item: StoredBookingRecord): string {
-  const ms = resolveEffectiveBookingTimestampMs(item);
-  if (!ms) return item.createdAt || '-';
-  const d = new Date(ms);
-  const datePart = d.toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
+  const info = resolveEffectiveBookingDateInfo({
+    createdAt: item.createdAt,
+    bookingCode: item.bookingCode,
+    tripDate: item.tripDate,
+    pickupTime: item.pickupTime,
+    packageTitle: item.packageTitle,
+    vendorFileNames: item.vendorFileNames,
   });
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${datePart}, ${hh}:${mm}`;
+  return formatResolvedBookingDateTime(info) || item.createdAt || '-';
 }
 
 export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
@@ -138,25 +137,28 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       const code = deleteTarget.bookingCode;
       markBookingDeletedTombstone([code]);
 
-      const webDeleteRes = await deleteBookingFromFirestore(code, {
-        customerName: deleteTarget.fullName,
-        tripDate: deleteTarget.tripDate,
-        grandTotal: deleteTarget.grandTotal,
-      });
+      const [webDeleteRes, billDeleteRes] = await Promise.all([
+        deleteBookingFromFirestore(code, {
+          customerName: deleteTarget.fullName,
+          tripDate: deleteTarget.tripDate,
+          grandTotal: deleteTarget.grandTotal,
+        }),
+        deleteBillRecordsByBookingCode(deleteTarget),
+      ]);
 
-      if (webDeleteRes.needsWebAdminAuth) {
+      const isQuotaError = /quota|resource-exhausted|429/i.test(webDeleteRes.error || '');
+
+      if (webDeleteRes.needsWebAdminAuth && !billDeleteRes.deletedFromBill) {
         setDeleteError(
           'Sesi Google Admin belum terhubung ke Cloud Firestore. Klik "Hubungkan Google Admin Sekarang" terlebih dahulu agar data bisa dihapus permanen.'
         );
         return;
       }
 
-      if (!webDeleteRes.success && webDeleteRes.error) {
+      if (!webDeleteRes.success && !billDeleteRes.deletedFromBill && !isQuotaError && webDeleteRes.error) {
         setDeleteError(`Gagal menghapus reservasi dari database: ${webDeleteRes.error}`);
         return;
       }
-
-      const billDeleteRes = await deleteBillRecordsByBookingCode(deleteTarget);
 
       if (activeDetail && activeDetail.bookingCode === code) {
         setActiveDetail(null);
@@ -166,7 +168,6 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
       setDeleteTarget(null);
       setDeletePassword('');
       onBookingDeleted?.(code);
-      onRefresh();
 
       setUpdateFeedback(
         billDeleteRes.deletedFromBill
@@ -212,16 +213,17 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
     setIsUpdatingStatus(true);
     setUpdateFeedback(null);
     try {
-      const res = await updateBookingInFirestore(activeDetail.bookingCode, { status: newStatus });
-      if (res.success) {
-        const updated = { ...activeDetail, status: newStatus };
+      const updated = { ...activeDetail, status: newStatus };
+      const [res, billSynced] = await Promise.all([
+        updateBookingInFirestore(activeDetail.bookingCode, { status: newStatus }),
+        syncAdminBookingStatusToBill(updated, newStatus),
+      ]);
+      if (res.success || billSynced) {
         setActiveDetail(updated);
-        void syncAdminBookingStatusToBill(updated, newStatus);
         setUpdateFeedback(`Status berhasil diubah ke ${newStatus} & disinkronkan ke Admin Kwitansi`);
-        onRefresh();
         setTimeout(() => setUpdateFeedback(null), 3500);
       } else {
-        setUpdateFeedback(`Gagal: ${res.error}`);
+        setUpdateFeedback(`Gagal: ${res.error || 'Tidak dapat memperbarui status saat ini.'}`);
       }
     } catch (err: any) {
       setUpdateFeedback(`Gagal: ${err.message}`);
@@ -234,15 +236,16 @@ export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
     if (e) e.stopPropagation();
     setIsUpdatingStatus(true);
     try {
-      const res = await updateBookingInFirestore(booking.bookingCode, { status: 'VERIFIED' });
-      if (res.success) {
-        const updated = { ...booking, status: 'VERIFIED' as const };
+      const updated = { ...booking, status: 'VERIFIED' as const };
+      const [res, billSynced] = await Promise.all([
+        updateBookingInFirestore(booking.bookingCode, { status: 'VERIFIED' }),
+        syncAdminBookingStatusToBill(updated, 'VERIFIED'),
+      ]);
+      if (res.success || billSynced) {
         if (activeDetail && activeDetail.bookingCode === booking.bookingCode) {
           setActiveDetail(updated);
         }
-        void syncAdminBookingStatusToBill(updated, 'VERIFIED');
         setUpdateFeedback(`Pembayaran ${booking.bookingCode} berhasil diverifikasi & disinkronkan ke Admin Kwitansi!`);
-        onRefresh();
         setTimeout(() => setUpdateFeedback(null), 3500);
       }
     } catch (err: any) {

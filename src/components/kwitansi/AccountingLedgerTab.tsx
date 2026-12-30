@@ -29,6 +29,7 @@ import {
   createBillExpense,
   deleteBillExpense,
   formatPaidOffDateLabel,
+  getBookingTimestampMs,
   getTodayIsoDate,
   updateBillExpense,
 } from '../../services/billSyncService';
@@ -262,7 +263,7 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
     for (const r of records) {
-      set.add(extractYearMonth(r.tripDate, r.createdAtMs));
+      set.add(extractYearMonth(r.tripDate, getBookingTimestampMs(r)));
     }
     for (const e of expenses) {
       set.add(extractYearMonth(e.expenseDate, e.createdAtMs));
@@ -274,7 +275,7 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
   // Filtered records & expenses for selected period
   const filteredRecords = useMemo(() => {
     if (selectedMonth === 'all') return records;
-    return records.filter((r) => extractYearMonth(r.tripDate, r.createdAtMs) === selectedMonth);
+    return records.filter((r) => extractYearMonth(r.tripDate, getBookingTimestampMs(r)) === selectedMonth);
   }, [records, selectedMonth]);
 
   const filteredExpenses = useMemo(() => {
@@ -374,7 +375,7 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
     };
 
     for (const r of records) {
-      const ym = extractYearMonth(r.tripDate, r.createdAtMs);
+      const ym = extractYearMonth(r.tripDate, getBookingTimestampMs(r));
       const row = ensure(ym);
       if (r.bookingStatus === 'cancelled') {
         row.cancelledTrips += 1;
@@ -429,15 +430,16 @@ export const AccountingLedgerTab: React.FC<AccountingLedgerTabProps> = ({
 
     for (const r of filteredRecords) {
       const net = computeTripNetIncome(r);
+      const bookingMs = getBookingTimestampMs(r);
       const dateStr =
         (r.tripDate || '').split('T')[0] ||
-        (r.createdAtMs > 0 ? new Date(r.createdAtMs).toISOString().split('T')[0] : getTodayIsoDate());
+        (bookingMs > 0 ? new Date(bookingMs).toISOString().split('T')[0] : getTodayIsoDate());
       const isCancelled = r.bookingStatus === 'cancelled';
 
       raw.push({
         id: `trip-${r.id}`,
         date: dateStr,
-        sortMs: r.createdAtMs || 0,
+        sortMs: bookingMs || 0,
         type: 'trip',
         title: `${r.customerName || 'Customer'} — ${r.title || 'Trip Bromo'}`,
         subtitle: isCancelled

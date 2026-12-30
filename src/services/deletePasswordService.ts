@@ -331,6 +331,8 @@ export function extractEmbeddedDateIsoFromCode(codeOrReceipt?: string | null): s
   return '';
 }
 
+export const BOOKED_AT_MARKER_PREFIX = 'booked_at:';
+
 function toLocalIsoDateString(ms: number): string {
   if (!ms || !Number.isFinite(ms)) return '';
   const d = new Date(ms);
@@ -340,23 +342,122 @@ function toLocalIsoDateString(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+function normalizeIsoDateOnly(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+}
+
+function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return isoDate;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseTripHour(tripTime?: string | null): number | null {
+  const m = String(tripTime || '').trim().match(/^(\d{1,2})[:.]/);
+  if (!m) return null;
+  const hour = Number(m[1]);
+  return Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : null;
+}
+
 /**
- * Resolves the accurate original booking timestamp (ms) so Admin Portal & Admin Kwitansi
- * always sort newest-booking-first in identical order, even if an older web booking was
- * auto-synced on a later date.
+ * Extracts explicit preserved original booking timestamp from `vendorFileNames`
+ * (e.g. `booked_at:2026-12-21T14:30:00.000Z` or `booked_at:2026-12-21`).
  */
-export function resolveEffectiveBookingTimestampMs(
-  record: {
-    createdAtMs?: number;
-    updatedAtMs?: number;
-    createdAt?: unknown;
-    receiptNumber?: string;
-    bookingCode?: string;
-  },
+export function extractBookedAtMarkerInfo(
+  vendorFileNames?: string[] | null
+): { ms: number; isDateOnly: boolean } | null {
+  if (!Array.isArray(vendorFileNames)) return null;
+  for (const entry of vendorFileNames) {
+    if (typeof entry !== 'string' || !entry.startsWith(BOOKED_AT_MARKER_PREFIX)) continue;
+    const raw = entry.slice(BOOKED_AT_MARKER_PREFIX.length).trim();
+    if (!raw) continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const ms = Date.parse(`${raw}T12:00:00+07:00`);
+      if (Number.isFinite(ms) && ms > Date.UTC(2020, 0, 1)) {
+        return { ms, isDateOnly: true };
+      }
+    }
+    const ms = parseFlexibleTimestampMs(raw);
+    if (ms > Date.UTC(2020, 0, 1)) {
+      return { ms, isDateOnly: false };
+    }
+  }
+  return null;
+}
+
+export interface EffectiveBookingDateInfo {
+  ms: number;
+  isDateOnly: boolean;
+  isEstimatedFromTrip: boolean;
+}
+
+export interface BookingTimestampResolvable {
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  createdAt?: unknown;
+  receiptNumber?: string;
+  bookingCode?: string;
+  tripDate?: string;
+  tripTime?: string;
+  pickupTime?: string;
+  rescheduleFromDate?: string;
+  title?: string;
+  packageTitle?: string;
+  vendorFileNames?: string[];
+}
+
+/**
+ * Resolves the accurate original booking timestamp (ms) & precision metadata so Admin Portal
+ * and Admin Kwitansi always display & sort newest-booking-first identically, even if an older
+ * web booking was auto-synced into Pembukuan on a later date or after its trip already passed.
+ */
+export function resolveEffectiveBookingDateInfo(
+  record: BookingTimestampResolvable,
   linkedWebCreatedAtMs?: number
-): number {
-  if (linkedWebCreatedAtMs && Number.isFinite(linkedWebCreatedAtMs) && linkedWebCreatedAtMs > 0) {
-    return linkedWebCreatedAtMs;
+): EffectiveBookingDateInfo {
+  const tripIso = normalizeIsoDateOnly(record.tripDate);
+  const rescheduleFromIso = normalizeIsoDateOnly(record.rescheduleFromDate);
+  const latestTripIso =
+    tripIso && rescheduleFromIso
+      ? tripIso >= rescheduleFromIso
+        ? tripIso
+        : rescheduleFromIso
+      : tripIso || rescheduleFromIso;
+
+  const nowLimitMs = Date.now() + 10 * 60 * 1000;
+
+  // 1. Explicit preserved `booked_at:` marker inside vendorFileNames (survives immutable createdAt rules)
+  const markerInfo = extractBookedAtMarkerInfo(record.vendorFileNames);
+  if (markerInfo && markerInfo.ms <= nowLimitMs) {
+    return {
+      ms: markerInfo.ms,
+      isDateOnly: markerInfo.isDateOnly,
+      isEstimatedFromTrip: false,
+    };
+  }
+
+  // 2. Linked original Website Admin Portal timestamp (bookings.createdAt)
+  if (
+    linkedWebCreatedAtMs &&
+    Number.isFinite(linkedWebCreatedAtMs) &&
+    linkedWebCreatedAtMs > Date.UTC(2020, 0, 1) &&
+    linkedWebCreatedAtMs <= nowLimitMs
+  ) {
+    const linkedIso = toLocalIsoDateString(linkedWebCreatedAtMs);
+    if (!latestTripIso || !linkedIso || linkedIso <= latestTripIso) {
+      return {
+        ms: linkedWebCreatedAtMs,
+        isDateOnly: false,
+        isEstimatedFromTrip: false,
+      };
+    }
   }
 
   const baseMs =
@@ -364,22 +465,76 @@ export function resolveEffectiveBookingTimestampMs(
     parseFlexibleTimestampMs(record.createdAt) ||
     (record.updatedAtMs && Number.isFinite(record.updatedAtMs) ? record.updatedAtMs : 0);
 
+  const baseIso = baseMs ? toLocalIsoDateString(baseMs) : '';
+
+  // 3. Embedded booking date in structured code (e.g. WB-20261229-3438, PICNIC-261221-1638)
   const embeddedIso = extractEmbeddedDateIsoFromCode(
     record.receiptNumber || record.bookingCode || ''
   );
 
-  if (embeddedIso) {
-    const baseIso = baseMs ? toLocalIsoDateString(baseMs) : '';
-    // If record was backfilled/re-synced on a LATER date than its booking code date,
-    // clamp to the embedded booking date so old bookings never jump above today's new orders!
-    if (!baseIso || baseIso > embeddedIso) {
-      const clamped = Date.parse(`${embeddedIso}T12:00:00+07:00`);
-      if (Number.isFinite(clamped) && clamped > 0) {
-        return clamped;
-      }
+  if (embeddedIso && (!baseIso || baseIso > embeddedIso)) {
+    const clamped = Date.parse(`${embeddedIso}T12:00:00+07:00`);
+    if (Number.isFinite(clamped) && clamped > 0) {
+      return {
+        ms: clamped,
+        isDateOnly: true,
+        isEstimatedFromTrip: false,
+      };
     }
   }
 
-  return baseMs;
+  // 4. Impossible-date guard: a customer booking cannot have been booked AFTER its own tripDate
+  // (happens when an old booking like WB-2026-9715 for 22 Dec was auto-synced on 30 Dec while
+  // Pembukuan Firestore rules forced `createdAt == request.time`).
+  if (latestTripIso && baseIso && baseIso > latestTripIso) {
+    const pickupHour = parseTripHour(record.tripTime || record.pickupTime);
+    // Night pickup (20:00-23:59) departs on H-1 before sunrise date
+    const plausibleIso =
+      pickupHour !== null && pickupHour >= 20
+        ? shiftIsoDateDays(latestTripIso, -1)
+        : latestTripIso;
+    const clamped = Date.parse(`${plausibleIso}T12:00:00+07:00`);
+    if (Number.isFinite(clamped) && clamped > 0) {
+      return {
+        ms: clamped,
+        isDateOnly: true,
+        isEstimatedFromTrip: true,
+      };
+    }
+  }
+
+  return {
+    ms: baseMs,
+    isDateOnly: false,
+    isEstimatedFromTrip: false,
+  };
 }
+
+export function resolveEffectiveBookingTimestampMs(
+  record: BookingTimestampResolvable,
+  linkedWebCreatedAtMs?: number
+): number {
+  return resolveEffectiveBookingDateInfo(record, linkedWebCreatedAtMs).ms;
+}
+
+/**
+ * Formats resolved booking timestamp for UI display.
+ * When date-only (clamped from code or trip H-1 fallback), omits misleading sync clock times.
+ */
+export function formatResolvedBookingDateTime(info: EffectiveBookingDateInfo): string {
+  if (!info.ms || !Number.isFinite(info.ms)) return '';
+  const d = new Date(info.ms);
+  const datePart = d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  if (info.isDateOnly) {
+    return datePart;
+  }
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${datePart}, ${hh}:${mm}`;
+}
+
 

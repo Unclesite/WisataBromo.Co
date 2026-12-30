@@ -9,9 +9,12 @@ import {
   computeTripNetIncome,
   computeVendorSettlementNumbers,
   formatPaidOffDateLabel,
+  getBookingDateInfo,
+  getBookingTimestampMs,
   getTodayIsoDate,
   normalizeWhatsAppPhone,
 } from './billSyncService';
+import { formatResolvedBookingDateTime } from './deletePasswordService';
 import { calculateBromoTripSchedule, type BromoScheduleResult } from '../utils/highSeasonCalendar';
 import { formatRupiah } from '../utils/kwitansiExport';
 
@@ -312,7 +315,7 @@ export async function syncAccountingToGoogleSheets(
   const sortedTrips = [...records].sort((a, b) => {
     const dCmp = (a.tripDate || '').localeCompare(b.tripDate || '');
     if (dCmp !== 0) return dCmp;
-    return (a.createdAtMs || 0) - (b.createdAtMs || 0);
+    return getBookingTimestampMs(a) - getBookingTimestampMs(b);
   });
 
   // Sort expenses chronologically ascending
@@ -351,6 +354,7 @@ export async function syncAccountingToGoogleSheets(
       'Status Bayar',
       'Status Vendor',
       'Status Trip',
+      'Tanggal Booking',
     ],
   ];
 
@@ -449,6 +453,9 @@ export async function syncAccountingToGoogleSheets(
       }
     }
 
+    const bookingDateInfo = getBookingDateInfo(rec);
+    const bookingDateLabel = formatResolvedBookingDateTime(bookingDateInfo) || '-';
+
     pemasukanRows.push([
       idx + 1,
       rec.tripDate || '',
@@ -465,6 +472,7 @@ export async function syncAccountingToGoogleSheets(
       statusBayar,
       statusVendor,
       statusTrip,
+      bookingDateLabel,
     ]);
   });
 
@@ -487,9 +495,10 @@ export async function syncAccountingToGoogleSheets(
       '',
       '',
       '',
+      '',
     ]);
   } else {
-    pemasukanRows.push(['TOTAL', '', '', '', '', '', 0, 0, 0, 0, 0, 0, '', '', '']);
+    pemasukanRows.push(['TOTAL', '', '', '', '', '', 0, 0, 0, 0, 0, 0, '', '', '', '']);
   }
 
   // Ringkasan Total Setor Vendor
@@ -669,7 +678,7 @@ export async function syncAccountingToGoogleSheets(
   };
 
   for (const rec of sortedTrips) {
-    const ym = extractYearMonth(rec.tripDate, rec.createdAtMs);
+    const ym = extractYearMonth(rec.tripDate, getBookingTimestampMs(rec));
     const m = ensureMonth(ym);
     if (rec.bookingStatus === 'cancelled') {
       m.cancelledTrips += 1;
@@ -780,12 +789,13 @@ export async function syncAccountingToGoogleSheets(
   const cashEntries: CashEntry[] = [];
   for (const rec of sortedTrips) {
     const net = Math.round(computeTripNetIncome(rec));
+    const bookingMs = getBookingTimestampMs(rec);
     const dateStr =
       (rec.tripDate || '').split('T')[0] ||
-      (rec.createdAtMs > 0 ? new Date(rec.createdAtMs).toISOString().split('T')[0] : getTodayIsoDate());
+      (bookingMs > 0 ? new Date(bookingMs).toISOString().split('T')[0] : getTodayIsoDate());
     cashEntries.push({
       date: dateStr,
-      sortMs: rec.createdAtMs || 0,
+      sortMs: bookingMs || 0,
       jenis: rec.bookingStatus === 'cancelled' ? 'Trip Batal' : 'Pemasukan Trip',
       uraian: `${rec.customerName || 'Customer'} - ${rec.title || 'Trip Bromo'}`,
       kategori: rec.receiptNumber || rec.publicInvoiceCode || '-',
@@ -1368,10 +1378,14 @@ export function buildCalendarEventBody(
   const cleanVendorName = (record.vendorName || '').trim();
   const cleanCalendarVendorNote = (calendarVendorNote || '').trim();
 
+  const bookingDateInfoCal = getBookingDateInfo(record);
+  const bookingDateCalLabel = formatResolvedBookingDateTime(bookingDateInfoCal);
+
   const descLines: string[] = [
     '=== KWITANSI & JADWAL TRIP WISATABROMO.CO ===',
     `No. Kwitansi       : ${record.receiptNumber || '-'}`,
     `Kode Kwitansi      : ${record.publicInvoiceCode || '-'}`,
+    ...(bookingDateCalLabel ? [`Tanggal Booking    : ${bookingDateCalLabel}`] : []),
     `Status Pembayaran  : ${statusBayarLabel}`,
     '',
     '--- DATA CUSTOMER ---',
@@ -1584,6 +1598,55 @@ export async function syncTripToGoogleCalendar(
     eventId: created.id,
     htmlLink: created.htmlLink,
   };
+}
+
+/**
+ * Deletes the matching trip event from Google Calendar when a booking is permanently deleted
+ * in Admin Kwitansi / Admin Portal (best-effort when Google Workspace token is active).
+ */
+export async function deleteTripFromGoogleCalendar(
+  record: BillReconciliationRecord,
+  accessToken?: string | null
+): Promise<boolean> {
+  const token = (accessToken ?? getGoogleWorkspaceAccessToken() ?? '').trim();
+  if (!token) return false;
+
+  const cleanTripDate = normalizeIsoDate(record.tripDate);
+  const candidateDates: string[] = [];
+  const addCandidate = (d: string | null | undefined) => {
+    const clean = normalizeIsoDate(d);
+    if (clean && !candidateDates.includes(clean)) candidateDates.push(clean);
+  };
+
+  if (cleanTripDate) {
+    const homeSchedule = inferHomeScheduleForRecord(record, cleanTripDate);
+    addCandidate(homeSchedule.pickupDateStr);
+    addCandidate(cleanTripDate);
+  }
+  const prevDate = normalizeIsoDate(record.rescheduleFromDate);
+  if (prevDate) {
+    addCandidate(addDaysToIsoDate(prevDate, -1));
+    addCandidate(prevDate);
+  }
+
+  for (const d of candidateDates) {
+    try {
+      const existing = await findMatchingCalendarEventOnDate(d, record, token);
+      if (existing?.id) {
+        await googleApiFetch(
+          `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(
+            existing.id
+          )}`,
+          token,
+          { method: 'DELETE' }
+        );
+        return true;
+      }
+    } catch {
+      // Non-fatal: keep Firestore delete clean even if Calendar token expired or event already removed
+    }
+  }
+  return false;
 }
 
 export async function syncAllActiveTripsToGoogleCalendar(

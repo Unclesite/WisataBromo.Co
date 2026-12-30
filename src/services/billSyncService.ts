@@ -46,6 +46,7 @@ import {
   type StoredBookingRecord,
 } from './firestoreBookingService';
 import {
+  BOOKED_AT_MARKER_PREFIX,
   clearPendingBillDelete,
   getCandidateBookingCodes,
   getPendingBillDeletes,
@@ -53,7 +54,9 @@ import {
   markBookingDeletedTombstone,
   normalizeBookingSyncKey,
   parseFlexibleTimestampMs,
+  resolveEffectiveBookingDateInfo,
   resolveEffectiveBookingTimestampMs,
+  type EffectiveBookingDateInfo,
 } from './deletePasswordService';
 import {
   encodePicnicNotesTag,
@@ -236,13 +239,110 @@ export function formatLocalIsoDate(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+export function getBookingDateInfo(
+  record: Pick<
+    BillReconciliationRecord,
+    | 'createdAtMs'
+    | 'updatedAtMs'
+    | 'receiptNumber'
+    | 'publicInvoiceCode'
+  > &
+    Partial<
+      Pick<
+        BillReconciliationRecord,
+        'tripDate' | 'tripTime' | 'rescheduleFromDate' | 'title' | 'vendorFileNames'
+      >
+    >
+): EffectiveBookingDateInfo {
+  return resolveEffectiveBookingDateInfo(record);
+}
+
 export function getBookingTimestampMs(
   record: Pick<
     BillReconciliationRecord,
-    'createdAtMs' | 'updatedAtMs' | 'receiptNumber' | 'publicInvoiceCode'
-  >
+    | 'createdAtMs'
+    | 'updatedAtMs'
+    | 'receiptNumber'
+    | 'publicInvoiceCode'
+  > &
+    Partial<
+      Pick<
+        BillReconciliationRecord,
+        'tripDate' | 'tripTime' | 'rescheduleFromDate' | 'title' | 'vendorFileNames'
+      >
+    >
 ): number {
   return resolveEffectiveBookingTimestampMs(record);
+}
+
+/**
+ * Maps a synced Admin Kwitansi reconciliation record into a Website Admin Portal StoredBookingRecord
+ * so Admin Portal remains resilient and never shows 0 bookings when Website Firestore hits daily quota.
+ */
+export function mapBillReconciliationToStoredBooking(
+  rec: BillReconciliationRecord
+): StoredBookingRecord {
+  const rawReceipt = (rec.receiptNumber || rec.publicInvoiceCode || rec.id).trim();
+  const bookingCode = rawReceipt.replace(/^KWT[-_\s]*/i, '').trim() || rawReceipt;
+  const dateInfo = getBookingDateInfo(rec);
+  const createdAtIso = dateInfo.ms
+    ? new Date(dateInfo.ms).toISOString()
+    : rec.tripDate
+    ? `${rec.tripDate}T05:00:00.000Z`
+    : new Date().toISOString();
+
+  const status: StoredBookingRecord['status'] =
+    rec.bookingStatus === 'cancelled'
+      ? 'CANCELLED'
+      : rec.customerPaidOff
+      ? 'VERIFIED'
+      : rec.dpPaidAmount > 0
+      ? 'DP_SUBMITTED'
+      : 'WAITING_DP';
+
+  const isPanorama =
+    String(rec.title || '').toLowerCase().includes('panorama') ||
+    (rec.tripTime ? /^0[5-9]:|^1[0-5]:/.test(rec.tripTime.trim()) : false);
+
+  const phone = resolveCustomerPhone(rec);
+  const isPicnic = isPicnicReconciliationRecord(rec);
+
+  let mappedVendorFiles = rec.vendorFileNames;
+  if (dateInfo.isDateOnly && dateInfo.ms > 0) {
+    const dateOnlyIso = formatLocalIsoDate(dateInfo.ms);
+    const existingFiles = Array.isArray(rec.vendorFileNames) ? rec.vendorFileNames : [];
+    if (
+      dateOnlyIso &&
+      !existingFiles.some((f) => typeof f === 'string' && f.startsWith(BOOKED_AT_MARKER_PREFIX))
+    ) {
+      mappedVendorFiles = [...existingFiles, `${BOOKED_AT_MARKER_PREFIX}${dateOnlyIso}`];
+    }
+  }
+
+  return {
+    bookingCode,
+    tripDate: rec.tripDate || '',
+    tripTimeMode: isPanorama ? 'panorama' : 'sunrise',
+    pickupTime: rec.tripTime || '',
+    startCity: getCityKeyFromOrigin(rec.tripOrigin, rec.title),
+    fullName: rec.customerName || 'Customer',
+    whatsappNumber: phone || '-',
+    email: '-',
+    packageTitle: rec.title || 'Paket Wisata Bromo',
+    paxCount: Math.max(1, Math.round(Number(rec.paxCount) || 1)),
+    wnaCount: 0,
+    pickupAddress: rec.tripOrigin || 'Kota Malang',
+    paymentMethod: rec.paidOffMethod === 'cash_onsite_vendor' ? 'tunai_lapangan' : 'bca',
+    paymentProofName: `Kwitansi ${rawReceipt}`,
+    grandTotal: Math.max(0, Math.round(Number(rec.totalCustomer) || 0)),
+    downPayment: Math.max(0, Math.round(Number(rec.dpPaidAmount) || 0)),
+    specialNotes: rec.notes || '',
+    bookingType: isPicnic ? 'PICNIC' : undefined,
+    createdAt: createdAtIso,
+    status,
+    syncedToKwitansi: true,
+    vendorFileNames: mappedVendorFiles,
+  };
 }
 
 function toTimestampMs(val: unknown): number {
@@ -1163,6 +1263,26 @@ export async function saveKwitansiToBill(
     ? Timestamp.fromMillis(parsedOriginalMs)
     : serverTimestamp();
 
+  // Preserve original booking date inside vendorFileNames (`booked_at:...`) so it survives
+  // even when analog-mason-183d0 Firestore rules force `createdAt == request.time` on retry.
+  const baseVendorFiles = Array.isArray(input.existingVendorFileNames)
+    ? input.existingVendorFileNames.map((s) => clampStr(String(s), 120)).filter(Boolean)
+    : ([] as string[]);
+  const existingBookedMarker = baseVendorFiles.find((s) => s.startsWith(BOOKED_AT_MARKER_PREFIX));
+  const receiptDateIso = normalizeIsoDateOrEmpty(formData.receiptDate);
+  const todayIso = getTodayIsoDate();
+  const resolvedBookedAtMarker = hasValidOriginalCreatedAt
+    ? `${BOOKED_AT_MARKER_PREFIX}${new Date(parsedOriginalMs).toISOString()}`
+    : existingBookedMarker
+    ? existingBookedMarker
+    : receiptDateIso && receiptDateIso < todayIso
+    ? `${BOOKED_AT_MARKER_PREFIX}${receiptDateIso}`
+    : '';
+  const mergedVendorFileNames = [
+    ...baseVendorFiles.filter((s) => !s.startsWith(BOOKED_AT_MARKER_PREFIX)),
+    ...(resolvedBookedAtMarker ? [clampStr(resolvedBookedAtMarker, 120)] : []),
+  ].slice(0, 20);
+
   const reconciliationPayload = {
     ownerId: user.uid,
     title: combinedTitle,
@@ -1201,9 +1321,7 @@ export async function saveKwitansiToBill(
     rescheduleFromDate: safeRescheduleFromDate,
     publicInvoiceCode,
     customerFileNames: [] as string[],
-    vendorFileNames: Array.isArray(input.existingVendorFileNames)
-      ? input.existingVendorFileNames.map((s) => clampStr(String(s), 120)).filter(Boolean).slice(0, 20)
-      : ([] as string[]),
+    vendorFileNames: mergedVendorFileNames,
     notes: clampStr(formData.notes, 500),
     createdAt: createdAtWriteValue,
     updatedAt: serverTimestamp(),
@@ -1483,22 +1601,31 @@ export async function syncWebBookingToBill(
 /**
  * Best-effort heal for older auto-synced reconciliations whose createdAt was stamped
  * with the sync date instead of the original customer booking timestamp from Admin Portal.
+ * Stores `booked_at:<ISO>` inside schema-compatible `vendorFileNames` so it succeeds even
+ * when Firestore rules keep `createdAt` immutable.
  */
 export async function healReconciliationCreatedAt(
   reconciliationId: string,
-  originalCreatedAtMs: number
+  originalCreatedAtMs: number,
+  existingVendorFileNames?: string[]
 ): Promise<void> {
   const user = billAuth.currentUser;
   if (!user || !isAuthorizedBillAdmin(user)) return;
   if (!reconciliationId || !Number.isFinite(originalCreatedAtMs) || originalCreatedAtMs <= Date.UTC(2020, 0, 1)) {
     return;
   }
+  const isoMarker = `${BOOKED_AT_MARKER_PREFIX}${new Date(Math.round(originalCreatedAtMs)).toISOString()}`;
+  const baseFiles = (Array.isArray(existingVendorFileNames) ? existingVendorFileNames : []).filter(
+    (entry) => typeof entry === 'string' && !entry.startsWith(BOOKED_AT_MARKER_PREFIX)
+  );
+  const nextFiles = [...baseFiles, isoMarker].slice(0, 20);
   try {
     await updateDoc(doc(billDb, 'reconciliations', reconciliationId), {
-      createdAt: Timestamp.fromMillis(Math.round(originalCreatedAtMs)),
+      vendorFileNames: nextFiles,
+      updatedAt: serverTimestamp(),
     });
   } catch {
-    // Non-fatal: UI still sorts by the resolved web booking timestamp
+    // Non-fatal: UI still sorts by the resolved booking timestamp
   }
 }
 

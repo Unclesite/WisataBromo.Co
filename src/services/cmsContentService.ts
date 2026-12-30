@@ -66,18 +66,53 @@ export const DEFAULT_WEBSITE_CONTENT: WebsiteContentConfig = {
   }
 };
 
+const CMS_CACHE_STORAGE_KEY = 'wisatabromo_cms_homepage_cache_v1';
+const CMS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+function readCachedWebsiteContent(): WebsiteContentConfig | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CMS_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; data?: WebsiteContentConfig };
+    if (!parsed?.data || typeof parsed.savedAt !== 'number') return null;
+    if (Date.now() - parsed.savedAt > CMS_CACHE_TTL_MS) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWebsiteContent(data: WebsiteContentConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      CMS_CACHE_STORAGE_KEY,
+      JSON.stringify({ savedAt: Date.now(), data })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 /**
  * Fetch website content from Firestore document `website_content/homepage`
- * Falls back to DEFAULT_WEBSITE_CONTENT if not found or on error
+ * Uses 15-minute browser cache to conserve Firestore free-tier daily read quota,
+ * and falls back to DEFAULT_WEBSITE_CONTENT if not found or on error.
  */
-export const getWebsiteContent = async (): Promise<WebsiteContentConfig> => {
+export const getWebsiteContent = async (forceRefresh = false): Promise<WebsiteContentConfig> => {
+  if (!forceRefresh) {
+    const cached = readCachedWebsiteContent();
+    if (cached) return cached;
+  }
+
   try {
     const docRef = doc(db, 'website_content', 'homepage');
     const snap = await getDoc(docRef);
 
     if (snap.exists()) {
       const data = snap.data() as Partial<WebsiteContentConfig>;
-      return {
+      const merged: WebsiteContentConfig = {
         hero: {
           ...DEFAULT_WEBSITE_CONTENT.hero,
           ...(data.hero || {})
@@ -98,6 +133,8 @@ export const getWebsiteContent = async (): Promise<WebsiteContentConfig> => {
         updatedAt: data.updatedAt,
         updatedBy: data.updatedBy
       };
+      writeCachedWebsiteContent(merged);
+      return merged;
     }
   } catch (error) {
     console.warn('Notice: Using default website content fallback:', error);
@@ -123,6 +160,7 @@ export const saveWebsiteContent = async (
     });
 
     await setDoc(docRef, payloadToSave, { merge: true });
+    writeCachedWebsiteContent(payloadToSave);
     return { success: true };
   } catch (error: any) {
     console.error('Error saving website content to Firestore:', error);

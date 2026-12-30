@@ -1,13 +1,14 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, type User } from 'firebase/auth';
 import { 
-  getFirestore, 
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
   doc, 
   setDoc, 
   getDoc, 
   updateDoc, 
   deleteDoc,
-  getDocFromServer,
   collection,
   query,
   getDocs,
@@ -33,7 +34,24 @@ export const ADMIN_TARGET_EMAIL = 'wisatabromo.co@gmail.com';
 // Initialize Firebase App safely (singleton)
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function getOrCreatePrimaryDb(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    // Already initialized on this app instance
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db: Firestore = getOrCreatePrimaryDb();
 
 export function isWebBookingAdminUser(user: User | null): boolean {
   return Boolean(
@@ -164,19 +182,49 @@ export interface StoredBookingRecord extends BookingPayload {
   syncedToGoogle?: boolean;
   syncedToKwitansi?: boolean;
   deletedByAdmin?: boolean;
+  vendorFileNames?: string[];
 }
 
 const DELETED_REGISTRY_DOC_ID = 'deleted_bookings_registry';
+const WEB_BOOKINGS_QUERY_LIMIT = 200;
+const DELETED_KEYS_CACHE_TTL_MS = 60 * 1000;
+
+let lastDeletedKeysFetchAt = 0;
+let cachedCloudDeletedKeys: string[] = [];
+let webFirestoreQuotaExceeded = false;
+
+export function isFirestoreQuotaExceededError(err: unknown): boolean {
+  const code = String((err as { code?: string } | null)?.code || '').toLowerCase();
+  const msg = String((err as { message?: string } | null)?.message || err || '').toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded')
+  );
+}
+
+export function isWebFirestoreQuotaExceeded(): boolean {
+  return webFirestoreQuotaExceeded;
+}
 
 export function sortBookingsNewestFirst(records: StoredBookingRecord[]): StoredBookingRecord[] {
   return [...records].sort((a, b) => {
     const aMs = resolveEffectiveBookingTimestampMs({
       createdAt: a.createdAt,
       bookingCode: a.bookingCode,
+      tripDate: a.tripDate,
+      pickupTime: a.pickupTime,
+      packageTitle: a.packageTitle,
+      vendorFileNames: a.vendorFileNames,
     });
     const bMs = resolveEffectiveBookingTimestampMs({
       createdAt: b.createdAt,
       bookingCode: b.bookingCode,
+      tripDate: b.tripDate,
+      pickupTime: b.pickupTime,
+      packageTitle: b.packageTitle,
+      vendorFileNames: b.vendorFileNames,
     });
     if (bMs !== aMs) return bMs - aMs;
     return String(b.bookingCode || '').localeCompare(String(a.bookingCode || ''));
@@ -186,25 +234,41 @@ export function sortBookingsNewestFirst(records: StoredBookingRecord[]): StoredB
 /**
  * Reads the cloud-synced deleted booking registry (`website_content/deleted_bookings_registry`,
  * public-read allowed by Firestore rules) and merges keys into local tombstones so deletions
- * propagate permanently across every phone & browser.
+ * propagate permanently across every phone & browser. Cached 60s to conserve Firestore read quota.
  */
-export const loadCloudDeletedBookingKeys = async (): Promise<string[]> => {
+export const loadCloudDeletedBookingKeys = async (forceRefresh = false): Promise<string[]> => {
+  const now = Date.now();
+  if (!forceRefresh && lastDeletedKeysFetchAt > 0 && now - lastDeletedKeysFetchAt < DELETED_KEYS_CACHE_TTL_MS) {
+    return cachedCloudDeletedKeys;
+  }
   try {
     const ref = doc(db, 'website_content', DELETED_REGISTRY_DOC_ID);
     const snap = await getDoc(ref);
-    if (!snap.exists()) return [];
+    lastDeletedKeysFetchAt = Date.now();
+    if (!snap.exists()) {
+      cachedCloudDeletedKeys = [];
+      return [];
+    }
     const rawKeys = snap.data()?.deletedKeys;
-    if (!Array.isArray(rawKeys)) return [];
+    if (!Array.isArray(rawKeys)) {
+      cachedCloudDeletedKeys = [];
+      return [];
+    }
     const cleanKeys = rawKeys
       .map((k) => normalizeBookingSyncKey(typeof k === 'string' ? k : ''))
       .filter(Boolean);
+    cachedCloudDeletedKeys = cleanKeys;
     if (cleanKeys.length > 0) {
       mergeCloudDeletedKeys(cleanKeys);
     }
     return cleanKeys;
   } catch (err) {
+    if (isFirestoreQuotaExceededError(err)) {
+      webFirestoreQuotaExceeded = true;
+      lastDeletedKeysFetchAt = Date.now();
+    }
     console.warn('loadCloudDeletedBookingKeys notice:', err);
-    return [];
+    return cachedCloudDeletedKeys;
   }
 };
 
@@ -554,8 +618,9 @@ export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord
   }
   try {
     const colRef = collection(db, 'bookings');
-    const q = query(colRef, limit(500));
+    const q = query(colRef, limit(WEB_BOOKINGS_QUERY_LIMIT));
     const snapshot = await getDocs(q);
+    webFirestoreQuotaExceeded = false;
 
     const bookings: StoredBookingRecord[] = [];
     snapshot.forEach(docSnap => {
@@ -574,6 +639,9 @@ export const getAllBookingsFromFirestore = async (): Promise<StoredBookingRecord
 
     return sorted;
   } catch (err: any) {
+    if (isFirestoreQuotaExceededError(err)) {
+      webFirestoreQuotaExceeded = true;
+    }
     console.warn('Error fetching all bookings from Firestore:', err?.code || err?.message);
     return sortBookingsNewestFirst(getStoredBookingsFromDb());
   }
@@ -679,47 +747,52 @@ export const deleteBookingFromFirestore = async (
     }
   }
 
-  // 2. Full scan (no orderBy so zero docs are skipped) for normalized key match or customer+date fallback
-  try {
-    const colRef = collection(db, 'bookings');
-    const q = query(colRef, limit(500));
-    const snapshot = await getDocs(q);
-    const matchName = (fallbackMatch?.customerName || '').trim().toLowerCase();
-    const matchDate = (fallbackMatch?.tripDate || '').trim();
-    const matchTotal =
-      typeof fallbackMatch?.grandTotal === 'number' ? Math.round(fallbackMatch.grandTotal) : null;
+  // 2. Fallback scan ONLY if direct document ID lookup found nothing (avoids burning collection reads on every delete)
+  if (deletedCodes.length === 0) {
+    try {
+      const colRef = collection(db, 'bookings');
+      const q = query(colRef, limit(WEB_BOOKINGS_QUERY_LIMIT));
+      const snapshot = await getDocs(q);
+      const matchName = (fallbackMatch?.customerName || '').trim().toLowerCase();
+      const matchDate = (fallbackMatch?.tripDate || '').trim();
+      const matchTotal =
+        typeof fallbackMatch?.grandTotal === 'number' ? Math.round(fallbackMatch.grandTotal) : null;
 
-    for (const docSnap of snapshot.docs) {
-      const data = docSnap.data() as StoredBookingRecord;
-      const docId = docSnap.id;
-      if (deletedCodes.includes(docId)) continue;
+      for (const docSnap of snapshot.docs) {
+        const data = docSnap.data() as StoredBookingRecord;
+        const docId = docSnap.id;
+        if (deletedCodes.includes(docId)) continue;
 
-      const docCode = String(data?.bookingCode || docId).trim();
-      const docNorm = normalizeBookingSyncKey(docCode);
-      const docIdNorm = normalizeBookingSyncKey(docId);
+        const docCode = String(data?.bookingCode || docId).trim();
+        const docNorm = normalizeBookingSyncKey(docCode);
+        const docIdNorm = normalizeBookingSyncKey(docId);
 
-      const matchedByKey =
-        (docNorm && targetKeys.has(docNorm)) || (docIdNorm && targetKeys.has(docIdNorm));
+        const matchedByKey =
+          (docNorm && targetKeys.has(docNorm)) || (docIdNorm && targetKeys.has(docIdNorm));
 
-      const matchedByFallback =
-        !matchedByKey &&
-        deletedCodes.length === 0 &&
-        Boolean(matchName) &&
-        Boolean(matchDate) &&
-        (data?.fullName || '').trim().toLowerCase() === matchName &&
-        (data?.tripDate || '').trim() === matchDate &&
-        (matchTotal === null || Math.round(Number(data?.grandTotal) || 0) === matchTotal);
+        const matchedByFallback =
+          !matchedByKey &&
+          deletedCodes.length === 0 &&
+          Boolean(matchName) &&
+          Boolean(matchDate) &&
+          (data?.fullName || '').trim().toLowerCase() === matchName &&
+          (data?.tripDate || '').trim() === matchDate &&
+          (matchTotal === null || Math.round(Number(data?.grandTotal) || 0) === matchTotal);
 
-      if (matchedByKey || matchedByFallback) {
-        await hardDeleteOrTombstoneDoc(docId, docCode);
-        if (docCode) {
-          void recordCloudDeletedBookingKeys([docId, docCode]);
+        if (matchedByKey || matchedByFallback) {
+          await hardDeleteOrTombstoneDoc(docId, docCode);
+          if (docCode) {
+            void recordCloudDeletedBookingKeys([docId, docCode]);
+          }
         }
       }
+    } catch (err: any) {
+      if (isFirestoreQuotaExceededError(err)) {
+        webFirestoreQuotaExceeded = true;
+      }
+      lastError = err?.message || String(err);
+      console.warn('deleteBookingFromFirestore collection scan notice:', lastError);
     }
-  } catch (err: any) {
-    lastError = err?.message || String(err);
-    console.warn('deleteBookingFromFirestore collection scan notice:', lastError);
   }
 
   // Clear pending markers for all candidate keys once cloud check finished cleanly without auth failure
@@ -787,11 +860,12 @@ export const listenToBookingsRealtime = (
 
     try {
       const colRef = collection(db, 'bookings');
-      const q = query(colRef, limit(500));
+      const q = query(colRef, limit(WEB_BOOKINGS_QUERY_LIMIT));
 
       snapshotUnsub = onSnapshot(
         q,
         (snapshot) => {
+          webFirestoreQuotaExceeded = false;
           const bookings: StoredBookingRecord[] = [];
           snapshot.forEach(docSnap => {
             const data = docSnap.data() as StoredBookingRecord;
@@ -811,6 +885,15 @@ export const listenToBookingsRealtime = (
           if (error?.code === 'permission-denied') {
             console.warn('Realtime bookings listener skipped (permission-denied for current session).');
             detachSnapshot();
+            return;
+          }
+          if (isFirestoreQuotaExceededError(error)) {
+            webFirestoreQuotaExceeded = true;
+            console.warn('Website Firestore daily read quota reached; falling back to local/Kwitansi sync.');
+            detachSnapshot();
+            if (errorCallback) {
+              errorCallback(new Error('RESOURCE_EXHAUSTED: Kuota baca harian database Website sedang penuh.'));
+            }
             return;
           }
           console.error('Realtime bookings listener error:', error);
@@ -856,6 +939,8 @@ export const syncKwitansiToAdminBooking = async (params: {
   isPaidOff: boolean;
   paymentMethod?: string;
   notes?: string;
+  createdAt?: string;
+  vendorFileNames?: string[];
 }): Promise<{ success: boolean; bookingCode: string; status: 'DP_SUBMITTED' | 'VERIFIED' }> => {
   const rawReceipt = (params.receiptNumber || `KWT-${Date.now()}`).trim();
   const strippedCode = rawReceipt.replace(/^KWT[-_\s]*/i, '').trim() || rawReceipt;
@@ -872,6 +957,10 @@ export const syncKwitansiToAdminBooking = async (params: {
   const safePkg = (params.packageTitle || 'Paket Wisata Bromo').trim().slice(0, 200);
   const safeDate = (params.tripDate || new Date().toISOString().split('T')[0]).trim().slice(0, 32);
   const safePax = Math.max(1, Math.min(100, Math.round(Number(params.paxCount) || 1)));
+  const safeCreatedAt =
+    params.createdAt && Number.isFinite(Date.parse(params.createdAt))
+      ? params.createdAt
+      : new Date().toISOString();
 
   try {
     const docRef = doc(db, 'bookings', bookingCode);
@@ -896,6 +985,7 @@ export const syncKwitansiToAdminBooking = async (params: {
           tripDate: safeDate,
           pickupAddress: safePickup.length >= 3 ? safePickup : existingData.pickupAddress,
           paxCount: safePax,
+          syncedToKwitansi: true,
         });
         return { success: res.success, bookingCode, status: nextStatus };
       }
@@ -937,10 +1027,12 @@ export const syncKwitansiToAdminBooking = async (params: {
       grandTotal: safeGrandTotal,
       downPayment: safeDownPayment,
       specialNotes: (params.notes || '').slice(0, 500),
-      createdAt: new Date().toISOString(),
+      createdAt: safeCreatedAt,
       status: 'DP_SUBMITTED',
+      syncedToKwitansi: true,
+      ...(params.vendorFileNames ? { vendorFileNames: params.vendorFileNames } : {}),
     };
-    const saveRes = await saveBookingToFirestore(newRecord);
+    const saveRes = await saveBookingToFirestore(newRecord, { skipEmail: true });
     if (saveRes.success && targetStatus === 'VERIFIED' && isWebBookingAdminUser(auth.currentUser)) {
       await updateBookingInFirestore(bookingCode, { status: 'VERIFIED' });
     }

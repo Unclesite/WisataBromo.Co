@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   LayoutDashboard, 
   CalendarCheck, 
@@ -24,7 +24,10 @@ import {
   auth,
   deleteBookingFromFirestore,
   flushPendingWebDeletes,
+  getStoredBookingsFromDb,
+  isFirestoreQuotaExceededError,
   isWebBookingAdminUser,
+  isWebFirestoreQuotaExceeded,
   listenToBookingsRealtime,
   loadCloudDeletedBookingKeys,
   sortBookingsNewestFirst,
@@ -32,7 +35,12 @@ import {
   getAllBookingsFromFirestore,
 } from '../../services/firestoreBookingService';
 import { billAuth, isAuthorizedBillAdmin } from '../../services/billFirebase';
-import { flushPendingBillDeletes } from '../../services/billSyncService';
+import {
+  flushPendingBillDeletes,
+  mapBillReconciliationToStoredBooking,
+  subscribeBillReconciliations,
+  type BillReconciliationRecord,
+} from '../../services/billSyncService';
 import {
   isBookingDeletedTombstone,
   normalizeBookingSyncKey,
@@ -58,7 +66,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [bookings, setBookings] = useState<StoredBookingRecord[]>([]);
+  const [webBookings, setWebBookings] = useState<StoredBookingRecord[]>(() =>
+    sortBookingsNewestFirst(
+      getStoredBookingsFromDb().filter(
+        (b) =>
+          !b.deletedByAdmin &&
+          (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
+      )
+    )
+  );
+  const [billReconciliations, setBillReconciliations] = useState<BillReconciliationRecord[]>([]);
+  const [isWebQuotaLimited, setIsWebQuotaLimited] = useState<boolean>(() =>
+    isWebFirestoreQuotaExceeded()
+  );
   const [selectedBookingForDetail, setSelectedBookingForDetail] = useState<StoredBookingRecord | null>(null);
   const [isFirebaseAuthReady, setIsFirebaseAuthReady] = useState(false);
   const [isFirebaseAuthConnected, setIsFirebaseAuthConnected] = useState<boolean>(() =>
@@ -66,6 +86,57 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   );
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
+
+  // Merge Website Firestore bookings with live Kwitansi/Pembukuan Cloud records so Admin Portal
+  // & Admin Kwitansi stay 100% synced and Admin Portal never drops to 0 if Website DB hits daily quota.
+  const bookings = useMemo(() => {
+    const byKey = new Map<string, StoredBookingRecord>();
+
+    for (const item of webBookings) {
+      if (!item || item.deletedByAdmin) continue;
+      if (item.bookingCode && isBookingDeletedTombstone(item.bookingCode)) continue;
+      const key = normalizeBookingSyncKey(item.bookingCode) || item.bookingCode;
+      if (!key) continue;
+      byKey.set(key, item);
+    }
+
+    for (const rec of billReconciliations) {
+      if (!rec) continue;
+      if (
+        isBookingDeletedTombstone(rec.receiptNumber) ||
+        isBookingDeletedTombstone(rec.publicInvoiceCode)
+      ) {
+        continue;
+      }
+      const mapped = mapBillReconciliationToStoredBooking(rec);
+      const key = normalizeBookingSyncKey(mapped.bookingCode) || mapped.bookingCode;
+      if (!key || isBookingDeletedTombstone(mapped.bookingCode)) continue;
+
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, mapped);
+      } else {
+        // Keep full Website booking details while adopting verified/cancelled status & vendorFileNames from Kwitansi
+        const mergedStatus: StoredBookingRecord['status'] =
+          mapped.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : existing.status === 'VERIFIED' || mapped.status === 'VERIFIED'
+            ? 'VERIFIED'
+            : existing.status === 'DP_SUBMITTED' || mapped.status === 'DP_SUBMITTED'
+            ? 'DP_SUBMITTED'
+            : existing.status;
+
+        byKey.set(key, {
+          ...existing,
+          status: mergedStatus,
+          downPayment: Math.max(Number(existing.downPayment) || 0, Number(mapped.downPayment) || 0),
+          vendorFileNames: existing.vendorFileNames || mapped.vendorFileNames,
+        });
+      }
+    }
+
+    return sortBookingsNewestFirst(Array.from(byKey.values()));
+  }, [webBookings, billReconciliations]);
 
   // Track real Firebase Auth session (needed for Firestore list rules & 2-way Kwitansi sync)
   useEffect(() => {
@@ -77,80 +148,78 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         setConnectError(null);
         void loadCloudDeletedBookingKeys()
           .catch(() => [])
-          .then(() => flushPendingWebDeletes())
-          .then(() =>
-            getAllBookingsFromFirestore().then((data) => {
-              setBookings(
-                sortBookingsNewestFirst(
-                  (Array.isArray(data) ? data : []).filter(
-                    (b) =>
-                      !b.deletedByAdmin &&
-                      (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
-                  )
-                )
-              );
-            })
-          );
+          .then(() => flushPendingWebDeletes());
       }
     });
     return () => unsubAuth();
   }, []);
 
-  // Track Pembukuan/Kwitansi Firebase Auth session to flush any queued 2-way deletes
+  // Track Pembukuan/Kwitansi Firebase Auth session to flush queued 2-way deletes AND provide resilient live mirror
   useEffect(() => {
+    let unsubRecs: (() => void) | null = null;
     const unsubBillAuth = onAuthStateChanged(billAuth, (billUser) => {
-      if (isAuthorizedBillAdmin(billUser)) {
+      if (unsubRecs) {
+        unsubRecs();
+        unsubRecs = null;
+      }
+      if (isAuthorizedBillAdmin(billUser) && billUser) {
         void flushPendingBillDeletes();
+        unsubRecs = subscribeBillReconciliations(
+          billUser.uid,
+          (records) => {
+            setBillReconciliations(records);
+          },
+          () => {
+            // Non-fatal fallback notice
+          }
+        );
+      } else {
+        setBillReconciliations([]);
       }
     });
-    return () => unsubBillAuth();
+    return () => {
+      if (unsubRecs) unsubRecs();
+      unsubBillAuth();
+    };
   }, []);
 
-  // Attach realtime listener for bookings (syncing cross-device cloud deletions first)
+  // Attach a SINGLE realtime listener for Website bookings (avoids 3x redundant collection reads on mount)
   useEffect(() => {
-    let active = true;
-    void loadCloudDeletedBookingKeys()
-      .catch(() => [])
-      .then(() => getAllBookingsFromFirestore())
-      .then((data) => {
-        if (!active) return;
-        setBookings(
+    void loadCloudDeletedBookingKeys().catch(() => []);
+
+    const unsubscribe = listenToBookingsRealtime(
+      (updatedList) => {
+        setIsWebQuotaLimited(false);
+        const deadOnes = updatedList.filter(
+          (b) => !b.deletedByAdmin && b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
+        );
+        if (deadOnes.length > 0) {
+          for (const dead of deadOnes) {
+            void deleteBookingFromFirestore(dead.bookingCode, {
+              customerName: dead.fullName,
+              tripDate: dead.tripDate,
+              grandTotal: dead.grandTotal,
+            });
+          }
+        }
+        setWebBookings(
           sortBookingsNewestFirst(
-            (Array.isArray(data) ? data : []).filter(
+            updatedList.filter(
               (b) =>
                 !b.deletedByAdmin &&
                 (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
             )
           )
         );
-      });
-
-    const unsubscribe = listenToBookingsRealtime((updatedList) => {
-      const deadOnes = updatedList.filter(
-        (b) => !b.deletedByAdmin && b.bookingCode && isBookingDeletedTombstone(b.bookingCode)
-      );
-      if (deadOnes.length > 0) {
-        for (const dead of deadOnes) {
-          void deleteBookingFromFirestore(dead.bookingCode, {
-            customerName: dead.fullName,
-            tripDate: dead.tripDate,
-            grandTotal: dead.grandTotal,
-          });
+      },
+      (err) => {
+        if (isFirestoreQuotaExceededError(err) || isWebFirestoreQuotaExceeded()) {
+          setIsWebQuotaLimited(true);
         }
       }
-      setBookings(
-        sortBookingsNewestFirst(
-          updatedList.filter(
-            (b) =>
-              !b.deletedByAdmin &&
-              (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
-          )
-        )
-      );
-    });
+    );
 
     return () => {
-      active = false;
       unsubscribe();
     };
   }, []);
@@ -165,9 +234,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       } else {
         await flushPendingWebDeletes().catch(() => {});
         const refreshed = await getAllBookingsFromFirestore();
-        setBookings(
-          (Array.isArray(refreshed) ? refreshed : []).filter(
-            (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+        setIsWebQuotaLimited(isWebFirestoreQuotaExceeded());
+        setWebBookings(
+          sortBookingsNewestFirst(
+            (Array.isArray(refreshed) ? refreshed : []).filter(
+              (b) => !b.bookingCode || !isBookingDeletedTombstone(b.bookingCode)
+            )
           )
         );
       }
@@ -453,6 +525,28 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           )}
 
+          {isWebQuotaLimited && (
+            <div className="mb-6 rounded-2xl border border-sky-300 bg-sky-50 p-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
+                <div className="text-xs text-sky-900 leading-relaxed">
+                  <div className="font-bold text-sm text-sky-950 mb-0.5">
+                    Kuota Baca Harian Database Website Sedang Penuh (Mode Cadangan Aktif)
+                  </div>
+                  {billReconciliations.length > 0 ? (
+                    <span>
+                      Menampilkan <strong>{bookings.length}</strong> data reservasi tersinkron dari Pembukuan/Admin Kwitansi agar operasional tetap berjalan. Database Website akan normal kembali secara otomatis saat kuota harian Firebase direset.
+                    </span>
+                  ) : (
+                    <span>
+                      Database Website mencapai batas kuota baca gratis harian Firebase. Jika ingin melihat data dari Pembukuan/Kwitansi sekarang, buka tab <strong>Admin Kwitansi</strong> dan pastikan login Google Admin aktif agar data cadangan otomatis tampil di sini.
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <AdminDashboardTab
               bookings={bookings}
@@ -465,12 +559,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <AdminBookingsTab
               bookings={bookings}
               onRefresh={() => {
-                void loadCloudDeletedBookingKeys()
+                void loadCloudDeletedBookingKeys(true)
                   .catch(() => [])
                   .then(() => flushPendingWebDeletes())
                   .finally(() => {
-                    getAllBookingsFromFirestore().then((data) =>
-                      setBookings(
+                    getAllBookingsFromFirestore().then((data) => {
+                      setIsWebQuotaLimited(isWebFirestoreQuotaExceeded());
+                      setWebBookings(
                         sortBookingsNewestFirst(
                           (Array.isArray(data) ? data : []).filter(
                             (b) =>
@@ -478,15 +573,23 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                               (!b.bookingCode || !isBookingDeletedTombstone(b.bookingCode))
                           )
                         )
-                      )
-                    );
+                      );
+                    });
                   });
               }}
               onBookingDeleted={(deletedCode) => {
                 const norm = normalizeBookingSyncKey(deletedCode);
-                setBookings((prev) =>
+                setWebBookings((prev) =>
                   prev.filter(
                     (b) => !norm || normalizeBookingSyncKey(b.bookingCode) !== norm
+                  )
+                );
+                setBillReconciliations((prev) =>
+                  prev.filter(
+                    (r) =>
+                      !norm ||
+                      (normalizeBookingSyncKey(r.receiptNumber) !== norm &&
+                        normalizeBookingSyncKey(r.publicInvoiceCode) !== norm)
                   )
                 );
               }}

@@ -87,6 +87,7 @@ import {
   buildPublicInvoiceUrl,
   flushPendingBillDeletes,
   formatPaidOffDateLabel,
+  getBookingDateInfo,
   healReconciliationCreatedAt,
   normalizeWhatsAppPhone,
   resolveCustomerPhone,
@@ -114,11 +115,12 @@ import {
   type StoredBookingRecord,
 } from '../services/firestoreBookingService';
 import {
+  BOOKED_AT_MARKER_PREFIX,
   isBookingDeletedTombstone,
   normalizeBookingSyncKey,
   parseFlexibleTimestampMs,
   removeBookingDeletedTombstone,
-  resolveEffectiveBookingTimestampMs,
+  resolveEffectiveBookingDateInfo,
 } from '../services/deletePasswordService';
 import {
   WEB_FIREBASE_AUTH_SETTINGS_URL,
@@ -1191,15 +1193,31 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           '';
 
       const linkedWebCreatedAtMs = matchedByCode?.createdAtMs || matchedByNameDate?.createdAtMs || 0;
-      const effectiveCreatedAtMs = resolveEffectiveBookingTimestampMs(rec, linkedWebCreatedAtMs);
+      const dateInfo = resolveEffectiveBookingDateInfo(rec, linkedWebCreatedAtMs);
+      const effectiveCreatedAtMs = dateInfo.ms;
 
-      if (finalPhone === rec.customerPhone && effectiveCreatedAtMs === rec.createdAtMs) {
+      let nextVendorFiles = rec.vendorFileNames;
+      if (dateInfo.isDateOnly && effectiveCreatedAtMs > 0) {
+        const d = new Date(effectiveCreatedAtMs);
+        const dateOnlyIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const existingFiles = Array.isArray(rec.vendorFileNames) ? rec.vendorFileNames : [];
+        if (!existingFiles.some((f) => typeof f === 'string' && f.startsWith(BOOKED_AT_MARKER_PREFIX))) {
+          nextVendorFiles = [...existingFiles, `${BOOKED_AT_MARKER_PREFIX}${dateOnlyIso}`];
+        }
+      }
+
+      if (
+        finalPhone === rec.customerPhone &&
+        effectiveCreatedAtMs === rec.createdAtMs &&
+        nextVendorFiles === rec.vendorFileNames
+      ) {
         return rec;
       }
       return {
         ...rec,
         customerPhone: finalPhone,
         createdAtMs: effectiveCreatedAtMs,
+        vendorFileNames: nextVendorFiles,
       };
     });
 
@@ -1211,22 +1229,37 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   }, [syncedRecords, webBookingsList, cloudTombstoneVersion]);
 
   // Silently heal any Firestore reconciliations doc whose createdAt was wrongly stamped on re-sync
+  // by saving the authentic original Admin Portal booking timestamp into `vendorFileNames` (`booked_at:...`)
   useEffect(() => {
-    if (!billAdminUid || isBillEmailUnverified || syncedRecords.length === 0) return;
-    const rawById = new Map(syncedRecords.map((r) => [r.id, r]));
-    for (const enriched of enrichedSyncedRecords) {
-      if (healedRecIdsRef.current.has(enriched.id)) continue;
-      const raw = rawById.get(enriched.id);
-      if (!raw) continue;
-      if (
-        enriched.createdAtMs > 0 &&
-        Math.abs((raw.createdAtMs || 0) - enriched.createdAtMs) > 60 * 60 * 1000
-      ) {
-        healedRecIdsRef.current.add(enriched.id);
-        void healReconciliationCreatedAt(enriched.id, enriched.createdAtMs);
+    if (!billAdminUid || isBillEmailUnverified || syncedRecords.length === 0 || webBookingsList.length === 0) return;
+
+    const webCreatedByCode = new Map<string, number>();
+    for (const b of webBookingsList) {
+      const norm = normalizeBookingSyncKey(b.bookingCode);
+      const ms = parseFlexibleTimestampMs(b.createdAt);
+      if (norm && ms > Date.UTC(2020, 0, 1)) {
+        webCreatedByCode.set(norm, ms);
       }
     }
-  }, [billAdminUid, isBillEmailUnverified, syncedRecords, enrichedSyncedRecords]);
+
+    for (const raw of syncedRecords) {
+      if (healedRecIdsRef.current.has(raw.id)) continue;
+      const norm = normalizeBookingSyncKey(raw.receiptNumber);
+      const authenticWebMs = norm ? webCreatedByCode.get(norm) || 0 : 0;
+      if (!authenticWebMs) continue;
+
+      const hasBookedAtMarker = (raw.vendorFileNames || []).some(
+        (entry) => typeof entry === 'string' && entry.startsWith('booked_at:')
+      );
+      if (
+        !hasBookedAtMarker &&
+        Math.abs((raw.createdAtMs || 0) - authenticWebMs) > 60 * 60 * 1000
+      ) {
+        healedRecIdsRef.current.add(raw.id);
+        void healReconciliationCreatedAt(raw.id, authenticWebMs, raw.vendorFileNames);
+      }
+    }
+  }, [billAdminUid, isBillEmailUnverified, syncedRecords, webBookingsList]);
 
   const unsettledVendorCount = useMemo(
     () => enrichedSyncedRecords.filter((r) => r.bookingStatus !== 'cancelled' && !r.vendorSettled).length,
@@ -1964,6 +1997,13 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           )
         : formData.notes;
 
+      const existingEditingRec = syncedRecords.find(
+        (r) => r.id === activeSyncMeta?.reconciliationId
+      );
+      const existingOriginalMs = existingEditingRec
+        ? getBookingDateInfo(existingEditingRec).ms
+        : 0;
+
       const result = await saveKwitansiToBill({
         formData: {
           ...formData,
@@ -1984,8 +2024,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           : effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
-        existingVendorFileNames:
-          syncedRecords.find((r) => r.id === activeSyncMeta?.reconciliationId)?.vendorFileNames ?? [],
+        existingVendorFileNames: existingEditingRec?.vendorFileNames ?? [],
+        originalCreatedAtIso:
+          existingOriginalMs > 0 ? new Date(existingOriginalMs).toISOString() : undefined,
       });
 
       setActiveSyncMeta({
@@ -1999,6 +2040,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
       // Clear any prior tombstone if this receipt number is intentionally created/saved again
       removeBookingDeletedTombstone(result.record.receiptNumber);
+
+      const resolvedSavedMs = getBookingDateInfo(result.record).ms;
 
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({
@@ -2018,7 +2061,26 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         isPaidOff: Boolean(result.record.customerPaidOff),
         paymentMethod: formData.paymentMethod,
         notes: formData.notes,
+        createdAt: resolvedSavedMs > 0 ? new Date(resolvedSavedMs).toISOString() : undefined,
+        vendorFileNames: result.record.vendorFileNames,
       });
+
+      // Best-effort background Google Sheets refresh when linked & connected
+      const linkedSheetId = loadSavedSpreadsheetId();
+      if (workspaceAccessToken && linkedSheetId) {
+        const mergedForSheet = [
+          result.record,
+          ...syncedRecordsRef.current.filter((r) => r.id !== result.record.id),
+        ];
+        void syncAccountingToGoogleSheets(
+          linkedSheetId,
+          mergedForSheet,
+          expensesRef.current,
+          workspaceAccessToken
+        ).catch(() => {
+          // Keep save successful if Sheets token expired
+        });
+      }
 
       if (!silentOnAlreadySynced) {
         // Auto-sync to Google Calendar when Google Workspace token is active
@@ -2039,7 +2101,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               type: 'success',
               text: `Kwitansi tersimpan ke pembukuan (${result.publicInvoiceCode}) & otomatis ${
                 calRes.action === 'updated' ? 'diperbarui' : 'ditambahkan'
-              } di Google Calendar.`,
+              } di Google Calendar${linkedSheetId ? ' + Sheets' : ''}.`,
             });
           } catch (calErr) {
             setExportFeedback({
@@ -2117,6 +2179,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           )
         : formData.notes;
 
+      const existingCalRec = syncedRecords.find(
+        (r) => r.id === activeSyncMeta?.reconciliationId
+      );
+      const existingCalMs = existingCalRec ? getBookingDateInfo(existingCalRec).ms : 0;
+
       // Save to Pembukuan first so Kwitansi, Pembukuan, Link Publik & Google Calendar are 100% integral
       const saved = await saveKwitansiToBill({
         formData: {
@@ -2138,8 +2205,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
           : effectiveTripTime || undefined,
         existingReconciliationId: activeSyncMeta?.reconciliationId ?? null,
         existingPublicInvoiceCode: activeSyncMeta?.publicInvoiceCode ?? null,
-        existingVendorFileNames:
-          syncedRecords.find((r) => r.id === activeSyncMeta?.reconciliationId)?.vendorFileNames ?? [],
+        existingVendorFileNames: existingCalRec?.vendorFileNames ?? [],
+        originalCreatedAtIso:
+          existingCalMs > 0 ? new Date(existingCalMs).toISOString() : undefined,
       });
 
       setActiveSyncMeta({
@@ -2153,6 +2221,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
       // Clear any prior tombstone if this receipt number is intentionally created/saved again
       removeBookingDeletedTombstone(saved.record.receiptNumber);
+
+      const resolvedSavedCalMs = getBookingDateInfo(saved.record).ms;
 
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({
@@ -2172,6 +2242,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         isPaidOff: Boolean(saved.record.customerPaidOff),
         paymentMethod: formData.paymentMethod,
         notes: formData.notes,
+        createdAt: resolvedSavedCalMs > 0 ? new Date(resolvedSavedCalMs).toISOString() : undefined,
+        vendorFileNames: saved.record.vendorFileNames,
       });
 
       const calRes = await syncTripToGoogleCalendar(saved.record, {
@@ -2186,13 +2258,29 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         calendarVendorNote: calendarVendorNote.trim() || undefined,
       });
 
+      const linkedSheetIdCal = loadSavedSpreadsheetId();
+      if (linkedSheetIdCal) {
+        const mergedCalSheet = [
+          saved.record,
+          ...syncedRecordsRef.current.filter((r) => r.id !== saved.record.id),
+        ];
+        void syncAccountingToGoogleSheets(
+          linkedSheetIdCal,
+          mergedCalSheet,
+          expensesRef.current,
+          token
+        ).catch(() => {
+          // Non-fatal
+        });
+      }
+
       setExportFeedback({
         type: 'success',
         text: `Berhasil! Kwitansi ${saved.record.receiptNumber} (${
           departureScheduleDisplay || saved.record.tripTime
         }) telah ${
           calRes.action === 'updated' ? 'diperbarui' : 'dibuat'
-        } di Google Calendar sesuai jadwal paket & rincian pembayaran.`,
+        } di Google Calendar${linkedSheetIdCal ? ' & Google Sheets' : ''} sesuai jadwal paket & rincian pembayaran.`,
       });
     } catch (err) {
       if (isWorkspaceAuthError(err)) {
@@ -5254,13 +5342,25 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
               if (normDeleted) {
                 syncedWebBookingCodesRef.current.add(normDeleted);
               }
-              setSyncedRecords((prev) =>
-                prev.filter(
+              setSyncedRecords((prev) => {
+                const next = prev.filter(
                   (r) =>
                     r.id !== deletedId &&
                     (!normDeleted || normalizeBookingSyncKey(r.receiptNumber) !== normDeleted)
-                )
-              );
+                );
+                syncedRecordsRef.current = next;
+                const sheetId = loadSavedSpreadsheetId();
+                const wsToken = workspaceTokenRef.current;
+                if (sheetId && wsToken) {
+                  void syncAccountingToGoogleSheets(
+                    sheetId,
+                    next,
+                    expensesRef.current,
+                    wsToken
+                  ).catch(() => {});
+                }
+                return next;
+              });
               setWebBookingsList((prev) =>
                 prev.filter(
                   (b) => !normDeleted || normalizeBookingSyncKey(b.bookingCode) !== normDeleted
@@ -5713,7 +5813,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         modalType={actionModal.type}
         record={actionModal.record}
         onClose={() => setActionModal({ type: null, record: null })}
-        onSuccess={(msg) => setExportFeedback({ type: 'success', text: msg })}
+        onSuccess={(msg) => {
+          setExportFeedback({ type: 'success', text: msg });
+          const sheetId = loadSavedSpreadsheetId();
+          const wsToken = workspaceTokenRef.current;
+          if (sheetId && wsToken) {
+            window.setTimeout(() => {
+              void syncAccountingToGoogleSheets(
+                sheetId,
+                syncedRecordsRef.current,
+                expensesRef.current,
+                wsToken
+              ).catch(() => {});
+            }, 900);
+          }
+        }}
       />
 
       {/* Mobile Sticky Bottom Action Bar (Thumb Zone — Tab 1 only) */}
