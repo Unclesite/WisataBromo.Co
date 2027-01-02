@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpDown,
+  BellRing,
   Calendar,
   CalendarClock,
   CalendarPlus,
@@ -43,11 +44,13 @@ import {
   buildDocumentationDeliveryWaUrl,
   buildOperationalManifestText,
   buildVendorBriefingWaUrl,
+  buildVendorUnsentReminderForOwnerText,
   computeVendorSettlementNumbers,
   deleteBookingFromBill,
   extractPackageCategoryKey,
   extractStartCityLabel,
   extractTripSessionType,
+  extractVendorBriefingExtras,
   formatPaidOffDateLabel,
   getBookingDateInfo,
   getBookingTimestampMs,
@@ -182,6 +185,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
   const [docModalDraftLink, setDocModalDraftLink] = useState('');
   const [isSavingDocModal, setIsSavingDocModal] = useState(false);
   const [copiedManifest, setCopiedManifest] = useState(false);
+  const [copiedOwnerReminder, setCopiedOwnerReminder] = useState(false);
 
   // Immediately clear any revealed vendor phone numbers when Owner mode is locked
   useEffect(() => {
@@ -388,6 +392,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
     let missingVendor = 0;
     let vendorSent = 0;
     let vendorUnsent = 0;
+    let vendorUnsentUpcoming = 0;
+    let vendorUnsentUrgent = 0;
     let docPending = 0;
     let docDone = 0;
     let dp = 0;
@@ -400,10 +406,20 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       if (r.bookingStatus === 'cancelled') {
         cancelled += 1;
       } else {
-        if (normalizeIsoDate(r.tripDate)) activeWithDate += 1;
+        const tripIso = normalizeIsoDate(r.tripDate);
+        if (tripIso) activeWithDate += 1;
         if (isMissingVendorInfo(r)) missingVendor += 1;
-        if (isVendorBriefingSent(r, localVendorSentOverrides)) vendorSent += 1;
-        else vendorUnsent += 1;
+        if (isVendorBriefingSent(r, localVendorSentOverrides)) {
+          vendorSent += 1;
+        } else {
+          vendorUnsent += 1;
+          if (!tripIso || tripIso >= todayIso) {
+            vendorUnsentUpcoming += 1;
+            if (tripIso === todayIso || tripIso === tomorrowIso) {
+              vendorUnsentUrgent += 1;
+            }
+          }
+        }
         if (isDocumentationDueVisible(r, todayIso)) {
           if (isDocumentationCompleted(r, localDocStatusOverrides)) docDone += 1;
           else docPending += 1;
@@ -421,6 +437,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       all: records.length,
       vendorSent,
       vendorUnsent,
+      vendorUnsentUpcoming,
+      vendorUnsentUrgent,
       docPending,
       docDone,
       missingVendor,
@@ -431,7 +449,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       cancelled,
       activeWithDate,
     };
-  }, [records, localVendorSentOverrides, localDocStatusOverrides, todayIso]);
+  }, [records, localVendorSentOverrides, localDocStatusOverrides, todayIso, tomorrowIso]);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -516,6 +534,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       todayIso,
       isOwnerUnlocked,
       localDocStatusOverrides,
+      localVendorSentOverrides,
       filterSummary: filterParts.join(' · ') || 'Semua Transaksi',
     });
     try {
@@ -523,6 +542,21 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
       setCopiedManifest(true);
       setTimeout(() => setCopiedManifest(false), 2400);
       onFeedback(`Rekap WA (${filteredRecords.length} trip) tersalin! Siap paste ke grup operasional.`);
+    } catch {
+      onFeedback('Gagal menyalin otomatis. Coba izinkan akses clipboard di browser.');
+    }
+  };
+
+  const handleCopyVendorReminderForOwner = async () => {
+    const reminderText = buildVendorUnsentReminderForOwnerText(records, {
+      todayIso,
+      localVendorSentOverrides,
+    });
+    try {
+      await navigator.clipboard.writeText(reminderText);
+      setCopiedOwnerReminder(true);
+      setTimeout(() => setCopiedOwnerReminder(false), 2500);
+      onFeedback('Daftar pengingat "Belum WA Vendor" tersalin! Siap dikirim ke Owner via WA.');
     } catch {
       onFeedback('Gagal menyalin otomatis. Coba izinkan akses clipboard di browser.');
     }
@@ -758,8 +792,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isOwnerUnlocked
-                ? 'Mode Owner aktif — harga setor, edit vendor, nomor/WA vendor, serta status dokumentasi Hari H terbuka.'
-                : 'Admin dapat melihat & chat WA Customer serta mengubah status Dokumentasi (Hari H). Harga setor, nomor WA vendor, edit vendor, dan WA vendor khusus Owner.'}
+                ? 'Mode Owner aktif — harga setor, edit vendor, nomor/WA vendor, status WA vendor, serta dokumentasi Hari H terbuka.'
+                : 'Mode Admin: pantau status Sudah/Belum WA Vendor untuk mengingatkan Owner, chat WA Customer, & ubah status Dokumentasi Hari H. Nomor WA Vendor & Harga Setor tetap rahasia khusus Owner.'}
             </p>
           </div>
 
@@ -815,8 +849,8 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           </div>
         </div>
 
-        {/* Live 4-Card Operational Summary Strip (Safe for both Admin & Owner) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {/* Live 5-Card Operational Summary Strip (Safe for both Admin & Owner — zero vendor phone/cost) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -886,6 +920,54 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
           <button
             type="button"
             onClick={() => {
+              const nextStatus = statusFilter === 'vendor_unsent' ? 'all' : 'vendor_unsent';
+              setStatusFilter(nextStatus);
+              if (nextStatus === 'vendor_unsent') {
+                setSortBy('trip_upcoming');
+              }
+              setQuickSchedule('all');
+              setTripDateFilter('');
+              setBookingDateFilter('');
+            }}
+            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+              statusFilter === 'vendor_unsent'
+                ? 'bg-orange-600 border-orange-600 text-white shadow-xs'
+                : counts.vendorUnsentUpcoming > 0
+                ? 'bg-orange-50/85 border-orange-200 hover:border-orange-400 text-orange-950'
+                : 'bg-white border-slate-200 hover:border-teal-300 text-slate-900'
+            }`}
+          >
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${
+                statusFilter === 'vendor_unsent'
+                  ? 'text-orange-100'
+                  : counts.vendorUnsentUpcoming > 0
+                  ? 'text-orange-700'
+                  : 'text-teal-700'
+              }`}
+            >
+              <BellRing className="w-3 h-3 shrink-0" />
+              <span className="truncate">Belum WA Vendor</span>
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-1.5">
+              <span className="text-base font-extrabold">{counts.vendorUnsent} Trip</span>
+              <span
+                className={`text-[11px] font-semibold truncate ${
+                  statusFilter === 'vendor_unsent'
+                    ? 'text-orange-100'
+                    : counts.vendorUnsentUpcoming > 0
+                    ? 'text-orange-700'
+                    : 'text-teal-700'
+                }`}
+              >
+                {counts.vendorSent} Sudah WA
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setStatusFilter((prev) => (prev === 'dp' ? 'all' : 'dp'));
               setQuickSchedule('all');
             }}
@@ -922,7 +1004,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
               setTripDateFilter('');
               setBookingDateFilter('');
             }}
-            className={`text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
+            className={`col-span-2 md:col-span-1 text-left rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${
               statusFilter === 'doc_pending'
                 ? 'bg-violet-700 border-violet-700 text-white shadow-xs'
                 : counts.docPending > 0
@@ -958,6 +1040,69 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             </div>
           </button>
         </div>
+
+        {/* Pengingat WA Vendor Alert Strip (Admin can monitor & remind Owner; Vendor Phone remains strictly Owner-only) */}
+        {counts.vendorUnsentUpcoming > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-orange-200 bg-orange-50/85 px-3.5 py-2.5 text-xs text-orange-950">
+            <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+              <BellRing className="w-4 h-4 text-orange-600 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="leading-snug">
+                {isOwnerUnlocked ? (
+                  <>
+                    Ada <strong>{counts.vendorUnsentUpcoming} trip aktif mendatang</strong>
+                    {counts.vendorUnsentUrgent > 0
+                      ? ` (${counts.vendorUnsentUrgent} berangkat Hari Ini / Besok)`
+                      : ''}{' '}
+                    yang <strong>Belum WA Vendor</strong>. Klik tombol <strong>WA Vendor</strong> agar
+                    status otomatis berubah ke <strong>Sudah WA Vendor</strong>.
+                  </>
+                ) : (
+                  <>
+                    <strong>Pengingat Admin → Owner:</strong> Ada{' '}
+                    <strong>{counts.vendorUnsentUpcoming} trip aktif mendatang</strong>
+                    {counts.vendorUnsentUrgent > 0
+                      ? ` (${counts.vendorUnsentUrgent} berangkat Hari Ini / Besok)`
+                      : ''}{' '}
+                    yang masih berstatus <strong>Belum WA Vendor</strong>. Ingatkan Owner agar
+                    segera mengirim order ke vendor (No. WA Vendor tetap rahasia khusus Owner).
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {statusFilter !== 'vendor_unsent' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('vendor_unsent');
+                    setSortBy('trip_upcoming');
+                    setQuickSchedule('all');
+                    setTripDateFilter('');
+                    setBookingDateFilter('');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-[11px] font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Lihat Belum WA ({counts.vendorUnsent})
+                </button>
+              )}
+              {!isOwnerUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyVendorReminderForOwner()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-orange-300 bg-white hover:bg-orange-100 text-[11px] font-bold text-orange-900 whitespace-nowrap cursor-pointer transition-colors"
+                  title="Salin daftar trip yang belum dikirim ke vendor untuk langsung dikirim ke Owner via WA (tanpa nomor vendor)"
+                >
+                  {copiedOwnerReminder ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-orange-600" />
+                  )}
+                  <span>{copiedOwnerReminder ? 'Pengingat Tersalin' : 'Salin Pengingat ke Owner'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Pending Documentation Queue Alert Strip (Hari H & Past Dates) */}
         {counts.docPending > 0 && statusFilter !== 'doc_pending' && (
@@ -1403,6 +1548,7 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
             const isSelected = activeReconciliationId === rec.id;
             const isEditingVendor = editingVendorId === rec.id;
             const isSyncingCal = syncingCalId === rec.id;
+            const extras = extractVendorBriefingExtras(rec);
             const calc = computeVendorSettlementNumbers(rec);
             const remaining = rec.customerPaidOff
               ? 0
@@ -1461,35 +1607,72 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                       </span>
 
                       {!isCancelled &&
-                        (isVendorSent ? (
-                          isOwnerUnlocked ? (
+                        (() => {
+                          const tripIso = normalizeIsoDate(rec.tripDate);
+                          const isUpcomingTrip = Boolean(!tripIso || tripIso >= todayIso);
+                          const sentDateLabel =
+                            vendorSentAt && vendorSentAt !== 'sent'
+                              ? formatPaidOffDateLabel(vendorSentAt) || vendorSentAt
+                              : '';
+
+                          if (isVendorSent) {
+                            return isOwnerUnlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleMarkVendorWaSent(rec, false)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                title={`Sudah WA vendor${
+                                  sentDateLabel ? ` (${sentDateLabel})` : ''
+                                }. Klik untuk kembalikan ke Belum WA Vendor.`}
+                              >
+                                <Send className="w-2.5 h-2.5" />
+                                <span>Sudah WA Vendor ✓</span>
+                              </button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold"
+                                title={`Order ini sudah dikirim ke vendor oleh Owner${
+                                  sentDateLabel ? ` pada ${sentDateLabel}` : ''
+                                } (No. Vendor khusus Owner).`}
+                              >
+                                <Send className="w-2.5 h-2.5" />
+                                <span>Sudah WA Vendor ✓</span>
+                              </span>
+                            );
+                          }
+
+                          return isOwnerUnlocked ? (
                             <button
                               type="button"
-                              onClick={() => void handleMarkVendorWaSent(rec, false)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-[10.5px] font-bold cursor-pointer transition-colors"
-                              title={`Sudah kirim ke vendor${
-                                vendorSentAt && vendorSentAt !== 'sent'
-                                  ? ` (${formatPaidOffDateLabel(vendorSentAt) || vendorSentAt})`
-                                  : ''
-                              }. Klik untuk kembalikan ke Belum Kirim ke Vendor.`}
+                              onClick={() => void handleMarkVendorWaSent(rec, true)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                                isUpcomingTrip
+                                  ? 'bg-orange-50 border-orange-300 text-orange-800 hover:bg-orange-100'
+                                  : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
+                              }`}
+                              title="Belum kirim WA ke vendor. Klik untuk tandai manual Sudah WA Vendor (atau klik tombol WA Vendor)."
                             >
-                              <Send className="w-2.5 h-2.5" />
-                              <span>Sudah Kirim ke Vendor</span>
+                              <BellRing className="w-2.5 h-2.5" />
+                              <span>Belum WA Vendor</span>
                             </button>
                           ) : (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold"
-                              title="Order ini sudah dikirim ke vendor oleh Owner"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${
+                                isUpcomingTrip
+                                  ? 'bg-orange-50 border-orange-300 text-orange-800'
+                                  : 'bg-slate-100 border-slate-200 text-slate-600'
+                              }`}
+                              title="Owner belum mengirim WA order ke vendor. Silakan ingatkan Owner (No. Vendor tetap rahasia khusus Owner)."
                             >
-                              <Send className="w-2.5 h-2.5" />
-                              <span>Sudah Kirim ke Vendor</span>
+                              <BellRing className="w-2.5 h-2.5" />
+                              <span>
+                                {isUpcomingTrip
+                                  ? 'Belum WA Vendor · Ingatkan Owner'
+                                  : 'Belum WA Vendor'}
+                              </span>
                             </span>
-                          )
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-semibold">
-                            <span>Belum Kirim ke Vendor</span>
-                          </span>
-                        ))}
+                          );
+                        })()}
 
                       {/* Status Dokumentasi (Muncul mulai Hari H & tanggal terlewat — klik membuka konfirmasi aman 2 langkah tanpa password) */}
                       {showDocStatus &&
@@ -1518,6 +1701,29 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                             <span>Dokumentasi Belum</span>
                           </button>
                         ))}
+
+                      {/* Read-only package documentation/add-on indicator BEFORE Hari H so Admin & Owner see exact Dokumentasi/Fotografer/Drone matching Kwitansi & WA Vendor */}
+                      {!isCancelled && !showDocStatus && extras.hasDocumentation && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10.5px] font-bold"
+                          title={`Paket ini memakai dokumentasi (${extras.dokumentasiLabel}) — otomatis tertulis Ya di WA Vendor. Status Dokumentasi Belum/Selesai akan aktif mulai Hari H.`}
+                        >
+                          <Camera className="w-2.5 h-2.5 text-indigo-600" />
+                          <span>Doc: {extras.dokumentasiLabel}</span>
+                        </span>
+                      )}
+
+                      {!isCancelled && extras.hasWna && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold">
+                          {extras.wniWnaLabel}
+                        </span>
+                      )}
+
+                      {!isCancelled && extras.picnicAddonPax > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold">
+                          + Piknik ({extras.picnicAddonPax} Pax)
+                        </span>
+                      )}
 
                       {isRescheduled && (
                         <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10.5px] font-bold">
@@ -1576,7 +1782,12 @@ export const BookingOperationsTable: React.FC<BookingOperationsTableProps> = ({
                           dari {formatPaidOffDateLabel(rec.rescheduleFromDate)}
                         </span>
                       )}
-                      <span>{rec.paxCount || 1} Pax</span>
+                      <span>
+                        {rec.paxCount || 1} Pax
+                        {extras.jeepCount > 1
+                          ? ` (${extras.jeepCount} ${extras.isLongJeep ? 'Long Jeep' : 'Jeep'})`
+                          : ''}
+                      </span>
 
                       {/* Customer WhatsApp (Visible & Direct Clickable for BOTH Admin & Owner) */}
                       {directCustomerWaUrl ? (

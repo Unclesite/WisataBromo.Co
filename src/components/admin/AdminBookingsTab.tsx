@@ -55,6 +55,7 @@ import { calculateBromoSchedule } from '../../utils/scheduleHelper';
 
 interface AdminBookingsTabProps {
   bookings: StoredBookingRecord[];
+  isOwnerUnlocked?: boolean;
   onRefresh: () => void;
   onBookingDeleted?: (bookingCode: string) => void;
   selectedBookingProp?: StoredBookingRecord | null;
@@ -75,6 +76,7 @@ function formatAdminBookingDateTime(item: StoredBookingRecord): string {
 
 export const AdminBookingsTab: React.FC<AdminBookingsTabProps> = ({
   bookings,
+  isOwnerUnlocked = false,
   onRefresh,
   onBookingDeleted,
   selectedBookingProp,
@@ -417,10 +419,17 @@ Terima kasih atas kepercayaannya bersama WisataBromo.co!`;
 
       {/* Main Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900">
-            Daftar Reservasi ({filteredBookings.length} ditemukan)
-          </h2>
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Daftar Reservasi Masuk ({filteredBookings.length} ditemukan)
+            </h2>
+            {!isOwnerUnlocked && (
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Mode Admin — Hanya menampilkan data booking masuk pelanggan (tanpa nama vendor, WA vendor, omset, &amp; laba bersih).
+              </p>
+            )}
+          </div>
           <span className="text-xs text-slate-400">Database Firestore Realtime</span>
         </div>
 

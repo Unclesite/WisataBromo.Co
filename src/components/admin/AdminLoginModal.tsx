@@ -82,15 +82,18 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   };
 
   const handleResetPassword = async () => {
-    if (!email.trim()) {
+    const trimmed = email.trim();
+    if (!trimmed) {
       setErrorMsg('Masukkan email terlebih dahulu untuk mengirim link reset kata sandi.');
       return;
     }
+    const resetTarget =
+      trimmed.toLowerCase() === 'wisatabromo.co' ? 'wisatabromo.co@gmail.com' : trimmed;
     setIsLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const res = await requestPasswordReset(email);
+      const res = await requestPasswordReset(resetTarget);
       if (res.success) {
         setSuccessMsg(res.message);
       } else {
@@ -185,14 +188,17 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           <form onSubmit={handleEmailLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email Administrator
+                Email / Akun Admin
               </label>
               <input
-                type="email"
+                type="text"
+                inputMode="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Masukkan email"
+                placeholder="wisatabromo.co"
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 required
                 className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition"
               />

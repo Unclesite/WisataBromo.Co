@@ -339,40 +339,79 @@ app.post('/api/auth/verify-delete-password', (req, res) => {
 
 /**
  * Endpoint: POST /api/auth/admin-login
- * Direct server-side authentication for WisataBromo.co Admin
+ * Server-side password verification for WisataBromo.co Admin Portal (Admin Staf login)
  */
+const ADMIN_PORTAL_SCRYPT_SALT = 'wb_adm_v1_8e3f4c9a12b76d50';
+const ADMIN_PORTAL_SCRYPT_HASH_HEX = 'c1c2464b04a73df399788bb36d83c2f4d00c5ea1f857603a292bc069bbb0f3af';
+const adminLoginAttemptMap = new Map();
+
+const verifyAdminPortalPassword = (candidate) => {
+  const envOverride = process.env.ADMIN_PORTAL_PASSWORD || process.env.ADMIN_PASSWORD;
+  if (typeof envOverride === 'string' && envOverride.length > 0) {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(envOverride).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  const derived = crypto.scryptSync(candidate, ADMIN_PORTAL_SCRYPT_SALT, 32);
+  const expected = Buffer.from(ADMIN_PORTAL_SCRYPT_HASH_HEX, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+};
+
 app.post('/api/auth/admin-login', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const tracker = adminLoginAttemptMap.get(clientIp);
+  if (tracker && tracker.resetAt > now && tracker.count >= 10) {
+    return res.status(429).json({
+      success: false,
+      error: 'Terlalu banyak percobaan login gagal. Silakan coba lagi dalam 15 menit.'
+    });
+  }
+
   const { email, password } = req.body || {};
   const cleanEmail = String(email || '').toLowerCase().trim();
   const cleanPass = String(password || '').trim();
 
-  const validMasterKeys = [
-    'BromoAdmin2026!',
-    'wisatabromo2026',
-    'AdminBromo2026',
-    'wisatabromo',
-    'admin123456',
-    process.env.ADMIN_PASSWORD
-  ].filter(Boolean);
+  if (!cleanEmail || !cleanPass || cleanPass.length > 128) {
+    return res.status(400).json({
+      success: false,
+      error: 'Masukkan email dan kata sandi terlebih dahulu.'
+    });
+  }
 
-  if (cleanEmail === 'wisatabromo.co@gmail.com' && validMasterKeys.includes(cleanPass)) {
+  const isAuthorizedAccount =
+    cleanEmail === 'wisatabromo.co' || cleanEmail === 'wisatabromo.co@gmail.com';
+  const isStaffPassMatch = isAuthorizedAccount && verifyAdminPortalPassword(cleanPass);
+  const isOwnerPassMatch =
+    isAuthorizedAccount && !isStaffPassMatch && verifyDeleteBookingPassword(cleanPass);
+
+  if (isStaffPassMatch || isOwnerPassMatch) {
+    adminLoginAttemptMap.delete(clientIp);
+    const sessionToken = crypto.randomBytes(24).toString('hex');
     return res.status(200).json({
       success: true,
       user: {
-        uid: 'master_super_admin_wisatabromo',
-        email: 'wisatabromo.co@gmail.com',
-        displayName: 'Super Administrator WisataBromo.co',
+        uid: 'admin_portal_wisatabromo',
+        email: cleanEmail === 'wisatabromo.co' ? 'wisatabromo.co' : 'wisatabromo.co@gmail.com',
+        displayName: 'Admin WisataBromo.co',
         photoURL: null,
-        role: 'super_admin',
+        role: 'admin',
         lastLogin: new Date().toISOString()
       },
-      token: 'admin_session_auth_' + Date.now()
+      token: sessionToken
     });
+  }
+
+  if (!tracker || tracker.resetAt <= now) {
+    adminLoginAttemptMap.set(clientIp, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  } else {
+    tracker.count += 1;
   }
 
   return res.status(401).json({
     success: false,
-    error: 'Email atau kata sandi tidak valid. Pastikan email wisatabromo.co@gmail.com dan sandi benar.'
+    error: 'Email atau kata sandi tidak valid.'
   });
 });
 

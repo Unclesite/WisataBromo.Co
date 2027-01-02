@@ -107,6 +107,34 @@ export async function verifyDeleteBookingPassword(
 }
 
 /**
+ * Verifies the Owner password required to unlock sensitive financial data
+ * (Omset, Laba Bersih, Pengaturan, Email, CMS) inside Admin Portal.
+ */
+export async function verifyOwnerSensitivePassword(
+  rawPassword: string
+): Promise<VerifyDeletePasswordResult> {
+  const trimmed = (rawPassword || '').trim();
+  if (!trimmed) {
+    return {
+      verified: false,
+      message: 'Masukkan sandi Owner terlebih dahulu.',
+    };
+  }
+
+  const res = await verifyDeleteBookingPassword(trimmed);
+  if (res.verified) {
+    return { verified: true };
+  }
+  return {
+    verified: false,
+    message:
+      res.message && res.message.toLowerCase().includes('terlalu banyak')
+        ? res.message
+        : 'Sandi Owner salah. Data sensitif tetap terkunci.',
+  };
+}
+
+/**
  * Canonical sync key shared between Admin Portal `bookingCode` (e.g. WB-2026-001)
  * and Admin Kwitansi `receiptNumber` (e.g. KWT-WB-2026-001 or KWT-2026-001).
  */

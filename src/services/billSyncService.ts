@@ -202,6 +202,11 @@ export interface SaveKwitansiToBillInput {
   existingVendorFileNames?: string[];
   originalCreatedAtIso?: string;
   hasDocumentationOverride?: boolean;
+  addonOverrides?: {
+    photographerCount?: number;
+    droneCount?: number;
+    wnaCount?: number;
+  };
 }
 
 export interface SaveKwitansiToBillResult {
@@ -872,6 +877,7 @@ function extractCustomInvoiceNote(rawNote?: string | null): string {
       if (!p) return false;
       if (/^dokumentasi\s*:\s*(ya|tidak)$/i.test(p)) return false;
       if (/^(wni|wna(\s*:\s*\d+\s*pax)?)$/i.test(p)) return false;
+      if (/^add-on\s+(fotografer|photographer|drone)(\s*\(\d+x\))?$/i.test(p)) return false;
       if (/^bukti\s+tf\s*:/i.test(p)) return false;
       return true;
     });
@@ -888,6 +894,284 @@ export function isPicnicReconciliationRecord(
     combined.includes('picnic') ||
     combined.includes('piknik')
   );
+}
+
+export const ADDON_FG_MARKER_PREFIX = 'addon_fg:';
+export const ADDON_DRONE_MARKER_PREFIX = 'addon_drone:';
+export const ADDON_WNA_MARKER_PREFIX = 'addon_wna:';
+export const ADDON_JEEP_MARKER_PREFIX = 'addon_jeep:';
+export const ADDON_PICNIC_MARKER_PREFIX = 'addon_picnic:';
+
+export interface VendorBriefingExtras {
+  hasDocumentation: boolean;
+  photographerCount: number;
+  droneCount: number;
+  wnaCount: number;
+  hasWna: boolean;
+  jeepCount: number;
+  isLongJeep: boolean;
+  picnicAddonPax: number;
+  dokumentasiLabel: string;
+  wniWnaLabel: string;
+}
+
+function parsePositiveIntMarker(files: string[], prefix: string): number {
+  for (const entry of files) {
+    if (typeof entry === 'string' && entry.startsWith(prefix)) {
+      const parsed = parseInt(entry.slice(prefix.length).trim(), 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return 0;
+}
+
+function parseQtyFromItemLine(line: string, fallback = 1): number {
+  const xMatch = line.match(/\((\d+)\s*x\)/i);
+  if (xMatch) {
+    const n = parseInt(xMatch[1], 10);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  const suffixMatch = line.match(/\b(\d+)\s*(?:x|unit|orang|pax|fotografer|photographer|drone|jeep)\b/i);
+  if (suffixMatch) {
+    const n = parseInt(suffixMatch[1], 10);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return fallback;
+}
+
+/**
+ * Single authoritative extractor for Dokumentasi, Fotografer, Drone, WNA, Jumlah Jeep,
+ * and Add-on Piknik across Kwitansi, Pengingat Vendor, WA Vendor, and Operational Table.
+ * Inspects itemsSummary (from public_invoices), vendorFileNames markers, title, notes,
+ * Surabaya package defaults, and Open Trip Malang/Batu price-tier history.
+ */
+export function extractVendorBriefingExtras(
+  record: Pick<
+    BillReconciliationRecord,
+    | 'title'
+    | 'notes'
+    | 'tripOrigin'
+    | 'tripDate'
+    | 'tripTime'
+    | 'totalCustomer'
+    | 'paxCount'
+    | 'vendorFileNames'
+  > &
+    Partial<Pick<BillReconciliationRecord, 'discountAmount' | 'itemsSummary' | 'receiptNumber'>>
+): VendorBriefingExtras {
+  const files = Array.isArray(record.vendorFileNames) ? record.vendorFileNames : [];
+  const items = Array.isArray(record.itemsSummary)
+    ? record.itemsSummary.map((s) => String(s || ''))
+    : [];
+  const itemsText = items.join(' · ');
+
+  const titleLower = (record.title || '').toLowerCase();
+  const notesLower = (record.notes || '').toLowerCase();
+  const itemsLower = itemsText.toLowerCase();
+  const combinedAll = `${titleLower} ${notesLower} ${itemsLower}`;
+
+  // 1. Parse exact add-on quantities from structured vendorFileNames markers
+  let photographerCount = parsePositiveIntMarker(files, ADDON_FG_MARKER_PREFIX);
+  let droneCount = parsePositiveIntMarker(files, ADDON_DRONE_MARKER_PREFIX);
+  let wnaCount = parsePositiveIntMarker(files, ADDON_WNA_MARKER_PREFIX);
+  let jeepCount = parsePositiveIntMarker(files, ADDON_JEEP_MARKER_PREFIX);
+  let picnicAddonPax = parsePositiveIntMarker(files, ADDON_PICNIC_MARKER_PREFIX);
+
+  const isLongJeep =
+    titleLower.includes('long jeep') ||
+    titleLower.includes('long chassis') ||
+    itemsLower.includes('long jeep');
+
+  // 2. Parse exact quantities from public_invoices.itemsSummary lines
+  for (const rawLine of items) {
+    const line = rawLine.trim();
+    const lower = line.toLowerCase();
+    if (!lower) continue;
+
+    if (
+      (lower.includes('fotografer') || lower.includes('photographer')) &&
+      !/tanpa\s+(fotografer|photographer)/.test(lower)
+    ) {
+      photographerCount = Math.max(photographerCount, parseQtyFromItemLine(line, 1));
+    }
+
+    if (/\bdrone\b/.test(lower) && !/tanpa\s+drone/.test(lower)) {
+      droneCount = Math.max(droneCount, parseQtyFromItemLine(line, 1));
+    }
+
+    if (
+      (/\bwna\b|tiket\s+masuk\s+wna|surcharge\s+.*wna|foreign|turis\s+asing/.test(lower)) &&
+      !/tanpa\s+wna|\b0\s*wna\b/.test(lower)
+    ) {
+      wnaCount = Math.max(wnaCount, parseQtyFromItemLine(line, 1));
+    }
+
+    const jeepMatch = lower.match(/\b(\d+)\s*jeep\b/);
+    if (jeepMatch) {
+      const n = parseInt(jeepMatch[1], 10);
+      if (Number.isFinite(n) && n > 0) jeepCount = Math.max(jeepCount, n);
+    } else if (isLongJeep) {
+      const unitMatch = lower.match(/\b(\d+)\s*unit\b/);
+      if (unitMatch) {
+        const n = parseInt(unitMatch[1], 10);
+        if (Number.isFinite(n) && n > 0) jeepCount = Math.max(jeepCount, n);
+      }
+    }
+
+    if (lower.includes('add-on piknik') || lower.includes('add-on picnic')) {
+      const paxMatch = lower.match(/(\d+)\s*pax\b/);
+      const parsedPax = paxMatch ? parseInt(paxMatch[1], 10) : parseQtyFromItemLine(line, 1);
+      if (Number.isFinite(parsedPax) && parsedPax > 0) {
+        picnicAddonPax = Math.max(picnicAddonPax, parsedPax);
+      }
+    }
+  }
+
+  // 3. Fallback parse from notes (for web bookings or manual notes)
+  if (photographerCount === 0 && !/tanpa\s+(fotografer|photographer)/i.test(notesLower)) {
+    const fgNotesMatch =
+      notesLower.match(/add-on\s+fotografer\s*\((\d+)\s*x\)/i) ||
+      notesLower.match(/fotografer\s*[:=]\s*(\d+)/i) ||
+      notesLower.match(/\b(\d+)\s*(?:x\s*)?(?:fotografer|photographer)\b/i);
+    if (fgNotesMatch) {
+      const n = parseInt(fgNotesMatch[1], 10);
+      if (Number.isFinite(n) && n > 0) photographerCount = n;
+    } else if (/\badd-on\s+fotografer\b|\bfotografer\b|\bphotographer\b/i.test(notesLower)) {
+      photographerCount = 1;
+    }
+  }
+
+  if (droneCount === 0 && !/tanpa\s+drone/i.test(notesLower)) {
+    const droneNotesMatch =
+      notesLower.match(/add-on\s+drone\s*\((\d+)\s*x\)/i) ||
+      notesLower.match(/drone\s*[:=]\s*(\d+)/i) ||
+      notesLower.match(/\b(\d+)\s*(?:unit\s+|x\s*)?drone\b/i);
+    if (droneNotesMatch) {
+      const n = parseInt(droneNotesMatch[1], 10);
+      if (Number.isFinite(n) && n > 0) droneCount = n;
+    } else if (/\bdrone\b/i.test(notesLower)) {
+      droneCount = 1;
+    }
+  }
+
+  if (wnaCount === 0 && !/tanpa\s+wna|\b0\s*wna\b/i.test(combinedAll)) {
+    const wnaMatch =
+      combinedAll.match(/\bwna\s*[:=]\s*(\d+)/i) ||
+      combinedAll.match(/\b(\d+)\s*(?:pax\s+|orang\s+)?wna\b/i);
+    if (wnaMatch) {
+      const n = parseInt(wnaMatch[1], 10);
+      if (Number.isFinite(n) && n > 0) wnaCount = n;
+    }
+  }
+
+  const hasWna =
+    wnaCount > 0 ||
+    (/\bwna\b|tiket\s+wna|foreign|turis\s+asing|international/i.test(combinedAll) &&
+      !/\b0\s*wna\b|tanpa\s+wna/i.test(combinedAll));
+
+  const totalPax = Math.max(1, Math.round(Number(record.paxCount) || 1));
+  let wniWnaLabel = 'WNI';
+  if (hasWna) {
+    if (wnaCount > 0 && wnaCount < totalPax) {
+      wniWnaLabel = `WNI (${totalPax - wnaCount} Pax) & WNA (${wnaCount} Pax)`;
+    } else if (wnaCount > 0) {
+      wniWnaLabel = `WNA (${wnaCount} Pax)`;
+    } else {
+      wniWnaLabel = 'WNA';
+    }
+  }
+
+  // 4. Determine hasDocumentation consistently across ALL signals
+  const hasDocReqYes = files.some(
+    (f) => f === `${DOC_REQUIRED_MARKER_PREFIX}yes` || (typeof f === 'string' && f.startsWith(DOC_STATUS_MARKER_PREFIX))
+  );
+  const hasDocReqNo = files.some((f) => f === `${DOC_REQUIRED_MARKER_PREFIX}no`);
+
+  const isSurabayaIncludedDoc =
+    (titleLower.includes('surabaya') || /\bsby\b/.test(titleLower)) &&
+    (titleLower.includes('open trip') || titleLower.includes('private') || titleLower.includes('sharing'));
+
+  const hasPositiveInItemsOrTitle =
+    hasPositiveDocumentationKeyword(itemsLower) ||
+    hasPositiveDocumentationKeyword(titleLower) ||
+    (isSurabayaIncludedDoc && !/tanpa\s+dokumentasi|tanpa\s+doc\b/i.test(combinedAll));
+
+  const hasPositiveInNotes = hasPositiveDocumentationKeyword(notesLower);
+
+  const explicitNoDoc =
+    /tanpa\s+dokumentasi|tanpa\s+doc\b|no\s+doc\b|without\s+doc\b|dokumentasi\s*:\s*tidak/i.test(
+      combinedAll
+    );
+
+  // Historical Open Trip Malang / Batu price-tier inference (for legacy records without itemsSummary or doc_req)
+  let openTripPriceTierDoc = false;
+  const isOpenTripMalangBatu =
+    (titleLower.includes('open trip') || titleLower.includes('sharing')) &&
+    (titleLower.includes('malang') || titleLower.includes('batu')) &&
+    !titleLower.includes('surabaya');
+
+  if (isOpenTripMalangBatu && !hasDocReqNo && !explicitNoDoc) {
+    const grossTotal =
+      Math.max(0, Number(record.totalCustomer) || 0) +
+      Math.max(0, Number(record.discountAmount) || 0);
+    const adjustedGross = Math.max(0, grossTotal - wnaCount * 255000);
+    const perPax = adjustedGross > 0 ? Math.round(adjustedGross / totalPax) : 0;
+    const tripIso = normalizeIsoDateOrEmpty(record.tripDate);
+    const isHighSeason = tripIso ? checkIsHighSeason(tripIso).isHighSeason : false;
+    const startCity = extractStartCityLabel(record.tripOrigin, record.title);
+    if (perPax > 0) {
+      if (startCity === 'Kota Batu') {
+        if ((isHighSeason && perPax >= 420000) || (!isHighSeason && perPax >= 370000)) {
+          openTripPriceTierDoc = true;
+        }
+      } else if ((isHighSeason && perPax >= 370000) || (!isHighSeason && perPax >= 320000)) {
+        openTripPriceTierDoc = true;
+      }
+    }
+  }
+
+  let hasDocumentation = false;
+  if (photographerCount > 0 || droneCount > 0) {
+    // Dedicated Fotografer or Drone add-on ALWAYS means Dokumentasi: Ya
+    hasDocumentation = true;
+  } else if (hasDocReqYes) {
+    hasDocumentation = true;
+  } else if (hasPositiveInItemsOrTitle) {
+    hasDocumentation = true;
+  } else if (isSurabayaIncludedDoc && !explicitNoDoc) {
+    hasDocumentation = true;
+  } else if (hasDocReqNo) {
+    // Explicit doc_req:no (except Surabaya packages which include vendor documentation)
+    hasDocumentation = false;
+  } else if (!explicitNoDoc && (hasPositiveInNotes || openTripPriceTierDoc)) {
+    hasDocumentation = true;
+  }
+
+  let dokumentasiLabel = 'Tidak';
+  if (hasDocumentation) {
+    if (photographerCount > 0 && droneCount > 0) {
+      dokumentasiLabel = `Ya (${photographerCount} Fotografer + ${droneCount} Drone)`;
+    } else if (photographerCount > 0) {
+      dokumentasiLabel = `Ya (${photographerCount} Fotografer)`;
+    } else if (droneCount > 0) {
+      dokumentasiLabel = `Ya (${droneCount} Drone)`;
+    } else {
+      dokumentasiLabel = 'Ya';
+    }
+  }
+
+  return {
+    hasDocumentation,
+    photographerCount,
+    droneCount,
+    wnaCount,
+    hasWna,
+    jeepCount,
+    isLongJeep,
+    picnicAddonPax,
+    dokumentasiLabel,
+    wniWnaLabel,
+  };
 }
 
 export function buildVendorBriefingMessage(record: BillReconciliationRecord): string {
@@ -990,8 +1274,9 @@ export function buildVendorBriefingMessage(record: BillReconciliationRecord): st
 
   const titleLower = (record.title || '').toLowerCase();
   const timeLower = (record.tripTime || '').toLowerCase();
-  const notesLower = (record.notes || '').toLowerCase();
-  const combinedText = `${titleLower} ${notesLower} ${timeLower}`;
+  const itemsLower = Array.isArray(record.itemsSummary)
+    ? record.itemsSummary.join(' · ').toLowerCase()
+    : '';
 
   // Trip type (Open Trip / Private Trip)
   const tripTypeLabel =
@@ -1008,8 +1293,10 @@ export function buildVendorBriefingMessage(record: BillReconciliationRecord): st
   const isPanorama =
     titleLower.includes('panorama') ||
     timeLower.includes('panorama') ||
+    itemsLower.includes('panorama') ||
     (!titleLower.includes('sunrise') &&
       !timeLower.includes('sunrise') &&
+      !itemsLower.includes('sunrise') &&
       Number.isFinite(parsedHour) &&
       parsedHour >= 8 &&
       parsedHour <= 15);
@@ -1043,26 +1330,8 @@ export function buildVendorBriefingMessage(record: BillReconciliationRecord): st
   const sunriseDateText = formatPaidOffDateLabel(isoTripDate) || record.tripDate || '-';
   const panoramaTimeText = `${effectiveHHMM.replace(':', '.')} WIB`;
 
-  // WNI / WNA — always WNI unless WNA ticket/foreign guest is mentioned
-  const hasWna = /\bwna\b|tiket wna|foreign|asing|international|bule|turis asing/i.test(
-    combinedText
-  );
-  const wniWnaLabel = hasWna ? 'WNA' : 'WNI';
-
-  // Dokumentasi — matches invoice & package cards (Surabaya packages include documentation by default)
-  const explicitNoDoc = /tanpa dokumentasi|tanpa doc|no doc|without doc|dokumentasi\s*:\s*tidak/i.test(
-    combinedText
-  );
-  const isSurabayaIncludedDoc =
-    (titleLower.includes('surabaya') || /\bsby\b/.test(titleLower)) &&
-    (titleLower.includes('open trip') || titleLower.includes('private'));
-  const hasDoc =
-    !explicitNoDoc &&
-    (isSurabayaIncludedDoc ||
-      /dokumentasi\s*:\s*ya|plus\s+doc|plus\s+foto|dokumentasi|fotografer|photographer|drone|foto\s*&\s*video|\bvip\b/i.test(
-        combinedText
-      ));
-  const dokumentasiLabel = hasDoc ? 'Ya' : 'Tidak';
+  // Unified Dokumentasi, Fotografer, Drone, WNI/WNA, Jumlah Jeep, and Add-on Piknik
+  const extras = extractVendorBriefingExtras(record);
 
   // Custom note only (omit default legal disclaimer and auto-metadata tags)
   const customNote = extractCustomInvoiceNote(record.notes);
@@ -1090,9 +1359,18 @@ export function buildVendorBriefingMessage(record: BillReconciliationRecord): st
   lines.push(`Nama Peserta : ${record.customerName || '-'}`);
   lines.push(`Tempat Penjemputan : ${record.tripOrigin || '-'}`);
   lines.push(`No WhatsApp : ${resolvedCustomerWa}`);
-  lines.push(`Jumlah peserta : ${record.paxCount || 1} Pax`);
-  lines.push(`WNI/WNA : ${wniWnaLabel}`);
-  lines.push(`Dokumentasi : ${dokumentasiLabel}`);
+  lines.push(
+    extras.jeepCount > 1
+      ? `Jumlah peserta : ${record.paxCount || 1} Pax (${extras.jeepCount} ${
+          extras.isLongJeep ? 'Long Jeep' : 'Jeep'
+        })`
+      : `Jumlah peserta : ${record.paxCount || 1} Pax`
+  );
+  lines.push(`WNI/WNA : ${extras.wniWnaLabel}`);
+  lines.push(`Dokumentasi : ${extras.dokumentasiLabel}`);
+  if (extras.picnicAddonPax > 0) {
+    lines.push(`Add-on Piknik : Ya (${extras.picnicAddonPax} Pax)`);
+  }
   if (customNote) {
     lines.push(`Catatan (optional) : ${customNote}`);
   }
@@ -1389,15 +1667,95 @@ export async function saveKwitansiToBill(
   });
   const docReqMarker = `${DOC_REQUIRED_MARKER_PREFIX}${docRequiredForKwitansi ? 'yes' : 'no'}`;
 
-  const mergedVendorFileNames = [
-    ...baseVendorFiles.filter(
-      (s) =>
-        !s.startsWith(BOOKED_AT_MARKER_PREFIX) &&
-        !s.startsWith(DOC_REQUIRED_MARKER_PREFIX) &&
-        (docRequiredForKwitansi || !s.startsWith(DOC_STATUS_MARKER_PREFIX))
-    ),
+  // Extract compact add-on markers directly from kwitansi line items so reconciliations/{id}
+  // carries complete add-on truth even before/without public_invoices enrichment.
+  let savedFgQty = Math.max(0, Math.round(Number(input.addonOverrides?.photographerCount) || 0));
+  let savedDroneQty = Math.max(0, Math.round(Number(input.addonOverrides?.droneCount) || 0));
+  let savedWnaQty = Math.max(0, Math.round(Number(input.addonOverrides?.wnaCount) || 0));
+  let savedJeepQty = 0;
+  let savedPicnicAddonPax = 0;
+  let rowFgQty = 0;
+  let rowDroneQty = 0;
+  let rowWnaQty = 0;
+
+  for (const item of formData.items || []) {
+    const desc = (item.description || '').trim();
+    const lower = desc.toLowerCase();
+    const qty = Math.max(0, Math.round(Number(item.qty) || 0));
+    if (qty <= 0) continue;
+
+    if (item.source === 'photographer') {
+      rowFgQty += qty;
+    } else if ((lower.includes('fotografer') || lower.includes('photographer')) && !lower.includes('tanpa')) {
+      const m = lower.match(/\b(\d+)\s*(?:x\s*)?(?:fotografer|photographer)\b/);
+      rowFgQty += m ? Math.max(1, parseInt(m[1], 10) || 1) : qty;
+    }
+
+    if (item.source === 'drone') {
+      rowDroneQty += qty;
+    } else if (/\bdrone\b/.test(lower) && !lower.includes('tanpa')) {
+      const m = lower.match(/\b(\d+)\s*(?:unit\s+|x\s*)?drone\b/);
+      rowDroneQty += m ? Math.max(1, parseInt(m[1], 10) || 1) : qty;
+    }
+
+    if (item.source === 'wna') {
+      rowWnaQty += qty;
+    } else if (/\bwna\b|tiket\s+masuk\s+wna/.test(lower) && !lower.includes('tanpa') && !/\b0\s*wna\b/.test(lower)) {
+      const m = lower.match(/\b(\d+)\s*(?:pax\s+|orang\s+)?wna\b/);
+      rowWnaQty += m ? Math.max(1, parseInt(m[1], 10) || 1) : qty;
+    }
+
+    if (
+      item.source === 'picnic' &&
+      (lower.includes('add-on piknik') || lower.includes('add-on picnic'))
+    ) {
+      savedPicnicAddonPax += qty;
+    }
+
+    const jeepMatch = lower.match(/\b(\d+)\s*jeep\b/);
+    if (jeepMatch) {
+      const n = parseInt(jeepMatch[1], 10);
+      if (Number.isFinite(n) && n > savedJeepQty) savedJeepQty = n;
+    } else if (lower.includes('long jeep')) {
+      const unitMatch = lower.match(/\b(\d+)\s*unit\b/);
+      if (unitMatch) {
+        const n = parseInt(unitMatch[1], 10);
+        if (Number.isFinite(n) && n > savedJeepQty) savedJeepQty = n;
+      }
+    }
+  }
+
+  savedFgQty = Math.max(savedFgQty, rowFgQty);
+  savedDroneQty = Math.max(savedDroneQty, rowDroneQty);
+  savedWnaQty = Math.max(savedWnaQty, rowWnaQty);
+
+  const addonMarkers: string[] = [
+    ...(savedFgQty > 0 ? [`${ADDON_FG_MARKER_PREFIX}${savedFgQty}`] : []),
+    ...(savedDroneQty > 0 ? [`${ADDON_DRONE_MARKER_PREFIX}${savedDroneQty}`] : []),
+    ...(savedWnaQty > 0 ? [`${ADDON_WNA_MARKER_PREFIX}${savedWnaQty}`] : []),
+    ...(savedJeepQty > 1 ? [`${ADDON_JEEP_MARKER_PREFIX}${savedJeepQty}`] : []),
+    ...(savedPicnicAddonPax > 0 ? [`${ADDON_PICNIC_MARKER_PREFIX}${savedPicnicAddonPax}`] : []),
+  ];
+
+  const preservedVendorFiles = baseVendorFiles.filter(
+    (s) =>
+      !s.startsWith(BOOKED_AT_MARKER_PREFIX) &&
+      !s.startsWith(DOC_REQUIRED_MARKER_PREFIX) &&
+      !s.startsWith(ADDON_FG_MARKER_PREFIX) &&
+      !s.startsWith(ADDON_DRONE_MARKER_PREFIX) &&
+      !s.startsWith(ADDON_WNA_MARKER_PREFIX) &&
+      !s.startsWith(ADDON_JEEP_MARKER_PREFIX) &&
+      !s.startsWith(ADDON_PICNIC_MARKER_PREFIX) &&
+      (docRequiredForKwitansi || !s.startsWith(DOC_STATUS_MARKER_PREFIX))
+  );
+  const newSystemMarkers = [
     ...(resolvedBookedAtMarker ? [clampStr(resolvedBookedAtMarker, 120)] : []),
     docReqMarker,
+    ...addonMarkers,
+  ];
+  const mergedVendorFileNames = [
+    ...preservedVendorFiles.slice(0, Math.max(0, 20 - newSystemMarkers.length)),
+    ...newSystemMarkers,
   ].slice(0, 20);
 
   const reconciliationPayload = {
@@ -1587,6 +1945,7 @@ export async function saveKwitansiToBill(
     customerFileNames: [],
     vendorFileNames: reconciliationPayload.vendorFileNames,
     notes: clampStr(formData.notes, 500),
+    itemsSummary,
     createdAtMs: hasValidOriginalCreatedAt ? parsedOriginalMs : nowMs,
     updatedAtMs: nowMs,
   };
@@ -1621,7 +1980,13 @@ export async function syncWebBookingToBill(
     String(booking.packageTitle || '').toLowerCase().includes('picnic') ||
     String(booking.packageTitle || '').toLowerCase().includes('piknik');
 
-  const docTag = booking.includeDocumentation ? 'Dokumentasi: Ya' : 'Dokumentasi: Tidak';
+  const fgCount = Math.max(0, Math.round(Number(booking.photographerCount) || 0));
+  const droneCount = Math.max(
+    0,
+    Math.round(Number(booking.droneCount ?? (booking.includeDrone ? 1 : 0)) || 0)
+  );
+  const hasAnyDoc = Boolean(booking.includeDocumentation || fgCount > 0 || droneCount > 0);
+  const docTag = hasAnyDoc ? 'Dokumentasi: Ya' : 'Dokumentasi: Tidak';
   const wnaTag = wnaCount > 0 ? `WNA: ${wnaCount} pax` : 'WNI';
 
   let resolvedNotes = '';
@@ -1644,8 +2009,9 @@ export async function syncWebBookingToBill(
     const extraParts = [
       booking.specialNotes?.trim() || '',
       docTag,
+      fgCount > 0 ? `Add-on Fotografer (${fgCount}x)` : '',
+      droneCount > 0 ? `Add-on Drone (${droneCount}x)` : '',
       wnaTag,
-      booking.includeDrone ? 'Add-on Drone' : '',
       booking.paymentProofName ? `Bukti TF: ${booking.paymentProofName}` : '',
     ].filter(Boolean);
     resolvedNotes = extraParts.join(' · ').slice(0, 500);
@@ -1657,14 +2023,76 @@ export async function syncWebBookingToBill(
 
   const voucherDiscount = Math.max(0, Math.round(Number(booking.voucherDiscount) || 0));
   const itemPrice = totalAmount + voucherDiscount;
-  const items: KwitansiItem[] = [
-    {
+  const fgPriceTotal =
+    fgCount > 0 ? Math.max(0, Math.round(Number(booking.documentationPrice) || 0)) : 0;
+  const dronePriceTotal =
+    droneCount > 0 ? Math.max(0, Math.round(Number(booking.dronePrice) || 0)) : 0;
+  const wnaUnitFee = wnaCount > 0 ? 255000 : 0;
+  const wnaPriceTotal = wnaCount * wnaUnitFee;
+  const canSplitAddons =
+    !isPicnicBooking &&
+    (fgPriceTotal > 0 || dronePriceTotal > 0 || wnaPriceTotal > 0) &&
+    itemPrice > fgPriceTotal + dronePriceTotal + wnaPriceTotal;
+
+  const items: KwitansiItem[] = [];
+  if (canSplitAddons) {
+    const basePkgPrice = itemPrice - fgPriceTotal - dronePriceTotal - wnaPriceTotal;
+    const docSuffix =
+      booking.includeDocumentation && fgCount === 0 && droneCount === 0 ? ' + Dokumentasi' : '';
+    items.push({
       id: `web-${sanitizeBillDocId(safeCode)}`,
-      description: `${packageTitle} (${paxCount} Pax${wnaCount > 0 ? `, ${wnaCount} WNA` : ''})`,
+      description: `${packageTitle}${docSuffix} (${paxCount} Pax)`,
+      qty: 1,
+      unitPrice: basePkgPrice,
+      source: 'package',
+    });
+    if (wnaCount > 0 && wnaPriceTotal > 0) {
+      items.push({
+        id: `web-wna-${sanitizeBillDocId(safeCode)}`,
+        description: 'Surcharge Tiket Masuk WNA (TNBTS)',
+        qty: wnaCount,
+        unitPrice: wnaUnitFee,
+        source: 'wna',
+      });
+    }
+    if (fgCount > 0 && fgPriceTotal > 0) {
+      items.push({
+        id: `web-fg-${sanitizeBillDocId(safeCode)}`,
+        description: 'Add-on Fotografer (Foto & Video DSLR/Mirrorless)',
+        qty: fgCount,
+        unitPrice: Math.round(fgPriceTotal / fgCount),
+        source: 'photographer',
+      });
+    }
+    if (droneCount > 0 && dronePriceTotal > 0) {
+      items.push({
+        id: `web-drone-${sanitizeBillDocId(safeCode)}`,
+        description: 'Add-on Drone Pilot & Aerial Video',
+        qty: droneCount,
+        unitPrice: Math.round(dronePriceTotal / droneCount),
+        source: 'drone',
+      });
+    }
+  } else {
+    const descExtras = [
+      `${paxCount} Pax`,
+      wnaCount > 0 ? `${wnaCount} WNA` : '',
+      fgCount > 0 ? `+ ${fgCount} Fotografer` : booking.includeDocumentation ? '+ Dokumentasi' : '',
+      droneCount > 0 ? `+ ${droneCount} Drone` : '',
+    ].filter(Boolean);
+    items.push({
+      id: `web-${sanitizeBillDocId(safeCode)}`,
+      description: `${packageTitle} (${descExtras.join(', ')})`,
       qty: 1,
       unitPrice: itemPrice,
       source: 'package',
-    },
+    });
+  }
+
+  const webAddonMarkers: string[] = [
+    ...(fgCount > 0 ? [`${ADDON_FG_MARKER_PREFIX}${fgCount}`] : []),
+    ...(droneCount > 0 ? [`${ADDON_DRONE_MARKER_PREFIX}${droneCount}`] : []),
+    ...(wnaCount > 0 ? [`${ADDON_WNA_MARKER_PREFIX}${wnaCount}`] : []),
   ];
 
   const formData: KwitansiData = {
@@ -1711,12 +2139,14 @@ export async function syncWebBookingToBill(
       ? booking.breakfastTime || booking.pickupTime || '07:00'
       : booking.pickupTime || undefined,
     paymentSchemeOverride: isPaidOff ? 'full_to_us' : 'dp_onsite',
+    existingVendorFileNames: webAddonMarkers,
     originalCreatedAtIso: booking.createdAt,
-    hasDocumentationOverride: Boolean(
-      booking.includeDocumentation ||
-        booking.includeDrone ||
-        (Number(booking.photographerCount) || 0) > 0
-    ),
+    hasDocumentationOverride: hasAnyDoc,
+    addonOverrides: {
+      photographerCount: fgCount,
+      droneCount,
+      wnaCount,
+    },
   });
 }
 
@@ -2442,11 +2872,13 @@ export async function markVendorBriefingSent(
   const baseFiles = (Array.isArray(record.vendorFileNames) ? record.vendorFileNames : []).filter(
     (entry) => typeof entry === 'string' && !entry.startsWith(VENDOR_WA_SENT_PREFIX)
   );
-  const nextFiles = sent ? [...baseFiles, `${VENDOR_WA_SENT_PREFIX}${sentStamp}`] : baseFiles;
+  const nextFiles = sent
+    ? [...baseFiles.slice(-19), `${VENDOR_WA_SENT_PREFIX}${sentStamp}`]
+    : baseFiles.slice(-20);
 
   try {
     await updateDoc(doc(billDb, 'reconciliations', record.id), {
-      vendorFileNames: nextFiles.slice(0, 20),
+      vendorFileNames: nextFiles.slice(-20),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2951,13 +3383,17 @@ export async function markDocumentationCompleted(
       return true;
     }
   );
-  const nextFiles = [...baseFiles];
+  const newDocMarkers: string[] = [];
   if (completed) {
-    nextFiles.push(`${DOC_STATUS_MARKER_PREFIX}done:${doneStamp}`);
+    newDocMarkers.push(`${DOC_STATUS_MARKER_PREFIX}done:${doneStamp}`);
   }
   if (cleanLink && `${DOC_LINK_MARKER_PREFIX}${cleanLink}`.length <= 118) {
-    nextFiles.push(`${DOC_LINK_MARKER_PREFIX}${cleanLink}`);
+    newDocMarkers.push(`${DOC_LINK_MARKER_PREFIX}${cleanLink}`);
   }
+  const nextFiles = [
+    ...baseFiles.slice(0, Math.max(0, 20 - newDocMarkers.length)),
+    ...newDocMarkers,
+  ];
 
   try {
     await updateDoc(doc(billDb, 'reconciliations', record.id), {
@@ -3005,6 +3441,7 @@ export function buildOperationalManifestText(
     todayIso: string;
     isOwnerUnlocked: boolean;
     localDocStatusOverrides?: Record<string, string | null>;
+    localVendorSentOverrides?: Record<string, string | null>;
     filterSummary?: string;
   }
 ): string {
@@ -3027,19 +3464,29 @@ export function buildOperationalManifestText(
     const payStatus = rec.customerPaidOff
       ? 'LUNAS'
       : `DP (Sisa ${formatRupiah(remaining)})`;
+    const vendorWaStatus = isVendorBriefingSent(rec, options.localVendorSentOverrides)
+      ? 'WA Vendor: SUDAH'
+      : 'WA Vendor: BELUM';
+    const extras = extractVendorBriefingExtras(rec);
     const docVisible = isDocumentationDueVisible(rec, options.todayIso);
     const docLabel = docVisible
       ? isDocumentationCompleted(rec, options.localDocStatusOverrides)
-        ? 'Doc: SELESAI'
-        : 'Doc: BELUM'
+        ? `Doc (${extras.dokumentasiLabel}): SELESAI`
+        : `Doc (${extras.dokumentasiLabel}): BELUM`
+      : extras.hasDocumentation
+      ? `Doc: ${extras.dokumentasiLabel}`
       : '';
     const vendorLabel = rec.vendorName ? `Vendor: ${rec.vendorName}` : 'Vendor: Belum diisi';
     const waCust = resolveCustomerPhone(rec);
 
     const parts = [
-      `${idx + 1}. *${rec.customerName || 'Customer'}* (${rec.paxCount || 1} Pax) — Start ${startCity}`,
+      `${idx + 1}. *${rec.customerName || 'Customer'}* (${rec.paxCount || 1} Pax${
+        extras.jeepCount > 1
+          ? `, ${extras.jeepCount} ${extras.isLongJeep ? 'Long Jeep' : 'Jeep'}`
+          : ''
+      }) — Start ${startCity}`,
       `   Trip: ${tripLabel}${rec.tripTime ? ` (${rec.tripTime})` : ''} | ${payStatus}`,
-      `   ${vendorLabel}${docLabel ? ` | ${docLabel}` : ''}`,
+      `   ${vendorLabel} | ${vendorWaStatus}${docLabel ? ` | ${docLabel}` : ''}`,
       waCust ? `   WA Cust: ${waCust}` : '',
     ].filter(Boolean);
     return parts.join('\n');
@@ -3050,6 +3497,79 @@ export function buildOperationalManifestText(
   }
 
   return [...header, ...body].join('\n');
+}
+
+/**
+ * Builds a clean, privacy-safe WhatsApp reminder checklist that Admin can copy
+ * and send to Owner for active trips still marked "Belum WA Vendor".
+ * Strictly excludes vendor phone numbers and vendor pricing.
+ */
+export function buildVendorUnsentReminderForOwnerText(
+  records: BillReconciliationRecord[],
+  options: {
+    todayIso: string;
+    localVendorSentOverrides?: Record<string, string | null>;
+  }
+): string {
+  const unsentActive = records
+    .filter(
+      (r) =>
+        r.bookingStatus !== 'cancelled' &&
+        !isVendorBriefingSent(r, options.localVendorSentOverrides)
+    )
+    .sort((a, b) => {
+      const aDate = normalizeIsoDateOrEmpty(a.tripDate);
+      const bDate = normalizeIsoDateOrEmpty(b.tripDate);
+      const aUpcoming = Boolean(aDate && aDate >= options.todayIso);
+      const bUpcoming = Boolean(bDate && bDate >= options.todayIso);
+      if (aUpcoming && !bUpcoming) return -1;
+      if (!aUpcoming && bUpcoming) return 1;
+      if (aDate && bDate) {
+        return aUpcoming ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
+      }
+      return getBookingTimestampMs(b) - getBookingTimestampMs(a);
+    });
+
+  const upcomingOnly = unsentActive.filter((r) => {
+    const d = normalizeIsoDateOrEmpty(r.tripDate);
+    return !d || d >= options.todayIso;
+  });
+  const targetList = upcomingOnly.length > 0 ? upcomingOnly : unsentActive;
+
+  const header = [
+    `*PENGINGAT KIRIM ORDER KE VENDOR (ADMIN → OWNER)*`,
+    `Tanggal: ${formatPaidOffDateLabel(options.todayIso) || options.todayIso}`,
+    `Daftar trip yang statusnya masih *BELUM WA VENDOR* (${targetList.length} Trip):`,
+    '----------------------------------',
+  ];
+
+  const lines = targetList.slice(0, 30).map((rec, idx) => {
+    const tripIso = normalizeIsoDateOrEmpty(rec.tripDate);
+    const tripLabel = formatPaidOffDateLabel(rec.tripDate) || rec.tripDate || '-';
+    const startCity = extractStartCityLabel(rec.tripOrigin, rec.title);
+    const urgency =
+      tripIso === options.todayIso
+        ? ' [HARI INI]'
+        : tripIso && tripIso > options.todayIso
+        ? ''
+        : ' [TERLEWAT]';
+    return [
+      `${idx + 1}. *${rec.customerName || 'Customer'}* (${rec.paxCount || 1} Pax) — Start ${startCity}${urgency}`,
+      `   Trip: ${tripLabel}${rec.tripTime ? ` (${rec.tripTime})` : ''} | ${rec.receiptNumber || rec.publicInvoiceCode || '-'}`,
+      `   Paket: ${rec.title || '-'}`,
+    ].join('\n');
+  });
+
+  if (targetList.length > 30) {
+    lines.push(`...dan ${targetList.length - 30} trip lainnya.`);
+  }
+
+  lines.push(
+    '----------------------------------',
+    'Mohon bantu kirim briefing WA ke vendor terkait ya, nanti status di Admin Kwitansi akan otomatis berubah menjadi *Sudah WA Vendor*.'
+  );
+
+  return [...header, ...lines].join('\n');
 }
 
 /**
@@ -3066,7 +3586,7 @@ export async function fetchBillPublicInvoicesItemsMap(
     const q = query(
       collection(billDb, 'public_invoices'),
       where('ownerId', '==', cleanUid),
-      limit(250)
+      limit(500)
     );
     const snap = await getDocs(q);
     const out: Record<string, string[]> = {};
@@ -3078,8 +3598,11 @@ export async function fetchBillPublicInvoicesItemsMap(
       if (items.length === 0) return;
       const recId = String(d.reconciliationId || '').trim();
       const invCode = String(d.invoiceCode || docSnap.id || '').trim();
+      const receiptNo = String(d.receiptNumber || '').trim();
+      const normReceipt = receiptNo ? normalizeBookingSyncKey(receiptNo) : '';
       if (recId) out[recId] = items;
       if (invCode) out[invCode] = items;
+      if (normReceipt) out[`receipt:${normReceipt}`] = items;
     });
     return out;
   } catch {

@@ -8,7 +8,9 @@ import {
   ArrowRight,
   Wallet,
   Calendar,
-  Sparkles
+  Sparkles,
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 import {
   StoredBookingRecord,
@@ -18,15 +20,25 @@ import {
   formatResolvedBookingDateTime,
   resolveEffectiveBookingDateInfo,
 } from '../../services/deletePasswordService';
+import {
+  computeVendorSettlementNumbers,
+  type BillReconciliationRecord,
+} from '../../services/billSyncService';
 
 interface AdminDashboardTabProps {
   bookings: StoredBookingRecord[];
+  billReconciliations?: BillReconciliationRecord[];
+  isOwnerUnlocked: boolean;
+  onRequestOwnerUnlock: (reason?: string) => void;
   onSelectBooking: (booking: StoredBookingRecord) => void;
   onNavigateToBookings: () => void;
 }
 
 export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
   bookings,
+  billReconciliations = [],
+  isOwnerUnlocked,
+  onRequestOwnerUnlock,
   onSelectBooking,
   onNavigateToBookings
 }) => {
@@ -60,15 +72,31 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
   const verified = safeBookings.filter(b => b.status === 'VERIFIED').length;
   const cancelled = safeBookings.filter(b => b.status === 'CANCELLED').length;
 
-  const totalRevenue = safeBookings
-    .filter(b => b.status !== 'CANCELLED')
-    .reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0);
+  // Financial aggregates (Omset, DP Terkumpul, Laba Bersih) strictly computed & rendered for Owner only
+  const totalRevenue = isOwnerUnlocked
+    ? safeBookings
+        .filter(b => b.status !== 'CANCELLED')
+        .reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0)
+    : 0;
 
-  const dpCollected = safeBookings
-    .filter(b => b.status === 'DP_SUBMITTED' || b.status === 'VERIFIED')
-    .reduce((sum, b) => sum + (Number(b.downPayment) || 0), 0);
+  const dpCollected = isOwnerUnlocked
+    ? safeBookings
+        .filter(b => b.status === 'DP_SUBMITTED' || b.status === 'VERIFIED')
+        .reduce((sum, b) => sum + (Number(b.downPayment) || 0), 0)
+    : 0;
 
-  const recentBookings = safeBookings.slice(0, 6);
+  const netProfitEstimate = isOwnerUnlocked && Array.isArray(billReconciliations) && billReconciliations.length > 0
+    ? billReconciliations
+        .filter((r) => r && r.bookingStatus !== 'cancelled')
+        .reduce((sum, r) => {
+          const calc = computeVendorSettlementNumbers(r);
+          if (calc.hargaVendor <= 0) return sum;
+          const totalCust = Math.max(0, Number(r.totalCustomer) || 0);
+          return sum + (totalCust - calc.hargaVendor);
+        }, 0)
+    : null;
+
+  const recentBookings = safeBookings.slice(0, 8);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -105,32 +133,74 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
       <div className="bg-gradient-to-r from-[#102a56] to-[#1e3a8a] rounded-2xl p-6 sm:p-8 text-white shadow-xl shadow-blue-950/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-blue-200 text-xs font-semibold mb-3 border border-white/15">
-            <Sparkles className="w-3.5 h-3.5" />
-            Ringkasan Operasional Realtime
+            {isOwnerUnlocked ? (
+              <>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Mode Owner Aktif · Ringkasan Penuh</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Mode Admin · Pantau Booking Masuk</span>
+              </>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Dashboard Reservasi</h1>
           <p className="text-blue-100/80 text-sm mt-1 max-w-xl">
-            Pantau seluruh data reservasi turis Bromo, konfirmasi bukti transfer DP, dan status armada Jeep secara terpusat.
+            {isOwnerUnlocked
+              ? 'Pantau reservasi masuk, ringkasan omset, DP terkumpul, laba bersih, dan pengelolaan sistem secara penuh.'
+              : 'Pantau seluruh daftar booking masuk pelanggan dan konfirmasi status bukti transfer DP secara terpusat.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/15">
-          <div className="p-3 bg-emerald-500/20 text-emerald-300 rounded-lg">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-blue-200 font-medium">Estimasi Nilai Reservasi</div>
-            <div className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              {formatRupiah(totalRevenue)}
+        {isOwnerUnlocked ? (
+          <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/15 min-w-[260px]">
+            <div className="p-3 bg-emerald-500/20 text-emerald-300 rounded-lg shrink-0">
+              <Wallet className="w-6 h-6" />
             </div>
-            <div className="text-[11px] text-emerald-300 font-medium mt-0.5">
-              DP Terkumpul: {formatRupiah(dpCollected)}
+            <div className="min-w-0">
+              <div className="text-xs text-blue-200 font-medium">Estimasi Omset Reservasi</div>
+              <div className="text-xl sm:text-2xl font-black text-white tracking-tight">
+                {formatRupiah(totalRevenue)}
+              </div>
+              <div className="text-[11px] text-emerald-300 font-medium mt-0.5">
+                DP Terkumpul: {formatRupiah(dpCollected)}
+              </div>
+              {netProfitEstimate !== null && (
+                <div className="text-[11px] text-sky-200 font-semibold mt-0.5">
+                  Estimasi Laba Bersih: {formatRupiah(netProfitEstimate)}
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center gap-3.5 bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/15 max-w-sm">
+            <div className="p-2.5 bg-amber-400/20 text-amber-300 rounded-lg shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="text-xs font-bold text-white">Omset &amp; Data Keuangan Terkunci</div>
+              <p className="text-[11px] text-blue-100/80 leading-snug">
+                Omset, laba bersih, info vendor, &amp; pengaturan sensitif hanya dapat dibuka oleh Owner.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestOwnerUnlock(
+                    'Masukkan sandi Owner untuk membuka data Omset, Laba Bersih, & pengaturan sensitif.'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold transition cursor-pointer"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Buka Mode Owner</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Metrics Grid */}
+      {/* Metrics Grid (Booking Counts Only — Safe for Admin & Owner) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition">
           <div className="flex items-center justify-between text-slate-500 mb-2">
@@ -217,7 +287,7 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Paket Tour</th>
                   <th className="py-3 px-4">Tanggal Trip</th>
-                  <th className="py-3 px-4">Total / DP</th>
+                  {isOwnerUnlocked && <th className="py-3 px-4">Total / DP</th>}
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -251,12 +321,14 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                         {item.tripDate}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-xs font-semibold">
-                      <div className="text-slate-900">{formatRupiah(item.grandTotal)}</div>
-                      <div className="text-[11px] text-emerald-600 font-bold">
-                        DP: {formatRupiah(item.downPayment)}
-                      </div>
-                    </td>
+                    {isOwnerUnlocked && (
+                      <td className="py-3.5 px-4 text-xs font-semibold">
+                        <div className="text-slate-900">{formatRupiah(item.grandTotal)}</div>
+                        <div className="text-[11px] text-emerald-600 font-bold">
+                          DP: {formatRupiah(item.downPayment)}
+                        </div>
+                      </td>
+                    )}
                     <td className="py-3.5 px-4">
                       {getStatusBadge(item.status)}
                     </td>

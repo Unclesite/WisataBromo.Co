@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarPlus,
+  Camera,
   Check,
   CheckCircle2,
   ClipboardList,
@@ -39,6 +40,7 @@ import {
   extractPackageCategoryKey,
   extractStartCityLabel,
   extractTripSessionType,
+  extractVendorBriefingExtras,
   formatLocalIsoDate,
   formatPaidOffDateLabel,
   getBookingTimestampMs,
@@ -648,8 +650,13 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
           ? 'Panorama'
           : 'Sunrise';
       const waPhone = resolveCustomerPhone(record) || '-';
+      const extras = extractVendorBriefingExtras(record);
       lines.push(
-        `${idx + 1}. *${record.customerName || 'Tamu'}* (${record.paxCount || 1} Pax) — Start ${startCity} (${session})`
+        `${idx + 1}. *${record.customerName || 'Tamu'}* (${record.paxCount || 1} Pax${
+          extras.jeepCount > 1
+            ? `, ${extras.jeepCount} ${extras.isLongJeep ? 'Long Jeep' : 'Jeep'}`
+            : ''
+        }) — Start ${startCity} (${session})`
       );
       lines.push(
         `   Tgl: ${formatPaidOffDateLabel(record.tripDate) || record.tripDate || '-'} · Jam: ${
@@ -657,6 +664,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
         }`
       );
       lines.push(`   Paket: ${record.title || '-'}`);
+      lines.push(`   Dokumentasi: ${extras.dokumentasiLabel} · WNI/WNA: ${extras.wniWnaLabel}`);
       lines.push(`   Jemput: ${record.tripOrigin || '-'} · WA: ${waPhone}`);
       if (isOwnerUnlocked) {
         lines.push(`   Vendor: ${record.vendorName || 'Belum diisi'}`);
@@ -760,6 +768,7 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
     const sessionLabel =
       extractTripSessionType(rec.tripTime, rec.title) === 'panorama' ? 'Panorama' : 'Sunrise';
     const bookingIso = formatLocalIsoDate(getBookingTimestampMs(rec));
+    const extras = extractVendorBriefingExtras(rec);
 
     const dayBadge =
       diff === 0
@@ -827,7 +836,28 @@ export const ReminderScheduleTab: React.FC<ReminderScheduleTabProps> = ({
             <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
-            <span className="tabular-nums">{rec.paxCount || 1} Pax</span>
+            <span className="tabular-nums">
+              {rec.paxCount || 1} Pax
+              {extras.jeepCount > 1
+                ? ` (${extras.jeepCount} ${extras.isLongJeep ? 'Long Jeep' : 'Jeep'})`
+                : ''}
+            </span>
+            {extras.hasDocumentation && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-800 text-[10.5px] font-bold">
+                <Camera className="w-3 h-3 text-violet-600 shrink-0" />
+                <span>Dokumentasi: {extras.dokumentasiLabel}</span>
+              </span>
+            )}
+            {extras.hasWna && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold">
+                {extras.wniWnaLabel}
+              </span>
+            )}
+            {extras.picnicAddonPax > 0 && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold">
+                Add-on Piknik ({extras.picnicAddonPax} Pax)
+              </span>
+            )}
             {bookingIso && (
               <>
                 <span aria-hidden="true" className="text-slate-300">

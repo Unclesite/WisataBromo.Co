@@ -3,7 +3,6 @@ import {
   signInWithCredential,
   GoogleAuthProvider, 
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signOut, 
   onAuthStateChanged,
@@ -21,6 +20,7 @@ import { AdminUser } from '../types/admin';
 
 // The primary authorized admin email
 export const PRIMARY_ADMIN_EMAIL = 'wisatabromo.co@gmail.com';
+export const ADMIN_PORTAL_ACCOUNT = 'wisatabromo.co';
 export const WEB_FIREBASE_AUTH_SETTINGS_URL =
   'https://console.firebase.google.com/project/gen-lang-client-0855003686/authentication/settings';
 export const WEB_FIREBASE_PROVIDERS_URL =
@@ -28,16 +28,37 @@ export const WEB_FIREBASE_PROVIDERS_URL =
 const WEB_GOOGLE_OAUTH_CLIENT_ID =
   '576694647352-qv8b4eo4gsg23s1o5shrbss774pn776t.apps.googleusercontent.com';
 
-// Master backup passkeys for instant recovery / offline access
-export const MASTER_ADMIN_PASSKEYS = ['BromoAdmin2026!', 'wisatabromo2026', 'AdminBromo2026'];
+const FALLBACK_ADMIN_PORTAL_SALT = 'wb_adm_v1:';
+const FALLBACK_ADMIN_PORTAL_SHA256_HEX =
+  '286a944d24a545902cac68cd48204ce3216c1aaf2b6e59fc92c1d8d4f72f90b4';
 const LOCAL_STORAGE_ADMIN_KEY = 'wisatabromo_admin_session';
+
+const isAuthorizedAdminLoginIdentifier = (emailOrAccount: string | null | undefined): boolean => {
+  const clean = String(emailOrAccount || '').toLowerCase().trim();
+  return clean === PRIMARY_ADMIN_EMAIL.toLowerCase() || clean === ADMIN_PORTAL_ACCOUNT.toLowerCase();
+};
+
+async function sha256HexClient(input: string): Promise<string | null> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const encoded = new TextEncoder().encode(input);
+      const digest = await crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Web Crypto unavailable
+  }
+  return null;
+}
 
 export const getStoredAdminSession = (): AdminUser | null => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_ADMIN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.email?.toLowerCase().trim() === PRIMARY_ADMIN_EMAIL.toLowerCase()) {
+    if (parsed && isAuthorizedAdminLoginIdentifier(parsed.email)) {
       return parsed;
     }
   } catch {}
@@ -388,55 +409,55 @@ export const loginAdminWithEmail = async (
   email: string, 
   pass: string
 ): Promise<AdminLoginResult> => {
-  const cleanEmail = email.trim();
+  const cleanEmail = email.trim().toLowerCase();
   const cleanPass = pass.trim();
 
-  // 1. Always attempt real Firebase Email/Password authentication first so Firestore rules (`isAdmin()`) pass
-  try {
-    const result = await signInWithEmailAndPassword(auth, cleanEmail, cleanPass);
-    const user = result.user;
+  if (!cleanEmail || !cleanPass) {
+    return {
+      success: false,
+      error: 'Masukkan email dan kata sandi terlebih dahulu.'
+    };
+  }
 
-    const isAdmin = await checkIsAdmin(user);
-    if (!isAdmin) {
-      await signOut(auth);
-      clearStoredAdminSession();
-      return {
-        success: false,
-        error: `Akses ditolak. Akun ${cleanEmail} bukan administrator resmi.`
-      };
-    }
+  // 1. If a full email address is entered, attempt real Firebase Email/Password authentication first
+  if (cleanEmail.includes('@')) {
+    try {
+      const result = await signInWithEmailAndPassword(auth, cleanEmail, cleanPass);
+      const user = result.user;
 
-    const adminUser = formatAdminUser(user);
-    setStoredAdminSession(adminUser);
-    return { success: true, user: adminUser, firebaseAuthConnected: true };
-  } catch (fbErr: any) {
-    // If primary admin email doesn't have an Email/Password account yet, try creating it when provider is enabled
-    if (
-      (fbErr?.code === 'auth/user-not-found' || fbErr?.code === 'auth/invalid-credential') &&
-      cleanEmail.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase() &&
-      MASTER_ADMIN_PASSKEYS.includes(cleanPass)
-    ) {
-      try {
-        const createResult = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPass);
-        const adminUser = formatAdminUser(createResult.user);
-        setStoredAdminSession(adminUser);
-        return { success: true, user: adminUser, firebaseAuthConnected: true };
-      } catch {
-        // Ignore if Email/Password provider is disabled or account already exists with another password
+      const isAdmin = await checkIsAdmin(user);
+      if (!isAdmin) {
+        await signOut(auth);
+        clearStoredAdminSession();
+        return {
+          success: false,
+          error: `Akses ditolak. Akun ${cleanEmail} bukan administrator resmi.`
+        };
       }
+
+      const adminUser = formatAdminUser(user);
+      setStoredAdminSession(adminUser);
+      return { success: true, user: adminUser, firebaseAuthConnected: true };
+    } catch {
+      // Proceed to backend /api/auth/admin-login verification
     }
   }
 
-  // 2. Fallback: Check backend /api/auth/admin-login
+  // 2. Primary verification via server-side POST /api/auth/admin-login (rate-limited, scrypt)
+  let shouldUseStaticFallback = false;
   try {
     const res = await fetch('/api/auth/admin-login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: cleanEmail, password: cleanPass })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.user) {
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.toLowerCase().includes('application/json');
+
+    if (isJson) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data?.user) {
         setStoredAdminSession(data.user);
         return {
           success: true,
@@ -444,30 +465,42 @@ export const loginAdminWithEmail = async (
           firebaseAuthConnected: isWebBookingAdminUser(auth.currentUser)
         };
       }
+
+      // Explicit server rejection (wrong credentials / rate limit) -> trust server
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
+        return {
+          success: false,
+          error: data?.error || 'Email atau kata sandi tidak valid.'
+        };
+      }
     }
-  } catch (err) {
-    console.warn('Backend login endpoint unavailable, trying direct master passkey:', err);
+
+    if (res.status === 404 || res.status === 405 || res.status >= 500 || !isJson) {
+      shouldUseStaticFallback = true;
+    }
+  } catch {
+    shouldUseStaticFallback = true;
   }
 
-  // 3. Fallback: Direct Master Passkey validation for primary admin email
-  if (
-    cleanEmail.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase() &&
-    MASTER_ADMIN_PASSKEYS.includes(cleanPass)
-  ) {
-    const adminUser: AdminUser = {
-      uid: 'master_super_admin_wisatabromo',
-      email: PRIMARY_ADMIN_EMAIL,
-      displayName: 'Super Administrator',
-      photoURL: null,
-      role: 'super_admin',
-      lastLogin: new Date().toISOString()
-    };
-    setStoredAdminSession(adminUser);
-    return {
-      success: true,
-      user: adminUser,
-      firebaseAuthConnected: isWebBookingAdminUser(auth.currentUser)
-    };
+  // 3. Static-host resilient fallback (ONLY when backend API is unavailable — never bypasses 401/429)
+  if (shouldUseStaticFallback && isAuthorizedAdminLoginIdentifier(cleanEmail)) {
+    const computed = await sha256HexClient(`${FALLBACK_ADMIN_PORTAL_SALT}${cleanPass}`);
+    if (computed && computed === FALLBACK_ADMIN_PORTAL_SHA256_HEX) {
+      const adminUser: AdminUser = {
+        uid: 'admin_portal_wisatabromo',
+        email: cleanEmail === ADMIN_PORTAL_ACCOUNT ? ADMIN_PORTAL_ACCOUNT : PRIMARY_ADMIN_EMAIL,
+        displayName: 'Admin WisataBromo.co',
+        photoURL: null,
+        role: 'admin',
+        lastLogin: new Date().toISOString()
+      };
+      setStoredAdminSession(adminUser);
+      return {
+        success: true,
+        user: adminUser,
+        firebaseAuthConnected: isWebBookingAdminUser(auth.currentUser)
+      };
+    }
   }
 
   return {

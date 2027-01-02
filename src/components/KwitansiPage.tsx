@@ -77,6 +77,9 @@ import {
   subscribeGoogleWorkspaceAccessToken,
 } from '../services/billFirebase';
 import {
+  ADDON_DRONE_MARKER_PREFIX,
+  ADDON_FG_MARKER_PREFIX,
+  ADDON_WNA_MARKER_PREFIX,
   BillExpenseRecord,
   BillPaymentScheme,
   BillPublicInvoiceRecord,
@@ -86,6 +89,7 @@ import {
   buildCanonicalPublicInvoiceUrl,
   buildCustomerWhatsAppUrl,
   buildPublicInvoiceUrl,
+  extractVendorBriefingExtras,
   fetchBillPublicInvoicesItemsMap,
   flushPendingBillDeletes,
   formatPaidOffDateLabel,
@@ -936,6 +940,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             const saved = await syncWebBookingToBill(booking);
             newlySyncedRecords.push(saved.record);
             const normKey = normalizeBookingSyncKey(booking.bookingCode.trim());
+            if (saved.itemsSummary.length > 0) {
+              setPublicInvoicesItemsMap((prev) => ({
+                ...prev,
+                [saved.reconciliationId]: saved.itemsSummary,
+                [saved.publicInvoiceCode]: saved.itemsSummary,
+                ...(normKey ? { [`receipt:${normKey}`]: saved.itemsSummary } : {}),
+              }));
+            }
             if (normKey) markedSyncedWebCodesRef.current.add(normKey);
             void markWebBookingSyncedToKwitansi(booking.bookingCode);
 
@@ -1149,7 +1161,14 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
   }, [isKwitansiUnlocked, activeTab]);
 
   const enrichedSyncedRecords = useMemo(() => {
-    type WebMeta = { phone: string; createdAtMs: number; hasDoc?: boolean };
+    type WebMeta = {
+      phone: string;
+      createdAtMs: number;
+      hasDoc?: boolean;
+      fgCount?: number;
+      droneCount?: number;
+      wnaCount?: number;
+    };
     const byCode = new Map<string, WebMeta>();
     const byNameDate = new Map<string, WebMeta>();
     const byName = new Map<string, string>();
@@ -1158,15 +1177,28 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
       const phone = (b.whatsappNumber || '').trim();
       const validPhone = phone && normalizeWhatsAppPhone(phone).length >= 8 ? phone : '';
       const webCreatedMs = parseFlexibleTimestampMs(b.createdAt);
+      const fgCount = Math.max(0, Math.round(Number(b.photographerCount) || 0));
+      const droneCount = Math.max(
+        0,
+        Math.round(Number(b.droneCount ?? (b.includeDrone ? 1 : 0)) || 0)
+      );
+      const wnaCount = Math.max(0, Math.round(Number(b.wnaCount) || 0));
       const hasDocFlag =
         typeof b.includeDocumentation === 'boolean' ||
         typeof b.includeDrone === 'boolean' ||
         typeof b.photographerCount === 'number'
-          ? Boolean(b.includeDocumentation || b.includeDrone || (Number(b.photographerCount) || 0) > 0)
+          ? Boolean(b.includeDocumentation || fgCount > 0 || droneCount > 0)
           : undefined;
       const normCode = normalizeBookingSyncKey(b.bookingCode);
       if (normCode) {
-        byCode.set(normCode, { phone: validPhone, createdAtMs: webCreatedMs, hasDoc: hasDocFlag });
+        byCode.set(normCode, {
+          phone: validPhone,
+          createdAtMs: webCreatedMs,
+          hasDoc: hasDocFlag,
+          fgCount,
+          droneCount,
+          wnaCount,
+        });
       }
       const cleanName = (b.fullName || '').trim().toLowerCase();
       const cleanDate = (b.tripDate || '').trim().split('T')[0];
@@ -1178,6 +1210,9 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             phone: validPhone || existingEntry?.phone || '',
             createdAtMs: webCreatedMs || existingEntry?.createdAtMs || 0,
             hasDoc: hasDocFlag !== undefined ? hasDocFlag : existingEntry?.hasDoc,
+            fgCount: fgCount || existingEntry?.fgCount || 0,
+            droneCount: droneCount || existingEntry?.droneCount || 0,
+            wnaCount: wnaCount || existingEntry?.wnaCount || 0,
           });
         }
       }
@@ -1204,6 +1239,7 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
       const matchedByCode = normReceipt ? byCode.get(normReceipt) : undefined;
       const matchedByNameDate = nameKey && dateKey ? byNameDate.get(`${nameKey}|${dateKey}`) : undefined;
+      const matchedWeb = matchedByCode || matchedByNameDate;
 
       const finalPhone = hasValidPhone
         ? existingPhone
@@ -1219,7 +1255,8 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
 
       const matchedItemsSummary =
         publicInvoicesItemsMap[rec.id] ||
-        (rec.publicInvoiceCode ? publicInvoicesItemsMap[rec.publicInvoiceCode] : undefined);
+        (rec.publicInvoiceCode ? publicInvoicesItemsMap[rec.publicInvoiceCode] : undefined) ||
+        (normReceipt ? publicInvoicesItemsMap[`receipt:${normReceipt}`] : undefined);
       const linkedHasDoc =
         matchedByCode?.hasDoc !== undefined ? matchedByCode.hasDoc : matchedByNameDate?.hasDoc;
 
@@ -1240,6 +1277,32 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
             ...existingFiles,
             `${DOC_REQUIRED_MARKER_PREFIX}${linkedHasDoc ? 'yes' : 'no'}`,
           ];
+        }
+      }
+
+      if (matchedWeb) {
+        const existingFiles = Array.isArray(nextVendorFiles) ? nextVendorFiles : [];
+        const extraMarkers: string[] = [];
+        if (
+          (matchedWeb.fgCount || 0) > 0 &&
+          !existingFiles.some((f) => typeof f === 'string' && f.startsWith(ADDON_FG_MARKER_PREFIX))
+        ) {
+          extraMarkers.push(`${ADDON_FG_MARKER_PREFIX}${matchedWeb.fgCount}`);
+        }
+        if (
+          (matchedWeb.droneCount || 0) > 0 &&
+          !existingFiles.some((f) => typeof f === 'string' && f.startsWith(ADDON_DRONE_MARKER_PREFIX))
+        ) {
+          extraMarkers.push(`${ADDON_DRONE_MARKER_PREFIX}${matchedWeb.droneCount}`);
+        }
+        if (
+          (matchedWeb.wnaCount || 0) > 0 &&
+          !existingFiles.some((f) => typeof f === 'string' && f.startsWith(ADDON_WNA_MARKER_PREFIX))
+        ) {
+          extraMarkers.push(`${ADDON_WNA_MARKER_PREFIX}${matchedWeb.wnaCount}`);
+        }
+        if (extraMarkers.length > 0) {
+          nextVendorFiles = [...existingFiles, ...extraMarkers];
         }
       }
 
@@ -2076,11 +2139,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: result.publicInvoiceCode,
       }));
+      if (result.itemsSummary.length > 0) {
+        const normSavedKey = normalizeBookingSyncKey(result.record.receiptNumber);
+        setPublicInvoicesItemsMap((prev) => ({
+          ...prev,
+          [result.reconciliationId]: result.itemsSummary,
+          [result.publicInvoiceCode]: result.itemsSummary,
+          ...(normSavedKey ? { [`receipt:${normSavedKey}`]: result.itemsSummary } : {}),
+        }));
+      }
 
       // Clear any prior tombstone if this receipt number is intentionally created/saved again
       removeBookingDeletedTombstone(result.record.receiptNumber);
 
       const resolvedSavedMs = getBookingDateInfo(result.record).ms;
+      const savedExtras = extractVendorBriefingExtras(result.record);
 
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({
@@ -2095,6 +2168,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         tripDateType: formData.tripDateType,
         pickupAddress: result.record.tripOrigin,
         paxCount: totalPax,
+        wnaCount: savedExtras.wnaCount,
+        includeDocumentation: savedExtras.hasDocumentation,
+        photographerCount: savedExtras.photographerCount,
+        includeDrone: savedExtras.droneCount > 0,
+        droneCount: savedExtras.droneCount,
         grandTotal: result.record.totalCustomer,
         paidAmount: result.record.dpPaidAmount,
         isPaidOff: Boolean(result.record.customerPaidOff),
@@ -2257,11 +2335,21 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         ...prev,
         publicInvoiceCode: saved.publicInvoiceCode,
       }));
+      if (saved.itemsSummary.length > 0) {
+        const normSavedCalKey = normalizeBookingSyncKey(saved.record.receiptNumber);
+        setPublicInvoicesItemsMap((prev) => ({
+          ...prev,
+          [saved.reconciliationId]: saved.itemsSummary,
+          [saved.publicInvoiceCode]: saved.itemsSummary,
+          ...(normSavedCalKey ? { [`receipt:${normSavedCalKey}`]: saved.itemsSummary } : {}),
+        }));
+      }
 
       // Clear any prior tombstone if this receipt number is intentionally created/saved again
       removeBookingDeletedTombstone(saved.record.receiptNumber);
 
       const resolvedSavedCalMs = getBookingDateInfo(saved.record).ms;
+      const savedCalExtras = extractVendorBriefingExtras(saved.record);
 
       // Best-effort reverse sync to Dashboard Admin Booking (DP_SUBMITTED / VERIFIED)
       void syncKwitansiToAdminBooking({
@@ -2276,6 +2364,11 @@ export const KwitansiPage: React.FC<KwitansiPageProps> = ({ onBackToHome }) => {
         tripDateType: formData.tripDateType,
         pickupAddress: saved.record.tripOrigin,
         paxCount: totalPax,
+        wnaCount: savedCalExtras.wnaCount,
+        includeDocumentation: savedCalExtras.hasDocumentation,
+        photographerCount: savedCalExtras.photographerCount,
+        includeDrone: savedCalExtras.droneCount > 0,
+        droneCount: savedCalExtras.droneCount,
         grandTotal: saved.record.totalCustomer,
         paidAmount: saved.record.dpPaidAmount,
         isPaidOff: Boolean(saved.record.customerPaidOff),

@@ -934,6 +934,11 @@ export const syncKwitansiToAdminBooking = async (params: {
   tripDateType?: 'sunrise' | 'panorama';
   pickupAddress: string;
   paxCount: number;
+  wnaCount?: number;
+  includeDocumentation?: boolean;
+  photographerCount?: number;
+  includeDrone?: boolean;
+  droneCount?: number;
   grandTotal: number;
   paidAmount: number;
   isPaidOff: boolean;
@@ -957,6 +962,11 @@ export const syncKwitansiToAdminBooking = async (params: {
   const safePkg = (params.packageTitle || 'Paket Wisata Bromo').trim().slice(0, 200);
   const safeDate = (params.tripDate || new Date().toISOString().split('T')[0]).trim().slice(0, 32);
   const safePax = Math.max(1, Math.min(100, Math.round(Number(params.paxCount) || 1)));
+  const safeWna = Math.max(0, Math.min(100, Math.round(Number(params.wnaCount) || 0)));
+  const safeFgCount = Math.max(0, Math.round(Number(params.photographerCount) || 0));
+  const safeDroneCount = Math.max(0, Math.round(Number(params.droneCount) || 0));
+  const safeIncludeDrone = Boolean(params.includeDrone || safeDroneCount > 0);
+  const safeIncludeDoc = Boolean(params.includeDocumentation || safeFgCount > 0 || safeIncludeDrone);
   const safeCreatedAt =
     params.createdAt && Number.isFinite(Date.parse(params.createdAt))
       ? params.createdAt
@@ -985,6 +995,12 @@ export const syncKwitansiToAdminBooking = async (params: {
           tripDate: safeDate,
           pickupAddress: safePickup.length >= 3 ? safePickup : existingData.pickupAddress,
           paxCount: safePax,
+          wnaCount: safeWna,
+          includeDocumentation: safeIncludeDoc,
+          ...(safeFgCount > 0 ? { photographerCount: safeFgCount } : {}),
+          includeDrone: safeIncludeDrone,
+          ...(safeDroneCount > 0 ? { droneCount: safeDroneCount } : {}),
+          ...(params.vendorFileNames ? { vendorFileNames: params.vendorFileNames } : {}),
           syncedToKwitansi: true,
         });
         return { success: res.success, bookingCode, status: nextStatus };
@@ -1020,7 +1036,11 @@ export const syncKwitansiToAdminBooking = async (params: {
       packageTitle: safePkg,
       packageId: params.packageId,
       paxCount: safePax,
-      wnaCount: 0,
+      wnaCount: safeWna,
+      includeDocumentation: safeIncludeDoc,
+      ...(safeFgCount > 0 ? { photographerCount: safeFgCount } : {}),
+      includeDrone: safeIncludeDrone,
+      ...(safeDroneCount > 0 ? { droneCount: safeDroneCount } : {}),
       pickupAddress: safePickup.length >= 3 ? safePickup : 'Kota Malang',
       paymentMethod: params.paymentMethod || 'bca',
       paymentProofName: `Kwitansi ${rawReceipt}`,
