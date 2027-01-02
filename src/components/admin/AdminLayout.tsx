@@ -108,10 +108,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const pendingOwnerActionRef = useRef<(() => void) | null>(null);
 
   const handleRequestOwnerUnlock = (reason?: string, onUnlocked?: () => void) => {
-    setOwnerUnlockReason(
-      reason ||
-        'Masukkan sandi Owner untuk membuka Omset, Laba Bersih, Email, Konten Website & Pengaturan Sistem.'
-    );
+    setOwnerUnlockReason(reason || 'Masukkan sandi untuk membuka akses.');
     setOwnerPasswordInput('');
     setShowOwnerPassword(false);
     setOwnerAuthError(null);
@@ -141,7 +138,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     try {
       const result = await verifyOwnerSensitivePassword(trimmed);
       if (!result.verified) {
-        setOwnerAuthError(result.message || 'Sandi Owner salah. Data sensitif tetap terkunci.');
+        setOwnerAuthError(result.message || 'Sandi salah.');
         return;
       }
 
@@ -393,7 +390,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     if (item.ownerOnly && !isOwnerUnlocked) {
       setIsMobileMenuOpen(false);
       handleRequestOwnerUnlock(
-        `Menu "${item.label}" berisi data sensitif khusus Owner. Masukkan sandi Owner untuk membuka.`,
+        'Akses terkunci. Masukkan sandi untuk melanjutkan.',
         () => setActiveTab(item.id)
       );
       return;
@@ -432,7 +429,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               type="button"
               onClick={() => handleRequestOwnerUnlock()}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/20 text-blue-100 text-[11px] font-semibold cursor-pointer"
-              title="Buka data sensitif khusus Owner"
+              title="Terkunci"
             >
               <Lock className="w-3.5 h-3.5 text-amber-300" />
               <span>Owner</span>
@@ -632,7 +629,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 type="button"
                 onClick={handleLockOwnerMode}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition cursor-pointer"
-                title="Kunci kembali data sensitif Owner"
+                title="Kunci kembali"
               >
                 <Unlock className="w-3.5 h-3.5 text-amber-600" />
                 <span>Mode Owner Aktif (Kunci)</span>
@@ -642,7 +639,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 type="button"
                 onClick={() => handleRequestOwnerUnlock()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 hover:border-amber-300 transition cursor-pointer"
-                title="Masukkan sandi Owner untuk membuka data omset, laba bersih, & pengaturan sensitif"
+                title="Terkunci"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-600" />
                 <span>Mode Admin · Buka Owner</span>
@@ -813,7 +810,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Area Khusus Owner</h2>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Halaman ini berisi data bisnis sensitif dan pengaturan sistem yang dikunci pada Mode Admin. Masukkan sandi Owner untuk membukanya.
+                    Akses terkunci. Masukkan sandi untuk melanjutkan.
                   </p>
                 </div>
                 <button

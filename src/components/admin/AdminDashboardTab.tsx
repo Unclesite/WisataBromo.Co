@@ -174,29 +174,14 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-3.5 bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/15 max-w-sm">
-            <div className="p-2.5 bg-amber-400/20 text-amber-300 rounded-lg shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 space-y-1.5">
-              <div className="text-xs font-bold text-white">Omset &amp; Data Keuangan Terkunci</div>
-              <p className="text-[11px] text-blue-100/80 leading-snug">
-                Omset, laba bersih, info vendor, &amp; pengaturan sensitif hanya dapat dibuka oleh Owner.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  onRequestOwnerUnlock(
-                    'Masukkan sandi Owner untuk membuka data Omset, Laba Bersih, & pengaturan sensitif.'
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold transition cursor-pointer"
-              >
-                <Lock className="w-3 h-3" />
-                <span>Buka Mode Owner</span>
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => onRequestOwnerUnlock()}
+            aria-label="Akses terkunci"
+            className="self-start md:self-center inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 text-amber-300 transition cursor-pointer shrink-0"
+          >
+            <Lock className="w-6 h-6" />
+          </button>
         )}
       </div>
 
